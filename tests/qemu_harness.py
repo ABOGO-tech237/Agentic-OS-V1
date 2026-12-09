@@ -126,10 +126,13 @@ def qemu_argv(args: argparse.Namespace, slave_name: str, monitor: str) -> list[s
         str(args.memory),
         "-smp",
         str(args.smp),
-        # stdvga : le framebuffer existe déjà (1280x800). L'écran noir
-        # venait d'une capture avant X, pas d'un périphérique absent.
+        # stdvga restait noir (1 couleur) : LightDM ouvre un socket X
+        # sans peindre le plan VGA que screendump lit. virtio-vga est
+        # le périphérique DRM que la session dessine vraiment.
         "-vga",
-        "std",
+        "none",
+        "-device",
+        "virtio-vga,edid=on,xres=1280,yres=800",
         "-display",
         "none",
         "-no-reboot",
@@ -231,7 +234,7 @@ def main() -> int:
         with open(serial_path, "wb") as serial:
             preamble = (
                 f"# AGENTIC_OS_HARNESS accel={args.accel} mem_mib={args.memory} "
-                f"firmware={args.firmware} timeout_s={args.timeout} vga=std\n"
+                f"firmware={args.firmware} timeout_s={args.timeout} vga=virtio-vga\n"
             ).encode()
             serial.write(preamble)
             serial.flush()

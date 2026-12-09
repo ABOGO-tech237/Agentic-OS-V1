@@ -27,9 +27,10 @@ import re
 import sys
 
 text = open(sys.argv[1], "rb").read().decode("utf-8", "replace").replace("\r", "")
-text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text)
-text = re.sub(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)", "", text)
+text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", text)
+text = re.sub(r"\x1b\][^\x1b]*(?:\x07|\x1b\\)", "", text)
 text = re.sub(r"\x1bP.*?\x1b\\", "", text, flags=re.S)
+text = re.sub(r"\x1b.", "", text)
 open(sys.argv[2], "w", encoding="utf-8").write(text)
 PY
 SERIAL=$CLEAN

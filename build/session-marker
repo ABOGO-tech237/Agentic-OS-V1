@@ -13,17 +13,11 @@ lightdm_active() {
 }
 
 session_visible() {
-  if [ -S /tmp/.X11-unix/X0 ]; then
-    return 0
-  fi
-  if find /run/user -name 'wayland-*' -type s 2>/dev/null | grep -q .; then
-    return 0
-  fi
+  # Le socket X apparaît dès que LightDM démarre, avant que le bureau
+  # ne dessine quoi que ce soit. On attend le processus de session.
   if command -v pgrep >/dev/null 2>&1; then
     pgrep -x xfce4-session >/dev/null 2>&1 && return 0
     pgrep -x xfce4-panel >/dev/null 2>&1 && return 0
-    pgrep -x Xorg >/dev/null 2>&1 && return 0
-    pgrep -x Xwayland >/dev/null 2>&1 && return 0
   fi
   return 1
 }
@@ -35,7 +29,7 @@ while [ "$waited" -lt "$limit" ]; do
   if lightdm_active && session_visible; then
     echo "AGENTIC_OS_LIGHTDM=active"
     echo "AGENTIC_OS_SESSION_WAIT trouvee secondes=$waited"
-    sleep 30
+    sleep 45
     echo AGENTIC_OS_SESSION_MARKER
     exit 0
   fi
