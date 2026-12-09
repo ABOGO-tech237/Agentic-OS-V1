@@ -14,7 +14,7 @@ SUMS=""
 SUMS_SIG=""
 
 usage() {
-  echo "usage: $0 --source-iso ISO --output ISO --work DIR --sums SHA256SUMS --sums-sig SHA256SUMS.gpg" >&2
+  echo "usage: $0 --source-iso ISO --output ISO --work DIR --sums SHA256SUMS --sums-sig SHA256SUMS.gpg [--git-sha SHA] [--df-log FICHIER]" >&2
   exit 1
 }
 
@@ -25,6 +25,8 @@ while [[ $# -gt 0 ]]; do
     --work) WORK=$2; shift 2 ;;
     --sums) SUMS=$2; shift 2 ;;
     --sums-sig) SUMS_SIG=$2; shift 2 ;;
+    --git-sha) AGENTIC_GIT_SHA=$2; shift 2 ;;
+    --df-log) DF_LOG=$2; shift 2 ;;
     *) usage ;;
   esac
 done

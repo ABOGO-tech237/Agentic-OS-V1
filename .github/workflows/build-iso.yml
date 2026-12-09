@@ -124,7 +124,12 @@ jobs:
           set -euo pipefail
           # shellcheck disable=SC1091
           source "$PWD/source-meta/source.env"
-          sudo -E bash build/build-iso.sh \
+          # sudo -E est ignoré sur le runner (« preserving the entire
+          # environment is not supported »). Le SHA et le journal df
+          # passent donc en arguments, pas par l'environnement.
+          sudo bash build/build-iso.sh \
+            --git-sha "$AGENTIC_GIT_SHA" \
+            --df-log "$DF_LOG" \
             --source-iso "$PWD/cache/source.iso" \
             --output "$PWD/out/agentic-os.iso" \
             --work "$PWD/work" \
