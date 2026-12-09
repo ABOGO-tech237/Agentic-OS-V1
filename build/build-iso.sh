@@ -247,7 +247,7 @@ EOS
 # pas de dpkg ; on les recopie pour ne pas les faire disparaître au lot A.
 # shellcheck disable=SC2016
 chroot "$ROOTFS" dpkg-query -W --showformat='${binary:Package}\t${Version}\n' \
-  | LC_ALL=C sort >"$EXTRACT/casper/filesystem.manifest"
+  | LC_ALL=en_US.UTF-8 sort >"$EXTRACT/casper/filesystem.manifest"
 if [[ -f "$EXTRACT/casper/minimal.live.manifest.full" ]]; then
   grep '^snap:' "$EXTRACT/casper/minimal.live.manifest.full" >>"$EXTRACT/casper/filesystem.manifest" || true
 fi
