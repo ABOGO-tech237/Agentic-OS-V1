@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Démarre l'ISO en BIOS (SeaBIOS) ou en UEFI (OVMF), sans écran.
+# Démarre l'ISO en BIOS (SeaBIOS), UEFI (OVMF) ou UEFI Secure Boot.
 set -euo pipefail
 
 if [[ $# -ne 3 ]]; then
-  echo "usage: $0 bios|uefi ISO.iso RÉPERTOIRE_RESULTATS" >&2
+  echo "usage: $0 bios|uefi|uefi-sb ISO.iso RÉPERTOIRE_RESULTATS" >&2
   exit 1
 fi
 
@@ -11,7 +11,7 @@ MODE=$1
 ISO=$2
 RESULTS=$3
 case "$MODE" in
-  bios|uefi) ;;
+  bios|uefi|uefi-sb) ;;
   *) echo "mode inconnu : $MODE" >&2; exit 1 ;;
 esac
 
@@ -47,13 +47,21 @@ fi
 echo "QEMU firmware=$MODE accel=$ACCEL mem_mib=$MEM_MIB (7680 Mio = 7,5 Gio quand mem_mib=7680) timeout_s=$TIMEOUT"
 
 OVMF_ARGS=()
-if [[ "$MODE" == "uefi" ]]; then
+if [[ "$MODE" == "uefi-sb" ]]; then
+  code=/usr/share/OVMF/OVMF_CODE_4M.secboot.fd
+  vars=/usr/share/OVMF/OVMF_VARS_4M.ms.fd
+  if [[ ! -f "$code" || ! -f "$vars" ]]; then
+    echo "firmware Secure Boot introuvable ($code ou $vars)" >&2
+    exit 1
+  fi
+  echo "OVMF Secure Boot code=$code vars=$vars machine=q35,smm=on"
+  OVMF_ARGS=(--ovmf-code "$code" --ovmf-vars "$vars")
+elif [[ "$MODE" == "uefi" ]]; then
   code=""
   for cand in \
     /usr/share/OVMF/OVMF_CODE_4M.fd \
     /usr/share/OVMF/OVMF_CODE.fd \
-    /usr/share/ovmf/OVMF_CODE_4M.fd \
-    /usr/share/OVMF/OVMF_CODE_4M.secboot.fd
+    /usr/share/ovmf/OVMF_CODE_4M.fd
   do
     if [[ -f "$cand" ]]; then
       code=$cand
@@ -89,6 +97,10 @@ HARNESS=$?
 set -e
 echo "harness_exit=$HARNESS"
 
+export AGENTIC_EXPECT_KERNEL="${AGENTIC_EXPECT_KERNEL:-7.0.0-30-generic}"
+if [[ "$MODE" == "uefi-sb" ]]; then
+  export AGENTIC_REQUIRE_SECURE_BOOT=1
+fi
 set +e
 bash "$SCRIPT_DIR/smoke-check.sh" \
   "$RESULTS/serial-${MODE}.log" \

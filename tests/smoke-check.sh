@@ -50,6 +50,12 @@ if ! grep -q "AGENTIC_OS_BOOT_MARKER" "$SERIAL"; then
 else
   note "marqueur AGENTIC_OS_BOOT_MARKER présent"
 fi
+if ! grep -q "AGENTIC_OS_SESSION_MARKER" "$SERIAL"; then
+  note "ECHEC marqueur de session graphique absent"
+  fail=1
+else
+  note "marqueur de session graphique présent"
+fi
 
 if ! grep -q "^AGENTIC_OS_VERSION=" "$SERIAL"; then
   note "ECHEC AGENTIC_OS_VERSION absent du journal"
@@ -67,11 +73,26 @@ kernel=$(awk '
   $0 == "--- FAILED_UNITS_BEGIN ---" {exit}
   p && $0 ~ /^[0-9]+\.[0-9]+/ {print; exit}
 ' "$SERIAL" || true)
-if [[ "$kernel" =~ ^[0-9]+\.[0-9]+ ]]; then
+expected_kernel=${AGENTIC_EXPECT_KERNEL:-7.0.0-30-generic}
+if [[ "$kernel" == "$expected_kernel" ]]; then
   note "noyau : $kernel"
 else
-  note "ECHEC uname -r illisible (${kernel:-vide})"
+  note "ECHEC noyau ${kernel:-vide} (attendu ${expected_kernel})"
   fail=1
+fi
+if ! grep -q "^AGENTIC_OS_LIGHTDM=active" "$SERIAL"; then
+  note "ECHEC LightDM non actif au marqueur de session"
+  fail=1
+else
+  note "LightDM actif"
+fi
+if [[ "${AGENTIC_REQUIRE_SECURE_BOOT:-0}" == "1" ]]; then
+  if grep -q "^AGENTIC_OS_SECURE_BOOT=enabled" "$SERIAL"; then
+    note "Secure Boot activé (efivar)"
+  else
+    note "ECHEC Secure Boot non activé dans /sys/firmware/efi"
+    fail=1
+  fi
 fi
 
 section=$(awk '
@@ -154,7 +175,31 @@ if [[ -n "$PNG" ]]; then
       note "ECHEC capture qui n'est pas un PNG ($magic)"
       fail=1
     else
-      note "capture PNG : $PNG ($(stat -c '%s' "$PNG") octets)"
+      stats=$(python3 - "$PNG" <<'PY'
+import sys
+from PIL import Image, ImageStat
+
+path = sys.argv[1]
+image = Image.open(path).convert("RGB")
+width, height = image.size
+stat = ImageStat.Stat(image)
+stddev = sum(stat.stddev) / 3
+colors = image.getcolors(maxcolors=65536)
+ncolors = -1 if colors is None else len(colors)
+print(f"{width} {height} {stddev:.2f} {ncolors}")
+PY
+)
+      read -r img_w img_h img_std img_colors <<<"$stats"
+      note "capture PNG : $PNG ($(stat -c '%s' "$PNG") octets, ${img_w}x${img_h}, écart-type ${img_std}, couleurs ${img_colors})"
+      # Écran noir ou quasi uniforme : le run 48429564704 faisait 3069 octets.
+      if awk -v s="$img_std" 'BEGIN { exit !(s < 12) }'; then
+        note "ECHEC capture quasi uniforme (écart-type ${img_std} < 12)"
+        fail=1
+      fi
+      if [[ "$img_colors" != "-1" && "$img_colors" -lt 40 ]]; then
+        note "ECHEC capture quasi uniforme (${img_colors} couleurs distinctes < 40)"
+        fail=1
+      fi
     fi
   fi
 fi

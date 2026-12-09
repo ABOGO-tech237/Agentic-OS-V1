@@ -1,0 +1,50 @@
+#!/bin/sh
+# Second marqueur, après le démarrage effectif de LightDM et de la session.
+# L'unité est After=display-manager.service et ne précède pas LightDM.
+exec >>/dev/ttyS0 2>&1
+
+lightdm_active() {
+  state=$(systemctl is-active lightdm 2>/dev/null || true)
+  if [ "$state" = "active" ]; then
+    return 0
+  fi
+  state=$(systemctl is-active display-manager 2>/dev/null || true)
+  [ "$state" = "active" ]
+}
+
+session_visible() {
+  if [ -S /tmp/.X11-unix/X0 ]; then
+    return 0
+  fi
+  if find /run/user -name 'wayland-*' -type s 2>/dev/null | grep -q .; then
+    return 0
+  fi
+  if command -v pgrep >/dev/null 2>&1; then
+    pgrep -x xfce4-session >/dev/null 2>&1 && return 0
+    pgrep -x xfce4-panel >/dev/null 2>&1 && return 0
+    pgrep -x Xorg >/dev/null 2>&1 && return 0
+    pgrep -x Xwayland >/dev/null 2>&1 && return 0
+  fi
+  return 1
+}
+
+echo "AGENTIC_OS_SESSION_WAIT debut"
+waited=0
+limit=1200
+while [ "$waited" -lt "$limit" ]; do
+  if lightdm_active && session_visible; then
+    echo "AGENTIC_OS_LIGHTDM=active"
+    echo "AGENTIC_OS_SESSION_WAIT trouvee secondes=$waited"
+    sleep 30
+    echo AGENTIC_OS_SESSION_MARKER
+    exit 0
+  fi
+  sleep 5
+  waited=$((waited + 5))
+  if [ $((waited % 30)) -eq 0 ]; then
+    echo "AGENTIC_OS_SESSION_WAIT secondes=$waited lightdm=$(systemctl is-active lightdm 2>/dev/null || echo absent)"
+  fi
+done
+echo "AGENTIC_OS_LIGHTDM=$(systemctl is-active lightdm 2>/dev/null || echo absent)"
+echo AGENTIC_OS_SESSION_ABSENT
+exit 1

@@ -21,7 +21,9 @@ env:
 jobs:
   build-and-boot:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # Trois démarrages TCG (BIOS, UEFI, UEFI Secure Boot), 45 min chacun,
+    # dépassent 120 min avec la construction. Plafond porté à 180 min.
+    timeout-minutes: 180
     steps:
       - name: Récupérer le code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -77,7 +79,7 @@ jobs:
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
             qemu-system-x86 ovmf xorriso squashfs-tools zstd \
-            ca-certificates curl gnupg ubuntu-keyring
+            ca-certificates curl gnupg ubuntu-keyring python3-pillow
           sudo chown -R "$USER" /var/cache/apt/archives
 
       - name: Enregistrer le cache apt
@@ -152,6 +154,13 @@ jobs:
           MARKER_ENV="$PWD/out/marker.env" bash tests/boot-qemu.sh uefi \
             "$PWD/out/agentic-os.iso" "$PWD/results"
 
+      - name: Démarrage UEFI Secure Boot
+        timeout-minutes: 45
+        run: |
+          set -euo pipefail
+          MARKER_ENV="$PWD/out/marker.env" bash tests/boot-qemu.sh uefi-sb \
+            "$PWD/out/agentic-os.iso" "$PWD/results"
+
       - name: Rendre les journaux lisibles
         if: always()
         run: |
@@ -174,9 +183,52 @@ jobs:
             out/marker.env
             results/serial-bios.log
             results/serial-uefi.log
+            results/serial-uefi-sb.log
             results/screen-bios.png
             results/screen-uefi.png
+            results/screen-uefi-sb.png
             results/smoke-bios.txt
             results/smoke-uefi.txt
+            results/smoke-uefi-sb.txt
             results/boot-bios.txt
             results/boot-uefi.txt
+            results/boot-uefi-sb.txt
+
+      - name: Preuves dans le journal
+        if: always()
+        run: |
+          set +e
+          {
+            echo "## Preuves de démarrage"
+            echo
+            echo "### SHA256SUMS"
+            echo '```'
+            cat out/SHA256SUMS 2>/dev/null || echo "(SHA256SUMS absent)"
+            echo '```'
+            for fw in bios uefi uefi-sb; do
+              echo "### ${fw}"
+              echo "Marqueurs :"
+              echo '```'
+              grep -E 'AGENTIC_OS_BOOT_MARKER|AGENTIC_OS_SESSION_MARKER|AGENTIC_OS_SESSION_ABSENT|AGENTIC_OS_SMOKE_DONE' "results/serial-${fw}.log" 2>/dev/null || echo "(journal absent)"
+              echo '```'
+              echo "Fumée :"
+              echo '```'
+              cat "results/smoke-${fw}.txt" 2>/dev/null || echo "(fumée absente)"
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          for fw in bios uefi uefi-sb; do
+            echo "===== tail -n 80 serial-${fw}.log ====="
+            tail -n 80 "results/serial-${fw}.log" 2>/dev/null || echo "(journal série ${fw} absent)"
+            echo "===== marqueurs ${fw} ====="
+            grep -E 'AGENTIC_OS_BOOT_MARKER|AGENTIC_OS_SESSION_MARKER|AGENTIC_OS_SESSION_ABSENT|AGENTIC_OS_SMOKE_DONE' "results/serial-${fw}.log" 2>/dev/null || echo "(aucun marqueur ${fw})"
+          done
+          echo "===== SHA256SUMS ====="
+          cat out/SHA256SUMS 2>/dev/null || echo "(SHA256SUMS absent)"
+          echo "===== fumée BIOS ====="
+          cat results/smoke-bios.txt 2>/dev/null || echo "(fumée BIOS absente)"
+          echo "===== fumée UEFI ====="
+          cat results/smoke-uefi.txt 2>/dev/null || echo "(fumée UEFI absente)"
+          echo "===== fumée UEFI Secure Boot ====="
+          cat results/smoke-uefi-sb.txt 2>/dev/null || echo "(fumée UEFI Secure Boot absente)"
+          exit 0

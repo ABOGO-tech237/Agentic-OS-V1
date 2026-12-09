@@ -126,6 +126,8 @@ def qemu_argv(args: argparse.Namespace, slave_name: str, monitor: str) -> list[s
         str(args.memory),
         "-smp",
         str(args.smp),
+        # stdvga : le framebuffer existe déjà (1280x800). L'écran noir
+        # venait d'une capture avant X, pas d'un périphérique absent.
         "-vga",
         "std",
         "-display",
@@ -144,13 +146,15 @@ def qemu_argv(args: argparse.Namespace, slave_name: str, monitor: str) -> list[s
     vars_src = args.ovmf_vars
     vars_dst = os.path.join(args.results, f"ovmf-vars-{args.firmware}.fd")
     shutil.copyfile(vars_src, vars_dst)
-    return common + [
-        "-machine",
-        "q35",
+    if args.firmware == "uefi-sb":
+        machine = ["-machine", "q35,smm=on", "-global", "driver=cfi.pflash01,property=secure,value=on"]
+    else:
+        machine = ["-machine", "q35"]
+    return common + machine + [
         "-drive",
-        f"if=pflash,format=raw,readonly=on,file={code}",
+        f"if=pflash,format=raw,unit=0,readonly=on,file={code}",
         "-drive",
-        f"if=pflash,format=raw,file={vars_dst}",
+        f"if=pflash,format=raw,unit=1,file={vars_dst}",
         "-drive",
         f"if=none,id=cdrom,media=cdrom,readonly=on,file={args.iso}",
         "-device",
@@ -160,7 +164,7 @@ def qemu_argv(args: argparse.Namespace, slave_name: str, monitor: str) -> list[s
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--firmware", choices=("bios", "uefi"), required=True)
+    parser.add_argument("--firmware", choices=("bios", "uefi", "uefi-sb"), required=True)
     parser.add_argument("--iso", required=True)
     parser.add_argument("--results", required=True)
     parser.add_argument("--accel", choices=("kvm", "tcg"), required=True)
@@ -220,18 +224,38 @@ def main() -> int:
     signal.signal(signal.SIGTERM, on_term)
 
     marker = False
+    session = False
     shot = False
+    session_at: float | None = None
     try:
         with open(serial_path, "wb") as serial:
             preamble = (
                 f"# AGENTIC_OS_HARNESS accel={args.accel} mem_mib={args.memory} "
-                f"firmware={args.firmware} timeout_s={args.timeout}\n"
+                f"firmware={args.firmware} timeout_s={args.timeout} vga=std\n"
             ).encode()
             serial.write(preamble)
             serial.flush()
             deadline = time.time() + args.timeout
+
+            def serial_text() -> bytes:
+                with open(serial_path, "rb") as handle:
+                    return handle.read()
+
+            def take_screenshot() -> None:
+                nonlocal shot
+                try:
+                    monitor_exchange(monitor, f"screendump {ppm_path}", ppm_path)
+                    if os.path.isfile(ppm_path):
+                        png_bytes = ppm_to_png(open(ppm_path, "rb").read())
+                        with open(png_path, "wb") as png:
+                            png.write(png_bytes)
+                        shot = True
+                except Exception as exc:  # noqa: BLE001 — journaliser et continuer
+                    serial.write(f"\n# AGENTIC_OS_HARNESS screendump_error={exc}\n".encode())
+                    serial.flush()
+
             while time.time() < deadline:
-                if proc.poll() is not None and marker:
+                if proc.poll() is not None and marker and shot:
                     break
                 try:
                     chunk = os.read(master, 65536)
@@ -240,32 +264,38 @@ def main() -> int:
                 if chunk:
                     serial.write(chunk)
                     serial.flush()
-                    if b"AGENTIC_OS_SMOKE_DONE" in open(serial_path, "rb").read():
-                        marker = True
-                        time.sleep(2)
-                        try:
-                            monitor_exchange(monitor, f"screendump {ppm_path}", ppm_path)
-                            if os.path.isfile(ppm_path):
-                                png_path_tmp = ppm_to_png(open(ppm_path, "rb").read())
-                                with open(png_path, "wb") as png:
-                                    png.write(png_path_tmp)
-                                shot = True
-                        except Exception as exc:  # noqa: BLE001 — journaliser et continuer
-                            serial.write(f"\n# AGENTIC_OS_HARNESS screendump_error={exc}\n".encode())
-                            serial.flush()
-                        try:
-                            monitor_exchange(monitor, "system_powerdown", None)
-                        except Exception as exc:  # noqa: BLE001
-                            serial.write(f"\n# AGENTIC_OS_HARNESS powerdown_error={exc}\n".encode())
-                            serial.flush()
-                        try:
-                            proc.wait(timeout=90)
-                        except subprocess.TimeoutExpired:
-                            stop_qemu()
-                        break
-                elif proc.poll() is not None:
+                text = serial_text()
+                if session_at is None and b"AGENTIC_OS_SESSION_MARKER" in text:
+                    session = True
+                    session_at = time.time()
+                    serial.write(
+                        b"\n# AGENTIC_OS_HARNESS session_vue, attente 20s avant capture\n"
+                    )
+                    serial.flush()
+                if (
+                    session_at is not None
+                    and not shot
+                    and time.time() - session_at >= 20
+                ):
+                    take_screenshot()
+                if b"AGENTIC_OS_SMOKE_DONE" in text:
+                    marker = True
+                if b"AGENTIC_OS_SESSION_ABSENT" in text and session_at is None and not shot:
+                    take_screenshot()
+                if marker and (shot or b"AGENTIC_OS_SESSION_ABSENT" in text):
+                    try:
+                        monitor_exchange(monitor, "system_powerdown", None)
+                    except Exception as exc:  # noqa: BLE001
+                        serial.write(f"\n# AGENTIC_OS_HARNESS powerdown_error={exc}\n".encode())
+                        serial.flush()
+                    try:
+                        proc.wait(timeout=90)
+                    except subprocess.TimeoutExpired:
+                        stop_qemu()
                     break
-                else:
+                if proc.poll() is not None and not chunk:
+                    break
+                if not chunk:
                     time.sleep(0.2)
             else:
                 stop_qemu()
@@ -282,8 +312,12 @@ def main() -> int:
         info.write(f"firmware={args.firmware}\n")
         info.write(f"timeout_s={args.timeout}\n")
         info.write(f"marker_seen={int(marker)}\n")
+        info.write(f"session_marker={int(session)}\n")
         info.write(f"screenshot={int(shot)}\n")
         info.write(f"qemu_exit={rc}\n")
+    if not session:
+        print("marqueur de session graphique absent", file=sys.stderr)
+        return 1
     if not marker:
         print("marqueur série absent", file=sys.stderr)
         return 1

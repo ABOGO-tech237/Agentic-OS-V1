@@ -1,0 +1,13 @@
+[Unit]
+Description=Marqueur de session graphique Agentic OS
+DefaultDependencies=no
+After=display-manager.service
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/agentic-os-session-marker
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=graphical.target

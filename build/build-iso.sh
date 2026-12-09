@@ -26,7 +26,7 @@ while [[ $# -gt 0 ]]; do
     --sums) SUMS=$2; shift 2 ;;
     --sums-sig) SUMS_SIG=$2; shift 2 ;;
     --git-sha) AGENTIC_GIT_SHA=$2; shift 2 ;;
-    --df-log) DF_LOG=$2; shift 2 ;;
+    --df-log) DF_LOG=$2; export DF_LOG; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -232,10 +232,15 @@ AGENTIC_OS_LAYER=$TOP
 EOF
 chmod 644 "$ROOTFS/etc/agentic-os-build"
 install -D -m 0755 "$SCRIPT_DIR/serial-marker" "$ROOTFS/usr/local/sbin/agentic-os-serial-marker"
+install -D -m 0755 "$SCRIPT_DIR/session-marker" "$ROOTFS/usr/local/sbin/agentic-os-session-marker"
 install -D -m 0644 "$SCRIPT_DIR/agentic-os-marker.service" "$ROOTFS/etc/systemd/system/agentic-os-marker.service"
-mkdir -p "$ROOTFS/etc/systemd/system/multi-user.target.wants"
+install -D -m 0644 "$SCRIPT_DIR/agentic-os-session.service" "$ROOTFS/etc/systemd/system/agentic-os-session.service"
+mkdir -p "$ROOTFS/etc/systemd/system/multi-user.target.wants" \
+  "$ROOTFS/etc/systemd/system/graphical.target.wants"
 ln -sfn /etc/systemd/system/agentic-os-marker.service \
   "$ROOTFS/etc/systemd/system/multi-user.target.wants/agentic-os-marker.service"
+ln -sfn /etc/systemd/system/agentic-os-session.service \
+  "$ROOTFS/etc/systemd/system/graphical.target.wants/agentic-os-session.service"
 
 log "nettoyage dans le chroot"
 chroot "$ROOTFS" /bin/bash -s <<'EOS'
@@ -328,7 +333,9 @@ log_df "après démontage vérifié"
 test -f "$UPPER/etc/agentic-os-build"
 grep -q "AGENTIC_OS_GIT_SHA=$AGENTIC_GIT_SHA" "$UPPER/etc/agentic-os-build"
 test -x "$UPPER/usr/local/sbin/agentic-os-serial-marker"
+test -x "$UPPER/usr/local/sbin/agentic-os-session-marker"
 test -L "$UPPER/etc/systemd/system/multi-user.target.wants/agentic-os-marker.service"
+test -L "$UPPER/etc/systemd/system/graphical.target.wants/agentic-os-session.service"
 
 LAYER_SIZE=$(du -sx --block-size=1 "$UPPER" | awk '{print $1}')
 STEM=${TOP%.squashfs}
@@ -346,6 +353,14 @@ stat -c 'squashfs_octets=%s' "$EXTRACT/casper/$TOP"
 log "ajout de console=ttyS0,115200n8"
 python3 "$SCRIPT_DIR/iso_tools.py" patch-tree "$EXTRACT"
 log_df "après modification GRUB/isolinux"
+forbidden=$(grep -R -n -E 'mitigations=off|fsck\.mode=skip' \
+  "$EXTRACT/boot/grub" "$EXTRACT/isolinux" 2>/dev/null || true)
+if [[ -n "$forbidden" ]]; then
+  log "cmdline interdite : mitigations=off ou fsck.mode=skip"
+  printf '%s\n' "$forbidden" >&2
+  exit 1
+fi
+log "cmdline sans mitigations=off ni fsck.mode=skip"
 
 rm -f "$EXTRACT/boot.catalog" "$EXTRACT/md5sum.txt"
 log "régénération de md5sum.txt"
