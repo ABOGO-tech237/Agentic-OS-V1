@@ -242,8 +242,15 @@ mkdir -p /tmp /var/tmp
 find /tmp /var/tmp -mindepth 1 -maxdepth 1 -exec rm -rf {} +
 EOS
 
-chroot "$ROOTFS" dpkg-query -W --showformat='${Package}\t${Version}\n' \
+# binary:Package conserve le suffixe :amd64 des paquets non « all »,
+# comme les manifestes .full de l'ISO source. Les lignes snap: ne viennent
+# pas de dpkg ; on les recopie pour ne pas les faire disparaître au lot A.
+# shellcheck disable=SC2016
+chroot "$ROOTFS" dpkg-query -W --showformat='${binary:Package}\t${Version}\n' \
   | LC_ALL=C sort >"$EXTRACT/casper/filesystem.manifest"
+if [[ -f "$EXTRACT/casper/minimal.live.manifest.full" ]]; then
+  grep '^snap:' "$EXTRACT/casper/minimal.live.manifest.full" >>"$EXTRACT/casper/filesystem.manifest" || true
+fi
 if [[ -f "$EXTRACT/casper/minimal.live.manifest.full" ]]; then
   if cmp -s "$EXTRACT/casper/filesystem.manifest" "$EXTRACT/casper/minimal.live.manifest.full"; then
     log "filesystem.manifest identique à minimal.live.manifest.full (aucun paquet ajouté ni retiré)"
@@ -282,7 +289,12 @@ umount "$ROOTFS/sys"
 umount "$ROOTFS/run"
 
 if [[ "$ROOTFS" == "$MERGED" ]]; then
-  FS_SIZE=$(du -sx --block-size=1 "$MERGED" | awk '{print $1}')
+  # -x ne compte pas les fichiers des couches inférieures à travers overlay.
+  FS_SIZE=$(du -s --block-size=1 "$MERGED" | awk '{print $1}')
+  if [[ "$FS_SIZE" -lt 100000000 ]]; then
+    log "filesystem.size=$FS_SIZE est trop petit pour la racine fusionnée"
+    exit 1
+  fi
   printf '%s\n' "$FS_SIZE" >"$EXTRACT/casper/filesystem.size"
   log "filesystem.size (vue fusionnée) = $FS_SIZE"
   umount "$MERGED"
