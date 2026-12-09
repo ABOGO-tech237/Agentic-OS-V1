@@ -13,8 +13,8 @@ if [[ $# -ne 1 ]]; then
 fi
 
 DEST_ENV=$1
+mkdir -p "$(dirname "$DEST_ENV")"
 META=$(cd "$(dirname "$DEST_ENV")" && pwd)
-mkdir -p "$META"
 DEST_ENV="$META/$(basename "$DEST_ENV")"
 
 require_cmd curl gpgv awk sort
