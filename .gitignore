@@ -1,4 +1,6 @@
 # Aucun média ni produit de construction dans le dépôt.
+__pycache__/
+*.pyc
 *.iso
 *.squashfs
 *.img
