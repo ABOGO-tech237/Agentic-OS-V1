@@ -6,7 +6,7 @@ Branche `features/A-squelette-iso`. La construction vérifie l'image officielle,
 
 ### Source
 
-L'image est choisie dans `SHA256SUMS` publié sur `https://cdimage.ubuntu.com/xubuntu/releases/26.04/release/` : la plus récente dont le nom est `xubuntu-26.04[.x]-minimal-amd64.iso`. La signature `SHA256SUMS.gpg` doit être celle de la clé Ubuntu CD Image Automatic Signing Key (2012), empreinte `843938DF228D22F7B3742BC0D94AA3F0EFE21092`, livrée par `ubuntu-keyring`. Le SHA256 du fichier est revérifié à chaque exécution, y compris quand le cache d'Actions le restitue.
+L'image est figée : `xubuntu-26.04.1-minimal-amd64.iso` (variable `AGENTIC_ISO_NAME` pour un autre nom). Son SHA256 est lu dans `SHA256SUMS` publié sur `https://cdimage.ubuntu.com/xubuntu/releases/26.04/release/`. Le script ne choisit pas une version plus récente. La signature `SHA256SUMS.gpg` doit être celle de la clé Ubuntu CD Image Automatic Signing Key (2012), empreinte `843938DF228D22F7B3742BC0D94AA3F0EFE21092`, livrée par `ubuntu-keyring`. Le SHA256 du fichier est revérifié à chaque exécution, y compris quand le cache d'Actions le restitue.
 
 Au moment de l'écriture de ce lot, ce fichier était :
 
@@ -15,7 +15,7 @@ Au moment de l'écriture de ce lot, ce fichier était :
 - taille : 3232614400 octets
 - signature datée du 2026-08-27
 
-Si le nom publié change, le script suit `SHA256SUMS`. Il échoue si la signature ou le condensat ne correspond pas.
+Si ce nom disparaît de `SHA256SUMS`, la construction échoue. Elle échoue aussi si la signature ou le condensat ne correspond pas.
 
 ### Couche modifiée
 
@@ -52,7 +52,11 @@ snapd est déjà dans l'image source. Il n'est pas retiré au lot A (ce sera le 
 
 ### Tests
 
-Un seul job Actions enchaîne la construction et les deux démarrages, parce que l'ISO n'est pas publiée en artefact. QEMU demande 7680 Mio (7,5 Gio). `test -w /dev/kvm` choisit kvm, sinon TCG, et la décision est écrite dans le journal série. Chaque démarrage a un timeout de 2400 s, et le job entier 120 minutes. La capture vient de `screendump` sur le moniteur QEMU, convertie en PNG.
+Le workflow part sur une pull request vers `develop` et sur `workflow_dispatch`. Un push sur `develop` ne le relance pas. Un seul job enchaîne la construction et les deux démarrages, parce que l'ISO n'est pas publiée en artefact. QEMU demande 7680 Mio (7,5 Gio). `test -w /dev/kvm` choisit kvm, sinon TCG, et la décision est écrite dans le journal série. Chaque démarrage a un timeout de 2400 s, et le job entier 120 minutes. La capture vient de `screendump` sur le moniteur QEMU, convertie en PNG.
+
+La console série mélange le marqueur et les lignes d'état de systemd. Le test de fumée cherche `uname -r` entre les balises, pas sur la ligne immédiatement suivante.
+
+Unités systemd en session live : elles sont toutes listées dans le compte-rendu. L'échec du test ne porte que sur la liste critique `display-manager.service`, `lightdm.service` (gestionnaire d'affichage Xubuntu, cible de l'alias display-manager) et `systemd-journald.service`. Exceptions, listées mais non bloquantes : toute autre unité, en particulier `snapd.service`, `snapd.seeded.service`, `NetworkManager-wait-online.service` et `systemd-networkd-wait-online.service`, qui peuvent échouer sans empêcher la session live du lot A.
 
 Artefacts conservés 14 jours : journaux, journaux série BIOS et UEFI, captures, SHA256 de l'ISO produite, taille, marqueur, tests de fumée. Pas l'ISO.
 

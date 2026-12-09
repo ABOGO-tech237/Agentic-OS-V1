@@ -98,6 +98,15 @@ bash "$SCRIPT_DIR/smoke-check.sh" \
 SMOKE=$?
 set -e
 echo "smoke_exit=$SMOKE"
+
+if [[ "$HARNESS" -eq 124 ]]; then
+  echo "QEMU interrompu : timeout de ${TIMEOUT}s atteint (code 124)" >&2
+  exit 124
+fi
+if [[ "$HARNESS" -ne 0 ]]; then
+  echo "harnais QEMU en échec (code ${HARNESS})" >&2
+  exit "$HARNESS"
+fi
 if [[ "$SMOKE" -ne 0 ]]; then
   exit "$SMOKE"
 fi

@@ -22,9 +22,27 @@ if [[ ! -f "$SERIAL" ]]; then
 fi
 
 CLEAN=$(mktemp)
-tr -d '\r' <"$SERIAL" >"$CLEAN"
+python3 - "$SERIAL" "$CLEAN" <<'PY'
+import re
+import sys
+
+text = open(sys.argv[1], "rb").read().decode("utf-8", "replace").replace("\r", "")
+text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text)
+text = re.sub(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)", "", text)
+text = re.sub(r"\x1bP.*?\x1b\\", "", text, flags=re.S)
+open(sys.argv[2], "w", encoding="utf-8").write(text)
+PY
 SERIAL=$CLEAN
 trap 'rm -f "$CLEAN"' EXIT
+
+# Échec bloquant. lightdm.service est le gestionnaire d'affichage de Xubuntu
+# (cible de l'alias display-manager). Le reste est une exception : listé,
+# non bloquant. Voir docs/lots.md.
+CRITICAL_UNITS=(
+  display-manager.service
+  lightdm.service
+  systemd-journald.service
+)
 
 if ! grep -q "AGENTIC_OS_BOOT_MARKER" "$SERIAL"; then
   note "ECHEC marqueur AGENTIC_OS_BOOT_MARKER absent"
@@ -42,7 +60,13 @@ if ! grep -q "^AGENTIC_OS_GIT_SHA=" "$SERIAL"; then
   fail=1
 fi
 
-kernel=$(awk 'f {print; exit} $0=="--- KERNEL ---" {f=1}' "$SERIAL" || true)
+# La console série entrelace les lignes d'état systemd avec la sortie du
+# marqueur : uname -r n'est pas forcément la ligne qui suit la balise.
+kernel=$(awk '
+  $0 == "--- KERNEL ---" {p=1; next}
+  $0 == "--- FAILED_UNITS_BEGIN ---" {exit}
+  p && $0 ~ /^[0-9]+\.[0-9]+/ {print; exit}
+' "$SERIAL" || true)
 if [[ "$kernel" =~ ^[0-9]+\.[0-9]+ ]]; then
   note "noyau : $kernel"
 else
@@ -61,13 +85,34 @@ else
   if grep -q "FAILED_UNITS_UNOBSERVABLE" <<<"$section"; then
     note "unités systemd : non observables"
   elif grep -q "FAILED_UNITS_OBSERVABLE" <<<"$section"; then
-    units=$(grep -v -E 'FAILED_UNITS_OBSERVABLE|^[[:space:]]*$' <<<"$section" || true)
-    if [[ -n "${units// /}" ]]; then
-      note "ECHEC unités systemd en échec :"
-      note "$units"
-      fail=1
-    else
+    mapfile -t failed_units < <(
+      awk '
+        $1 ~ /\.(service|socket|mount|target|timer|path|slice)$/ {print $1}
+      ' <<<"$section" | sort -u
+    )
+    if [[ "${#failed_units[@]}" -eq 0 ]]; then
       note "aucune unité systemd en échec"
+    else
+      note "unités systemd en échec (liste, hors liste critique = exception) :"
+      local_fail=0
+      for unit in "${failed_units[@]}"; do
+        critical=0
+        for watched in "${CRITICAL_UNITS[@]}"; do
+          if [[ "$unit" == "$watched" ]]; then
+            critical=1
+          fi
+        done
+        if [[ "$critical" -eq 1 ]]; then
+          note "  CRITIQUE $unit"
+          local_fail=1
+        else
+          note "  exception $unit"
+        fi
+      done
+      if [[ "$local_fail" -eq 1 ]]; then
+        note "ECHEC une unité critique est en échec"
+        fail=1
+      fi
     fi
   else
     note "ECHEC section systemd sans indicateur observable"

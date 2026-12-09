@@ -80,11 +80,19 @@ fi
 log "ISO source conforme : $EXPECTED_NAME $ACTUAL_SHA"
 log_df "après vérification de l'ISO source"
 
-if git -C "$REPO_ROOT" rev-parse HEAD >/dev/null 2>&1; then
-  AGENTIC_GIT_SHA=$(git -C "$REPO_ROOT" rev-parse HEAD)
-fi
-if [[ -z "${AGENTIC_GIT_SHA:-}" ]]; then
-  log "impossible de déterminer le SHA git"
+# Priorité à AGENTIC_GIT_SHA (fourni par le workflow). Ne pas lancer git
+# sous sudo : le dépôt appartient à un autre utilisateur (« dubious ownership »).
+if [[ -n "${AGENTIC_GIT_SHA:-}" ]]; then
+  if [[ ! "$AGENTIC_GIT_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+    log "AGENTIC_GIT_SHA invalide : $AGENTIC_GIT_SHA"
+    exit 1
+  fi
+  AGENTIC_GIT_SHA=${AGENTIC_GIT_SHA,,}
+  log "SHA git fourni par l'appelant : $AGENTIC_GIT_SHA"
+elif AGENTIC_GIT_SHA=$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null); then
+  log "SHA git lu localement (AGENTIC_GIT_SHA non défini) : $AGENTIC_GIT_SHA"
+else
+  log "impossible de déterminer le SHA git : définir AGENTIC_GIT_SHA"
   exit 1
 fi
 AGENTIC_VERSION="${AGENTIC_VERSION:-0.1.0-lotA}"

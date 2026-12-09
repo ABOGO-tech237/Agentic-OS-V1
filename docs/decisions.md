@@ -2,6 +2,8 @@
 
 Décisions acceptées pour Agentic OS. Le lot A ne les met pas toutes en œuvre : il fixe la base et laisse les écarts au journal des lots.
 
+La construction automatique part sur une pull request vers `develop` et sur `workflow_dispatch`. Un push sur `develop` ne la relance pas, pour limiter le quota du runner.
+
 ## ADR-001 — Base Xubuntu 26.04 LTS et couche Emperor
 
 - Statut : accepté

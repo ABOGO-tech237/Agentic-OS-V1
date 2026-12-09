@@ -83,24 +83,33 @@ verify_sha256sums_gpg() {
   log "SHA256SUMS signé par la clé Ubuntu CD Image $UBUNTU_CDIMAGE_FPR"
 }
 
-# Affiche « sha256 nom » de la dernière image xubuntu 26.04[.x] minimal amd64.
+# Nom figé. Surcharge possible : AGENTIC_ISO_NAME=autre.iso
+: "${AGENTIC_ISO_NAME:=xubuntu-26.04.1-minimal-amd64.iso}"
+
+# Affiche « sha256 nom » de l'image figée, lue dans SHA256SUMS.
 select_minimal_iso() {
   local sums=$1
-  local line
+  local wanted="${AGENTIC_ISO_NAME}"
+  local line count
   line=$(
-    awk '
+    awk -v wanted="$wanted" '
       {
         hash = $1
         name = $2
         sub(/^\*/, "", name)
-        if (name ~ /^xubuntu-26\.04(\.[0-9]+)?-minimal-amd64\.iso$/) {
+        if (name == wanted) {
           print hash, name
         }
       }
-    ' "$sums" | sort -k2,2V | tail -n 1
+    ' "$sums"
   )
   if [[ -z "$line" ]]; then
-    log "aucune image xubuntu-26.04*-minimal-amd64.iso dans $sums"
+    log "image figée absente de SHA256SUMS : $wanted"
+    exit 1
+  fi
+  count=$(printf '%s\n' "$line" | wc -l)
+  if [[ "$count" -ne 1 ]]; then
+    log "plusieurs lignes SHA256SUMS pour $wanted"
     exit 1
   fi
   printf '%s\n' "$line"

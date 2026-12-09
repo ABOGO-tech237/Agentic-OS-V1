@@ -3,8 +3,6 @@ name: Construction et démarrage ISO
 on:
   pull_request:
     branches: [develop]
-  push:
-    branches: [develop]
   workflow_dispatch:
 
 permissions:
@@ -15,6 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  AGENTIC_GIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
   QEMU_MEM_MIB: "7680"
   QEMU_BOOT_TIMEOUT: "2400"
   DF_LOG: ${{ github.workspace }}/df-steps.log
@@ -25,7 +24,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: Récupérer le code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 1
@@ -64,7 +63,8 @@ jobs:
           sudo chown -R "$USER" /var/cache/apt/archives
 
       - name: Restaurer le cache apt
-        uses: actions/cache@v4
+        id: apt-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: /var/cache/apt/archives
           key: apt-lot-a-${{ runner.os }}-${{ hashFiles('.github/workflows/build-iso.yml') }}
@@ -78,6 +78,14 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
             qemu-system-x86 ovmf xorriso squashfs-tools zstd \
             ca-certificates curl gnupg ubuntu-keyring
+          sudo chown -R "$USER" /var/cache/apt/archives
+
+      - name: Enregistrer le cache apt
+        if: steps.apt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: /var/cache/apt/archives
+          key: apt-lot-a-${{ runner.os }}-${{ hashFiles('.github/workflows/build-iso.yml') }}
 
       - name: Résoudre l'ISO source
         run: |
@@ -91,7 +99,7 @@ jobs:
 
       - name: Restaurer l'ISO source
         id: iso-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: cache/source.iso
           key: xubuntu-minimal-${{ steps.source.outputs.ISO_SHA256 }}
@@ -106,7 +114,7 @@ jobs:
 
       - name: Enregistrer l'ISO dans le cache
         if: steps.fetch.outputs.status == 'miss'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: cache/source.iso
           key: xubuntu-minimal-${{ steps.source.outputs.ISO_SHA256 }}
@@ -147,7 +155,7 @@ jobs:
 
       - name: Publier les journaux
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: lot-a-${{ github.run_id }}
           retention-days: 14
