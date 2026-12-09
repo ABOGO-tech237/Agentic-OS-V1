@@ -1,0 +1,13 @@
+[Unit]
+Description=Marqueur série Agentic OS
+After=basic.target
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/agentic-os-serial-marker
+RemainAfterExit=yes
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

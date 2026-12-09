@@ -1,0 +1,66 @@
+# Décisions
+
+Décisions acceptées pour Agentic OS. Le lot A ne les met pas toutes en œuvre : il fixe la base et laisse les écarts au journal des lots.
+
+## ADR-001 — Base Xubuntu 26.04 LTS et couche Emperor
+
+- Statut : accepté
+- Date : 2026-12-09
+
+Xubuntu 26.04 LTS fournit un bureau XFCE maintenu, une image officielle signée et un installateur. Agentic OS ne repart pas d'une distribution maison : il remasterise cette image et ajoute la couche Emperor OS, qui portera l'identité du projet, ses réglages et ses agents. Le lot A ne dépose dans cette couche qu'un marqueur de construction.
+
+Conséquence : les lots suivants s'appliquent à l'ISO Xubuntu vérifiée, sans changer de base. La couche installable reste `minimal.squashfs` ; la session live empile `minimal.live.squashfs` au-dessus.
+
+## ADR-002 — Cursor, éditeur par défaut, installé au premier démarrage
+
+- Statut : accepté
+- Date : 2026-12-09
+
+Cursor est l'éditeur par défaut. Il est installé au premier démarrage, pas archivé dans ce dépôt. C'est la seule exception propriétaire acceptée.
+
+Conséquence : aucun binaire Cursor n'entre dans git. Le mécanisme de premier démarrage n'est pas dans le lot A.
+
+## ADR-003 — Ni Snap ni Flatpak
+
+- Statut : accepté
+- Date : 2026-12-09
+
+Le système livré n'utilise ni Snap ni Flatpak. Les paquets viennent des archives Debian/Ubuntu ou d'un installeur du projet.
+
+Conséquence : l'image source contient déjà snapd. Le lot A ne le retire pas. Le retrait est reporté au lot B, noté dans `docs/lots.md`. Aucun snap ni flatpak n'est ajouté.
+
+## ADR-004 — Outils propriétaires retirés
+
+- Statut : accepté
+- Date : 2026-12-09
+
+Les outils propriétaires présents dans la base sont retirés, à l'exception de Cursor (ADR-002). Le dépôt lui-même ne contient pas de logiciel propriétaire.
+
+Conséquence : le retrait n'est pas fait au lot A. L'archive `pool/` de l'ISO source contient encore, par exemple, le paquet restricted `broadcom-sta`.
+
+## ADR-005 — xfce4-terminal, Docker, VLC, Calamares, ufw
+
+- Statut : accepté
+- Date : 2026-12-09
+
+Le bureau garde xfce4-terminal. Docker et VLC sont installés. L'installateur est Calamares. ufw est activé.
+
+Conséquence : rien de cette liste n'est modifié au lot A. Docker suivra le canal des paquets (ADR-003), pas Snap.
+
+## ADR-006 — IA locale, 8 Go, CPU, llama.cpp
+
+- Statut : accepté
+- Date : 2026-12-09
+
+Sur une machine avec 8 Go de mémoire, l'inférence est locale, sur CPU, via llama.cpp. Le modèle par défaut est Qwen3-4B-Instruct-2507 en Q4_K_M. Le secours est Qwen3-1.7B. Aucun service cloud n'est requis pour répondre.
+
+Conséquence : les poids ne sont pas dans ce dépôt (volume, licence des poids distincte de la GPL du code). Le lot A ne télécharge pas de modèle.
+
+## ADR-007 — GNU GPL v3 pour tout le dépôt
+
+- Statut : accepté
+- Date : 2026-12-09
+
+Tous les fichiers de ce dépôt sont sous la GNU GPL version 3 uniquement. Le texte officiel est le fichier `LICENSE`.
+
+Conséquence : une contribution doit pouvoir être distribuée sous GPL v3. Les exceptions propriétaires (Cursor, poids des modèles) restent hors du dépôt.

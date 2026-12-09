@@ -1,0 +1,12 @@
+# Aucun média ni produit de construction dans le dépôt.
+*.iso
+*.squashfs
+*.img
+/out/
+/work/
+/cache/
+/results/
+/source-meta/
+*.log
+*.png
+*.ppm

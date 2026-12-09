@@ -1,0 +1,69 @@
+# Lots
+
+## Lot A — squelette ISO
+
+Branche `features/A-squelette-iso`. La construction vérifie l'image officielle, dépose un marqueur, reconstruit une ISO BIOS et UEFI, puis la démarre sous QEMU.
+
+### Source
+
+L'image est choisie dans `SHA256SUMS` publié sur `https://cdimage.ubuntu.com/xubuntu/releases/26.04/release/` : la plus récente dont le nom est `xubuntu-26.04[.x]-minimal-amd64.iso`. La signature `SHA256SUMS.gpg` doit être celle de la clé Ubuntu CD Image Automatic Signing Key (2012), empreinte `843938DF228D22F7B3742BC0D94AA3F0EFE21092`, livrée par `ubuntu-keyring`. Le SHA256 du fichier est revérifié à chaque exécution, y compris quand le cache d'Actions le restitue.
+
+Au moment de l'écriture de ce lot, ce fichier était :
+
+- nom : `xubuntu-26.04.1-minimal-amd64.iso`
+- SHA256 : `f057788b4597321fd13b8daa54fd4492de1b39a1c35372e7fa8d73f77dc109ff`
+- taille : 3232614400 octets
+- signature datée du 2026-08-27
+
+Si le nom publié change, le script suit `SHA256SUMS`. Il échoue si la signature ou le condensat ne correspond pas.
+
+### Couche modifiée
+
+`casper/` contient deux systèmes de fichiers :
+
+| fichier | octets compressés | taille annoncée |
+| --- | ---: | ---: |
+| `minimal.squashfs` | 1731002368 | 3983048704 (`minimal.size`) |
+| `minimal.live.squashfs` | 314925056 | 523063296 (`minimal.live.size`) |
+
+Il n'y a pas de `filesystem.squashfs` ni de couche de langue. L'initrd de démarrage contient `LAYERFS_PATH=minimal.live.squashfs`. Casper en déduit la pile `minimal.live.squashfs` au-dessus de `minimal.squashfs` : le premier lowerdir est le plus prioritaire. Le lot A modifie seulement `minimal.live.squashfs`.
+
+Un fichier ajouté là est visible dans la session live, celle que QEMU démarre. `install-sources.yaml` continue de désigner `minimal.squashfs` comme image installable ; cette base n'est pas recompressée. La couche live est la plus petite, ce qui laisse `mksquashfs -comp zstd -Xcompression-level 19 -b 1M` dans le temps du runner.
+
+Les manifestes amont `minimal*.manifest` sont des diffs de paquets. Aucun paquet n'est ajouté : ils sont laissés tels quels. Le script régénère `casper/filesystem.manifest` (`dpkg-query`) et `casper/filesystem.size` (vue fusionnée), ainsi que `minimal.live.size`.
+
+### Contenu ajouté à l'image
+
+- `/etc/agentic-os-build` : version, date UTC, SHA du commit construit, couche.
+- `/usr/local/sbin/agentic-os-serial-marker` et l'unité `agentic-os-marker.service`, activée sur `multi-user.target`. Elle écrit sur `/dev/ttyS0` le marqueur, `uname -r`, les unités systemd en échec si `systemctl` répond, et `free -m`. C'est la preuve de démarrage demandée sur la console série. Aucun paquet n'est installé.
+
+`console=ttyS0,115200n8` est ajouté aux lignes `linux` de `boot/grub/grub.cfg` et `boot/grub/loopback.cfg`, avant le séparateur `---`.
+
+### Amorçage
+
+L'ISO source n'a pas d'isolinux. Le BIOS passe par GRUB El Torito (`boot/grub/i386-pc/eltorito.img`) et l'UEFI par la partition ajoutée. La reconstruction rejoue `xorriso -report_el_torito as_mkisofs` et les options de système de fichiers de `-assess_indev_features as_mkisofs`. Aucune option El Torito n'est écrite en dur : les intervalles `local_fs` qui pointaient vers l'ISO source sont extraits avant sa suppression, puis réécrits vers ces fichiers. L'ISO source est effacée juste après l'extraction de l'arbre et de ces intervalles.
+
+### snapd
+
+snapd est déjà dans l'image source. Il n'est pas retiré au lot A (ce sera le lot B). Relevé dans les manifestes de `xubuntu-26.04.1-minimal-amd64.iso` :
+
+- paquet `snapd` `2.76.3+ubuntu26.04` dans `minimal.manifest`
+- snaps de la couche live : `snap:core24` stable 1643, `snap:snapd` stable 27710, `snap:ubuntu-desktop-bootstrap` `26.04/stable/ubuntu-26.04` 589
+
+### Tests
+
+Un seul job Actions enchaîne la construction et les deux démarrages, parce que l'ISO n'est pas publiée en artefact. QEMU demande 7680 Mio (7,5 Gio). `test -w /dev/kvm` choisit kvm, sinon TCG, et la décision est écrite dans le journal série. Chaque démarrage a un timeout de 2400 s, et le job entier 120 minutes. La capture vient de `screendump` sur le moniteur QEMU, convertie en PNG.
+
+Artefacts conservés 14 jours : journaux, journaux série BIOS et UEFI, captures, SHA256 de l'ISO produite, taille, marqueur, tests de fumée. Pas l'ISO.
+
+### Reporté
+
+- Lot B : retirer snapd (et les snaps listés ci-dessus). Ne pas le faire dans le lot A.
+- ADR-002 : installer Cursor au premier démarrage.
+- ADR-003 : ne plus avoir de Snap ; ne pas introduire Flatpak.
+- ADR-004 : retirer les outils propriétaires de la base (le pool contient encore `broadcom-sta`).
+- ADR-005 : xfce4-terminal, Docker, VLC, Calamares, ufw activé.
+- ADR-006 : llama.cpp, Qwen3-4B-Instruct-2507 Q4_K_M, secours Qwen3-1.7B.
+- Le contenu fonctionnel de la couche Emperor, au-delà du marqueur.
+
+Les chiffres de l'ISO produite, de `free -m` et l'issue éventuelle d'une limite du runner sont ceux du run CI, pas des estimations.

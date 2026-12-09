@@ -1,0 +1,26 @@
+#!/bin/sh
+# Écrit sur la console série la preuve de démarrage et les mesures du lot A.
+# Installé dans l'image ; exécuté par systemd une fois la session live levée.
+exec >>/dev/ttyS0 2>&1
+
+echo AGENTIC_OS_BOOT_MARKER
+echo "--- MARKER ---"
+cat /etc/agentic-os-build
+echo "--- KERNEL ---"
+uname -r
+echo "--- FAILED_UNITS_BEGIN ---"
+if systemctl --failed --no-legend --no-pager --plain 2>/tmp/agentic-systemctl.err; then
+  echo "--- FAILED_UNITS_OBSERVABLE ---"
+else
+  echo "--- FAILED_UNITS_UNOBSERVABLE ---"
+  if [ -f /tmp/agentic-systemctl.err ]; then
+    cat /tmp/agentic-systemctl.err
+  fi
+fi
+echo "--- FAILED_UNITS_END ---"
+echo "--- SYSTEM_RUNNING ---"
+systemctl is-system-running --no-pager 2>/dev/null || true
+echo "--- FREE_BEGIN ---"
+free -m
+echo "--- FREE_END ---"
+echo AGENTIC_OS_SMOKE_DONE

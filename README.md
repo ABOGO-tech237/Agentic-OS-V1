@@ -13,3 +13,8 @@ Fournir un bureau reproductible et libre, capable de faire tourner des agents su
 - `main` — réservée à Emmanuel
 - `develop` — intégration
 - `features/<lot>-<sujet>` — un lot fonctionnel
+
+## Documentation
+
+- `docs/decisions.md` — décisions ADR-001 à ADR-007
+- `docs/lots.md` — lot A et points reportés
