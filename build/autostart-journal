@@ -131,7 +131,15 @@ emit ""
 emit "AGENTIC_OS_CI_PROBE=skipped"
 emit "AGENTIC_OS_LIGHTDM=active"
 emit "AGENTIC_OS_EMPEROR_IA_AUTOSTART=${state}"
-if [[ "${AGENTIC_AUTOSTART_READY:-}" != 1 ]]; then
+# Le 4B chargé empêche le bureau de peindre : la capture restait sous
+# le seuil. On coupe le service après avoir noté son état.
+if [[ "${AGENTIC_AUTOSTART_READY:-}" != 1 && "$state" == active ]]; then
+  user=$(ps -eo user=,comm= | awk '$2=="xfce4-session" || $2=="xfce4-panel" {print $1; exit}')
+  if [[ -n "${user:-}" && "$user" != root ]]; then
+    uid=$(id -u "$user")
+    runuser -u "$user" -- env XDG_RUNTIME_DIR="/run/user/$uid" \
+      systemctl --user stop emperor-ia-server.service || true
+  fi
   sleep 20
 fi
 emit "AGENTIC_OS_SESSION_MARKER"
