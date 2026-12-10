@@ -1,8 +1,13 @@
 #!/bin/bash
 # Installe le .deb officiel de Cursor au premier démarrage réseau.
-# Idempotent, journalisé, sans mot de passe. Sort toujours 0 pour
-# ne pas bloquer un démarrage hors ligne. GNU GPL v3.
+# Idempotent, journalisé, sans mot de passe. Un échec sort en code
+# non nul pour que systemd le montre ; le bureau n'attend pas ce
+# service. La session live (boot=casper) ne le lance pas.
+# GNU GPL v3.
 set -u
+
+MIN_BYTES=1000000
+MAX_BYTES=500000000
 
 log() {
   printf '%s\n' "agentic-os-cursor: $*"
@@ -14,6 +19,59 @@ finish_ok() {
   touch /var/lib/agentic-os/cursor-installed
   systemctl disable --now agentic-os-cursor-setup.timer >/dev/null 2>&1 || true
 }
+
+final_host_ok() {
+  local url=$1 rest
+  [[ "$url" == https://* ]] || return 1
+  rest=${url#https://}
+  rest=${rest%%/*}
+  rest=${rest%%\?*}
+  [[ "$rest" == *@* ]] && return 1
+  rest=${rest%%:*}
+  case "$rest" in
+    api2.cursor.sh|downloads.cursor.com) return 0 ;;
+  esac
+  return 1
+}
+
+deb_magic_ok() {
+  local magic
+  magic=$(od -An -tx1 -N8 "$1" 2>/dev/null | tr -d ' \n')
+  [[ "$magic" == "213c617263683e0a" ]]
+}
+
+if [[ "${1:-}" == "--self-test" ]]; then
+  final_host_ok "https://api2.cursor.sh/updates/download/golden/linux-x64-deb/cursor/latest" || exit 1
+  final_host_ok "https://downloads.cursor.com/production/linux/x64/cursor.deb" || exit 1
+  if final_host_ok "https://evil.example/cursor.deb"; then
+    echo "un hôte étranger a été accepté" >&2
+    exit 1
+  fi
+  if final_host_ok "http://api2.cursor.sh/cursor.deb"; then
+    echo "http a été accepté" >&2
+    exit 1
+  fi
+  if final_host_ok "https://user@api2.cursor.sh/cursor.deb"; then
+    echo "un userinfo a été accepté" >&2
+    exit 1
+  fi
+  tmp_self=$(mktemp)
+  printf 'pas un deb\n' >"$tmp_self"
+  if deb_magic_ok "$tmp_self"; then
+    echo "un fichier quelconque a été pris pour un deb" >&2
+    rm -f "$tmp_self"
+    exit 1
+  fi
+  printf '!<arch>\n' >"$tmp_self"
+  if ! deb_magic_ok "$tmp_self"; then
+    echo "la magie deb a été refusée" >&2
+    rm -f "$tmp_self"
+    exit 1
+  fi
+  rm -f "$tmp_self"
+  echo "cursor-setup autotest ok"
+  exit 0
+fi
 
 if [[ -f /etc/agentic-os/cursor-install.disabled ]]; then
   log "installation désactivée (/etc/agentic-os/cursor-install.disabled)"
@@ -39,43 +97,54 @@ esac
 url="https://api2.cursor.sh/updates/download/golden/${deb_arch}/cursor/latest"
 if ! command -v curl >/dev/null 2>&1; then
   log "curl absent, nouvel essai plus tard"
-  exit 0
+  exit 1
 fi
-if ! curl --proto '=https' --tlsv1.2 -fsI --max-time 20 --retry 0 -o /dev/null "$url"; then
-  log "réseau indisponible, nouvel essai plus tard"
-  exit 0
+
+probe=$(curl --proto '=https' --tlsv1.2 -fsI -L --max-redirs 3 --max-time 20 --retry 0 \
+  -o /dev/null -w '%{url_effective}' "$url" || true)
+if [[ -z "$probe" ]] || ! final_host_ok "$probe"; then
+  log "réseau indisponible ou hôte refusé, nouvel essai plus tard"
+  exit 1
 fi
 
 tmp=$(mktemp /tmp/cursor.XXXXXX.deb)
 cleanup() { rm -f "$tmp"; }
 trap cleanup EXIT
 
-if ! curl --proto '=https' --tlsv1.2 -fL --max-time 180 --retry 2 --retry-delay 2 -o "$tmp" "$url"; then
-  log "téléchargement interrompu, nouvel essai plus tard"
-  exit 0
+final=$(curl --proto '=https' --tlsv1.2 -fL --max-redirs 3 --max-time 180 --retry 2 --retry-delay 2 \
+  -o "$tmp" -w '%{url_effective}' "$url" || true)
+if [[ -z "$final" ]] || ! final_host_ok "$final"; then
+  log "téléchargement refusé (hôte ou réseau), nouvel essai plus tard"
+  exit 1
+fi
+
+if ! deb_magic_ok "$tmp"; then
+  log "fichier refusé (pas une archive debian)"
+  exit 1
 fi
 
 size=$(stat -c '%s' "$tmp" 2>/dev/null || echo 0)
-if [[ "$size" -lt 1000000 || "$size" -gt 500000000 ]]; then
+if [[ "$size" -lt "$MIN_BYTES" || "$size" -gt "$MAX_BYTES" ]]; then
   log "taille inattendue ($size octets), fichier ignoré"
-  exit 0
+  exit 1
 fi
 
 pkg=$(dpkg-deb -f "$tmp" Package 2>/dev/null || true)
 deb_arch_field=$(dpkg-deb -f "$tmp" Architecture 2>/dev/null || true)
 if [[ "$pkg" != "cursor" ]]; then
   log "paquet refusé (Package=${pkg:-vide})"
-  exit 0
+  exit 1
 fi
 if [[ "$deb_arch_field" != "all" && "$deb_arch_field" != "$host_arch" ]]; then
   log "architecture du paquet refusée ($deb_arch_field)"
-  exit 0
+  exit 1
 fi
 
 export DEBIAN_FRONTEND=noninteractive
 if ! apt-get install -y "$tmp"; then
-  log "installation apt échouée, nouvel essai plus tard"
-  exit 0
+  log "installation apt échouée, paquet retiré"
+  apt-get purge -y cursor >/dev/null 2>&1 || true
+  exit 1
 fi
 
 log "cursor installé ($(dpkg-query -W -f='${Version}' cursor 2>/dev/null || echo inconnue))"

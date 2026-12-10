@@ -121,3 +121,9 @@ jobs:
         run: bash tests/static-security.sh shellcheck
       - name: Autotest de l'extracteur ESP
         run: bash tests/signed-chain.sh --self-test
+      - name: Autotests lot B2
+        run: |
+          set -euo pipefail
+          bash tests/static-security.sh --self-test
+          bash build/prune-proprietary-pool.sh --self-test
+          bash packaging/emperor-config/tree/usr/sbin/agentic-os-cursor-setup --self-test

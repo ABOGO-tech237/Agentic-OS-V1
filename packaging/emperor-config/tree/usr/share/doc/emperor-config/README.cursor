@@ -3,10 +3,33 @@ Installation de Cursor au premier démarrage
 
 Le service oneshot `agentic-os-cursor-setup.service` est lancé par le
 minuteur `agentic-os-cursor-setup.timer` (90 s après le boot, puis
-toutes les 15 min tant que Cursor n'est pas installé). Il télécharge
-le paquet .deb officiel et l'installe avec apt. Il ne contient pas de
-mot de passe. Sans réseau, il journalise l'échec et sort 0 : le
-démarrage du bureau n'attend pas ce service.
+toutes les 15 min tant que Cursor n'est pas installé). Il attend
+`network-online.target`. En session live (`boot=casper` sur la ligne
+de commande), le service et le minuteur ne démarrent pas.
+
+Le script télécharge le paquet .deb officiel et l'installe avec apt.
+Il ne contient pas de mot de passe. Le bureau n'est pas ordonné après
+ce service : un échec ne retarde pas LightDM.
+
+Un échec (réseau, fichier refusé, apt) sort en code non nul.
+`systemctl status agentic-os-cursor-setup.service` le montre.
+`Restart=on-failure` réessaie au plus 5 fois par 30 min, puis le
+minuteur reprend. Le succès désactive le minuteur.
+
+Cursor ne publie pas de condensat stable pour l'URL `latest`. Le
+script impose donc :
+
+- HTTPS et TLS 1.2 seulement ;
+- URL de départ `api2.cursor.sh`, trois redirections au plus,
+  hôte final limité à `api2.cursor.sh` ou `downloads.cursor.com`
+  (pas d'identifiant dans l'URL, pas d'autre hôte) ;
+- taille entre 1 Mio et 500 Mio ;
+- magie d'archive debian (`!<arch>`) ;
+- champ `Package: cursor` et architecture `amd64`, `arm64` ou `all`.
+
+Si un contrôle échoue, le fichier temporaire est détruit et apt n'est
+pas appelé. Si apt échoue, le paquet `cursor` est purgé. Il n'y a pas
+de copie partielle laissée installée.
 
 Désactiver :
 

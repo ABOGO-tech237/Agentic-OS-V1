@@ -169,7 +169,7 @@ La vue fusionnée (couche live au-dessus de `minimal.squashfs`) reçoit :
 
 Aucun serveur OpenSSH, VNC ou RDP n'est installé par ce lot. S'il en restait un de la base, la construction s'arrête au lieu de le supprimer : ce retrait n'est pas dans un ADR. Aucun mot de passe n'est écrit. La ligne de commande est refusée si elle contient `mitigations=off`, `fsck.mode=skip`, `apparmor=0` ou `security=none`.
 
-Le hook Cursor est `agentic-os-cursor-setup.service`, oneshot, déclenché par un minuteur 90 s après le boot puis toutes les 15 min. Il télécharge le `.deb` officiel, vérifie le nom du paquet, et l'installe avec apt. Sans réseau il journalise et sort 0. Il ne précède pas le bureau. On le coupe avec `/etc/agentic-os/cursor-install.disabled` ou `systemctl disable --now agentic-os-cursor-setup.timer`.
+Le hook Cursor est `agentic-os-cursor-setup.service`, oneshot, déclenché par un minuteur 90 s après le boot puis toutes les 15 min. Il télécharge le `.deb` officiel, vérifie le nom du paquet, et l'installe avec apt. Il ne précède pas le bureau. On le coupe avec `/etc/agentic-os/cursor-install.disabled` ou `systemctl disable --now agentic-os-cursor-setup.timer`. Le lot B2 précise l'échec visible, l'hôte épinglé et l'absence de lancement en session live.
 
 ### Preuves
 
@@ -193,4 +193,36 @@ Retraits envisagés et non faits :
 - Consentement écrit de Hossein Seilany pour le nom et l'image de marque « Emperor », avant toute diffusion publique.
 - Calamares est configuré et présent ; le smoke test ne déroule pas une installation complète sur disque.
 - ADR-006 (llama.cpp et les poids) reste hors de ce lot.
+
+## Lot B2 — correctifs
+
+Branche `cursor/lot-b2-correctifs-18b3`. Pas de fonction nouvelle. Les contrôles du lot B restent.
+
+### Chaîne signée
+
+`tests/certs/microsoft-uefi-ca-2011.pem` a `notAfter` le 2026-06-27. `sbverify --cert` continue de l'utiliser pour le shim. Un certificat expiré n'est pas un échec : le firmware UEFI ne vérifie pas `notAfter` d'une autorité déjà enrollée dans `db`, la révocation se fait par `dbx`. L'autotest `--self-test` exige que ce `notAfter` soit dans le passé et que la politique reste celle-ci. Le certificat Canonical 2022 v1, valable jusqu'en 2052, ne change pas. Le successeur Microsoft UEFI CA 2023 n'est pas une seconde ancre : le shim de cette ISO est signé par l'autorité 2011. Le boot Secure Boot reste la preuve firmware.
+
+### Motif `teamviewer*.deb`
+
+`motif_re` remplaçait `\*` par un joker qui avalait le reste de la ligne. `teamviewer*.deb` devenait `teamviewer[^[:space:]/]*` et n'exigeait plus `.deb`. Le remplacement ne porte plus que sur les deux caractères `\*`, et le motif est borné. L'autotest refuse un nom sans suffixe `.deb`.
+
+### Pool
+
+`build/prune-proprietary-pool.sh` retire les `.deb` interdits, puis sort en échec si l'un d'eux est encore dans le pool (`--check`). `--self-test` couvre le retrait et cet échec.
+
+### Hook Cursor
+
+Le service et le minuteur ont `ConditionKernelCommandLine=!boot=casper` : ils ne tournent pas en session live. Le service attend `network-online.target`. Un échec sort en code non nul, `Restart=on-failure` réessaie au plus 5 fois par 30 min, puis le minuteur reprend. Le bureau n'est pas ordonné après ce service.
+
+Cursor ne publie pas de condensat stable pour l'URL `latest`. Le script impose HTTPS, l'URL de départ `api2.cursor.sh`, et un hôte final `api2.cursor.sh` ou `downloads.cursor.com` (la redirection officielle observée). Une taille entre 1 Mio et 500 Mio, la magie `!<arch>`, `Package: cursor` et l'architecture sont exigés. Sinon le fichier est détruit et apt n'est pas appelé. Si apt échoue, le paquet est purgé. La limite est dans `packaging/emperor-config/tree/usr/share/doc/emperor-config/README.cursor`.
+
+Le smoke test exige `AGENTIC_OS_CURSOR_LIVE=skipped`. Dans `emperor-config`, `curl` et `wget` ne sont admis que dans ce script et cette documentation.
+
+### snapd
+
+L'assertion « snapd encore installé » reste en fin de `build/chroot-customize.sh`. `snapd` est épinglé à `Pin-Priority: -1`. `Pin: origin` avec un joker `*.snapcraft.io` n'est pas utilisé : apt compare l'origine à un hôte exact. L'autotest lit le fichier de préférence.
+
+### Mises à jour
+
+`emperor-updater` dépend de `apt` et `pkexec`. La sortie d'apt va dans `/var/log/emperor-updater.log`, mode 640. L'utilisateur voit une ligne, pas le texte d'apt.
 

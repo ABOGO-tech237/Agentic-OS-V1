@@ -17,7 +17,7 @@ Fournir un bureau reproductible et libre, capable de faire tourner des agents su
 ## Documentation
 
 - `docs/decisions.md` — décisions ADR-001 à ADR-008
-- `docs/lots.md` — lots A, A2 et B, liste à valider
+- `docs/lots.md` — lots A, A2, B et B2, liste à valider
 - `docs/licences-emperor.md` — licences de la couche Emperor
 
 ## Intégration continue

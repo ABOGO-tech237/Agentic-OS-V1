@@ -157,6 +157,10 @@ EOF
 # L'épingle est aussi dans emperor-config. Elle doit précéder apt,
 # sinon une dépendance pourrait réinstaller snapd pendant la construction.
 cat >"$ROOTFS/etc/apt/preferences.d/agentic-no-snap.pref" <<'EOF'
+# Pin: origin ne retient pas un joker du type *.snapcraft.io :
+# apt compare l'origine à un hôte exact, et ce joker n'est pas
+# portable. La priorité -1 sur le nom du paquet bloque
+# l'installation, y compris si un dépôt de cet hôte est ajouté.
 Package: snapd snapd-xdg-open gnome-software-plugin-snap
 Pin: version *
 Pin-Priority: -1
@@ -330,6 +334,7 @@ done
 installed_status() {
   chroot "$ROOTFS" dpkg-query -W -f='${Status}' "$1" 2>/dev/null || true
 }
+# Lot B2 : snapd doit être absent avant de quitter le chroot.
 if [[ "$(installed_status snapd)" == "install ok installed" ]]; then
   log "snapd est encore installé"
   exit 1

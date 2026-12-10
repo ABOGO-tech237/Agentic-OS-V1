@@ -1,5 +1,6 @@
 emperor-updater (0.2.0) resolute; urgency=medium
 
   * Mises à jour limitées à apt, sans secret et sans appel distant.
+  * Le texte d'apt va dans /var/log/emperor-updater.log (mode 640).
 
  -- Agentic OS <agentic-os@localhost>  Thu, 10 Dec 2026 00:00:00 +0000

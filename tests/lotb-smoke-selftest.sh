@@ -39,6 +39,7 @@ AGENTIC_OS_EMPEROR_CONFIG=installed
 AGENTIC_OS_EMPEROR_UPDATER=installed
 AGENTIC_OS_CURSOR_UNIT=present
 AGENTIC_OS_CURSOR_TIMER=enabled
+AGENTIC_OS_CURSOR_LIVE=skipped
 AGENTIC_OS_XFCE4_TERMINAL=installed
 AGENTIC_OS_DOCKER=installed
 AGENTIC_OS_VLC=installed
@@ -65,4 +66,16 @@ if [[ "$status" -eq 0 ]]; then
   exit 1
 fi
 grep -q 'ECHEC AGENTIC_OS_SNAPD' "$tmp/fail.txt"
+
+sed 's/AGENTIC_OS_CURSOR_LIVE=skipped/AGENTIC_OS_CURSOR_LIVE=installed/' \
+  "$tmp/serial-pass.log" >"$tmp/serial-cursor.log"
+set +e
+AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-cursor.log" "$tmp/cursor.txt"
+status=$?
+set -e
+if [[ "$status" -eq 0 ]]; then
+  echo "le contrôle aurait dû échouer quand cursor est installé en live" >&2
+  exit 1
+fi
+grep -q 'ECHEC AGENTIC_OS_CURSOR_LIVE' "$tmp/cursor.txt"
 echo "lotb-smoke-selftest ok"

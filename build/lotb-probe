@@ -107,6 +107,12 @@ pkg_line AGENTIC_OS_DOCKER docker.io
 pkg_line AGENTIC_OS_VLC vlc
 pkg_line AGENTIC_OS_CALAMARES calamares
 
+if pkg_installed cursor; then
+  echo "AGENTIC_OS_CURSOR_LIVE=installed"
+else
+  echo "AGENTIC_OS_CURSOR_LIVE=skipped"
+fi
+
 if [ -f /usr/lib/systemd/system/agentic-os-cursor-setup.service ] \
   || [ -f /lib/systemd/system/agentic-os-cursor-setup.service ]; then
   echo "AGENTIC_OS_CURSOR_UNIT=present"

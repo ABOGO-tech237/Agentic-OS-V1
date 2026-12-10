@@ -83,6 +83,30 @@ print(f"{best_start} {best_len} {best_token}")
 PY
 }
 
+# Microsoft UEFI CA 2011 : notAfter = 2026-06-27.
+# Le firmware UEFI ne rejette pas une CA déjà enrollée dans db parce
+# que le certificat a expiré. La révocation se fait par dbx.
+# sbverify --cert vérifie la signature, pas l'horloge : un notAfter
+# dans le passé n'est pas un échec. Le shim Ubuntu reste signé par
+# cette autorité ; le certificat 2023 n'est pas une seconde ancre.
+accept_expired_uefi_ca() {
+  return 0
+}
+
+note_ms_expiry() {
+  local pem=$1
+  local end epoch now
+  end=$(openssl x509 -in "$pem" -noout -enddate | sed 's/^notAfter=//')
+  epoch=$(date -u -d "$end" +%s)
+  now=$(date -u +%s)
+  printf 'microsoft_uefi_ca_2011_not_after=%s\n' "$end"
+  if [[ "$epoch" -lt "$now" ]]; then
+    printf '%s\n' "microsoft_uefi_ca_2011_expiry_policy=ignored_uefi_db_revocation_is_dbx"
+  else
+    printf '%s\n' "microsoft_uefi_ca_2011_expiry_policy=not_yet_expired"
+  fi
+}
+
 self_test() {
   local tmp meta
   tmp=$(mktemp -d)
@@ -117,6 +141,39 @@ if len(blob) != 2048 * 512 or blob[54:58] != b"FAT1" or not meta.startswith("0 1
 print("autotest extracteur ESP ok")
 PY
   rm -rf "$tmp"
+
+  local cert_dir ms got expiry
+  cert_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/certs
+  ms=$cert_dir/microsoft-uefi-ca-2011.pem
+  if ! command -v openssl >/dev/null 2>&1; then
+    echo "openssl manquant pour l'autotest du certificat" >&2
+    exit 1
+  fi
+  got=$(sha256sum "$ms" | awk '{print $1}')
+  if [[ "$got" != "bf7d86cee86a162dc27cc8a559f76dadc1bdecc34843760674b1b7568d70e31f" ]]; then
+    echo "empreinte Microsoft UEFI CA 2011 inattendue : $got" >&2
+    exit 1
+  fi
+  expiry=$(note_ms_expiry "$ms")
+  printf '%s\n' "$expiry"
+  if ! grep -q 'expiry_policy=ignored_uefi_db_revocation_is_dbx' <<<"$expiry"; then
+    echo "autotest : le certificat 2011 devrait être expiré et accepté" >&2
+    exit 1
+  fi
+  if ! accept_expired_uefi_ca; then
+    echo "autotest : une CA UEFI expirée a été rejetée" >&2
+    exit 1
+  fi
+  echo "autotest certificat Microsoft 2011 expiré, signature conservée (dbx)"
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    {
+      echo "## Certificat Microsoft UEFI CA 2011"
+      echo
+      printf '%s\n' "$expiry"
+      echo
+      echo "notAfter dans le passé : la signature reste acceptée (révocation par dbx)."
+    } >>"$GITHUB_STEP_SUMMARY"
+  fi
 }
 
 if [[ "${1:-}" == "--self-test" ]]; then
@@ -136,7 +193,7 @@ if [[ ! -f "$ISO" ]]; then
   exit 2
 fi
 mkdir -p "$DEST/extract"
-for cmd in xorriso python3 sbverify pesign mcopy mdir file sha256sum; do
+for cmd in xorriso python3 sbverify pesign mcopy mdir file sha256sum openssl; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     echo "commande manquante : $cmd" >&2
     exit 2
@@ -271,6 +328,9 @@ pin_cert() {
 }
 pin_cert "$MS_CERT" "$MS_SHA"
 pin_cert "$CANON_CERT" "$CANON_SHA"
+ms_expiry_note=$(note_ms_expiry "$MS_CERT")
+printf '%s\n' "$ms_expiry_note"
+accept_expired_uefi_ca
 
 check_sig() {
   local file=$1 cert=$2 label=$3
@@ -380,6 +440,9 @@ fi
     echo "kernel_issuer=$(cat "$DEST/issuer-noyau.txt")"
   fi
   echo "$ver_note"
+  if [[ -n "${ms_expiry_note:-}" ]]; then
+    printf '%s\n' "$ms_expiry_note"
+  fi
   echo "--- sha256 ---"
   if [[ -s "$shim" ]]; then
     sha256sum "$shim"

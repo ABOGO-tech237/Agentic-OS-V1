@@ -5,7 +5,7 @@ Priority: optional
 Architecture: all
 Maintainer: Agentic OS <agentic-os@localhost>
 Homepage: https://github.com/ABOGO-tech237/Agentic-OS-V1
-Depends: apt
+Depends: apt, pkexec
 Description: Mises à jour Agentic OS par apt
  Met à jour le système avec apt-get update et apt-get upgrade.
  N'appelle pas de script distant, ne contient pas de mot de passe

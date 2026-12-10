@@ -30,12 +30,109 @@ list_tracked() {
   done < <(git ls-files)
 }
 
+# Le glob apt « teamviewer*.deb » doit rester un motif ancré sur « .deb ».
+# Échapper « * » puis le remplacer par un joker shell trop large avalait
+# le suffixe : « \* » dans ${var//\\*/…} est « \ » suivi de n'importe quoi.
+motif_re() {
+  local raw=$1
+  raw=$(printf '%s' "$raw" | sed -e 's/[][(){}.+?^$|*\\]/\\&/g')
+  raw=${raw//'\*'/[^[:space:]/]*}
+  printf '(^|[^[:alnum:]_.-])%s([^[:alnum:]_.-]|$)' "$raw"
+}
+
+snapd_pin_ok() {
+  local file=$1
+  [[ -f "$file" ]] || return 1
+  awk '
+    function flush() {
+      if (pkg ~ /(^| )snapd( |$)/ && pri == "-1") {
+        found = 1
+      }
+      pkg = ""
+      pri = ""
+    }
+    /^[[:space:]]*$/ { flush(); next }
+    /^[[:space:]]*#/ { next }
+    /^Package:/ {
+      sub(/^Package:[[:space:]]*/, "")
+      pkg = $0
+      next
+    }
+    /^Pin-Priority:/ {
+      sub(/^Pin-Priority:[[:space:]]*/, "")
+      pri = $0
+      next
+    }
+    END { flush(); exit found ? 0 : 1 }
+  ' "$file"
+}
+
+emperor_config_network_ok() {
+  local f hit=0
+  local allow_setup='packaging/emperor-config/tree/usr/sbin/agentic-os-cursor-setup'
+  local allow_doc='packaging/emperor-config/tree/usr/share/doc/emperor-config/README.cursor'
+  while IFS= read -r f; do
+    [[ "$f" == packaging/emperor-config/* ]] || continue
+    [[ "$f" == "$allow_setup" || "$f" == "$allow_doc" ]] && continue
+    if grep -nIE '(^|[[:space:];|&])(curl|wget)([[:space:]]|$)' "$f"; then
+      echo "::error file=${f}::curl ou wget hors du hook Cursor"
+      hit=1
+    fi
+  done < <(git ls-files)
+  [[ "$hit" -eq 0 ]]
+}
+
+self_test_static() {
+  local re
+  re=$(motif_re 'teamviewer*.deb')
+  case "$re" in
+    *'[^[:space:]/]*\.deb'*) ;;
+    *)
+      echo "motif_re a perdu le suffixe .deb : $re" >&2
+      return 1
+      ;;
+  esac
+  printf '%s\n' 'pool/teamviewer_15.4.6_amd64.deb' | grep -qE "$re"
+  if printf '%s\n' 'teamviewer' | grep -qE "$re"; then
+    echo "motif_re accepte teamviewer sans .deb" >&2
+    return 1
+  fi
+  if printf '%s\n' 'not-teamviewer_1.deb' | grep -qE "$re"; then
+    echo "motif_re accepte un préfixe collé" >&2
+    return 1
+  fi
+  re=$(motif_re 'anydesk')
+  printf '%s\n' 'purge anydesk' | grep -qE "$re"
+  if printf '%s\n' 'myanydesk' | grep -qE "$re"; then
+    echo "motif_re accepte myanydesk" >&2
+    return 1
+  fi
+  snapd_pin_ok "$REPO_ROOT/packaging/emperor-config/tree/etc/apt/preferences.d/agentic-no-snap.pref"
+  if ! grep -q 'Package: snapd snapd-xdg-open gnome-software-plugin-snap' \
+    "$REPO_ROOT/build/chroot-customize.sh"; then
+    echo "l'épingle snapd du chroot a disparu" >&2
+    return 1
+  fi
+  if ! tail -n 30 "$REPO_ROOT/build/chroot-customize.sh" | grep -q 'snapd est encore installé'; then
+    echo "l'assertion snapd n'est plus en fin de chroot" >&2
+    return 1
+  fi
+  emperor_config_network_ok
+  echo "static-security autotest ok"
+}
+
 usage() {
   echo "usage: $0 cmdline|credentials|packages|firewall|secure-boot|shellcheck" >&2
   exit 2
 }
 
 mode=${1:-}
+if [[ "$mode" == "--self-test" ]]; then
+  self_test_static
+  summary "## Autotest statique"
+  summary "motif_re, épingle snapd, assertion chroot, réseau emperor-config : OK"
+  exit 0
+fi
 if [[ -z "$mode" ]]; then
   usage
 fi
@@ -151,16 +248,6 @@ case "$mode" in
       fi
       return 1
     }
-    motif_re() {
-      local raw
-      raw=$(printf '%s' "$1" | sed -e 's/[][(){}.+?^$|*\\]/\\&/g')
-      raw=${raw//\\*/[^[:space:]/]*}
-      if [[ "$1" == *'*'* ]]; then
-        printf '%s' "$raw"
-      else
-        printf '(^|[^[:alnum:]_.-])%s([^[:alnum:]_.-]|$)' "$raw"
-      fi
-    }
     hit=0
     while read -r motif classe _; do
       [[ -z "$motif" || "$motif" == \#* ]] && continue
@@ -193,6 +280,25 @@ case "$mode" in
       summary "Aucun paquet interdit dans les fichiers suivis."
     else
       summary "Paquet interdit trouvé."
+      exit 1
+    fi
+    pref="$REPO_ROOT/packaging/emperor-config/tree/etc/apt/preferences.d/agentic-no-snap.pref"
+    if snapd_pin_ok "$pref"; then
+      summary "snapd est épinglé à Pin-Priority -1."
+    else
+      summary "ECHEC : snapd n'est pas épinglé à Pin-Priority -1."
+      exit 1
+    fi
+    if emperor_config_network_ok; then
+      summary "Seul le hook Cursor parle réseau dans emperor-config."
+    else
+      summary "ECHEC : curl ou wget hors du hook Cursor."
+      exit 1
+    fi
+    if tail -n 30 "$REPO_ROOT/build/chroot-customize.sh" | grep -q 'snapd est encore installé'; then
+      summary "L'assertion snapd est en fin de chroot."
+    else
+      summary "ECHEC : assertion snapd absente en fin de chroot."
       exit 1
     fi
     ;;
