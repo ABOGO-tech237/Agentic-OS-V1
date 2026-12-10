@@ -493,7 +493,7 @@ forbidden=$(grep -R -n -E 'mitigations=off|fsck\.mode=skip|apparmor=0|security=n
 grep_rc=$?
 set -e
 if [[ "$grep_rc" -eq 0 ]]; then
-  log "cmdline interdite : mitigations=off, fsck.mode=skip, apparmor=0 ou security=none"
+  log "cmdline interdite : (mitigations=off|fsck.mode=skip|apparmor=0|security=none)"
   printf '%s\n' "$forbidden" >&2
   exit 1
 fi
@@ -502,7 +502,7 @@ if [[ "$grep_rc" -ne 1 ]]; then
   printf '%s\n' "$forbidden" >&2
   exit 1
 fi
-log "cmdline sans mitigations=off, fsck.mode=skip, apparmor=0 ni security=none"
+log "cmdline sans (mitigations=off|fsck.mode=skip|apparmor=0|security=none)"
 
 rm -f "$EXTRACT/boot.catalog" "$EXTRACT/md5sum.txt"
 log "régénération de md5sum.txt"
