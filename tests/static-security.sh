@@ -7,7 +7,7 @@ set -euo pipefail
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$REPO_ROOT"
 
-EXCLUDE_RE='^(\.github/workflows/security-checks\.yml|tests/static-security\.sh|docs/.*|.*\.md)$'
+EXCLUDE_RE='^(\.github/workflows/security-checks\.yml|tests/static-security\.sh|build/forbidden\.list|docs/.*|.*\.md)$'
 
 say() {
   printf '%s\n' "$*"
@@ -136,8 +136,60 @@ case "$mode" in
   packages)
     summary "## Paquets interdits"
     summary "Fichiers contrôlés : ${#files[@]}"
-    banned='(gitlab-runner|teamviewer(d|-host)?|anydesk|x11vnc|tigervnc-standalone-server|vino|xrdp|telnetd|rsh-server)'
-    if scan "(^|[^[:alnum:]_.-])${banned}([^[:alnum:]_.-]|$)" "paquet ou service interdit"; then
+    summary "Liste : build/forbidden.list"
+    line_is_exception() {
+      local file=$1 lineno=$2 line prev
+      line=$(sed -n "${lineno}p" "$file")
+      if [[ "$line" == *"agentic-forbidden-exception"* ]]; then
+        return 0
+      fi
+      if [[ "$lineno" -gt 1 ]]; then
+        prev=$(sed -n "$((lineno - 1))p" "$file")
+        if [[ "$prev" == *"agentic-forbidden-exception"* ]]; then
+          return 0
+        fi
+      fi
+      return 1
+    }
+    motif_re() {
+      local raw
+      raw=$(printf '%s' "$1" | sed -e 's/[][(){}.+?^$|*\\]/\\&/g')
+      raw=${raw//\\*/[^[:space:]/]*}
+      if [[ "$1" == *'*'* ]]; then
+        printf '%s' "$raw"
+      else
+        printf '(^|[^[:alnum:]_.-])%s([^[:alnum:]_.-]|$)' "$raw"
+      fi
+    }
+    hit=0
+    while read -r motif classe _; do
+      [[ -z "$motif" || "$motif" == \#* ]] && continue
+      [[ "$classe" == package || "$classe" == unit || "$classe" == deb ]] || continue
+      re=$(motif_re "$motif")
+      for f in "${files[@]}"; do
+        set +e
+        matches=$(grep -nIE "$re" "$f")
+        status=$?
+        set -e
+        if [[ "$status" -gt 1 ]]; then
+          echo "::error file=${f}::grep en échec (code ${status})"
+          hit=1
+          continue
+        fi
+        [[ "$status" -eq 0 ]] || continue
+        while IFS= read -r match; do
+          lineno=${match%%:*}
+          if line_is_exception "$f" "$lineno"; then
+            echo "exception ${f}:${lineno} (${motif})"
+            continue
+          fi
+          echo "::error file=${f},line=${lineno}::paquet ou service interdit (${motif})"
+          printf '%s\n' "$match"
+          hit=1
+        done <<<"$matches"
+      done
+    done <"$REPO_ROOT/build/forbidden.list"
+    if [[ "$hit" -eq 0 ]]; then
       summary "Aucun paquet interdit dans les fichiers suivis."
     else
       summary "Paquet interdit trouvé."
@@ -160,9 +212,10 @@ case "$mode" in
       fi
     done
     if [[ "$enabled" -eq 1 ]]; then
-      summary "Une activation d'ufw est présente dans les fichiers ci-dessus."
+      summary "ufw est activé dans les fichiers de construction (ENABLED=yes ou ufw enable)."
     else
-      summary "Activation d'ufw absente des fichiers de construction (ADR-005, reportée)."
+      summary "ECHEC : aucune activation d'ufw (ENABLED=yes, ufw enable ou deny incoming)."
+      exit 1
     fi
     ;;
   secure-boot)

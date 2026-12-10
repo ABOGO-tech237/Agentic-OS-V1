@@ -51,14 +51,14 @@ jobs:
         run: bash tests/static-security.sh packages
 
   firewall:
-    name: Pare-feu — ufw non désactivé
+    name: Pare-feu — ufw activé
     runs-on: ubuntu-24.04
     steps:
       - name: Récupérer le code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - name: Vérifier l'absence de désactivation
+      - name: Vérifier qu'ufw est activé
         run: bash tests/static-security.sh firewall
 
   secure-boot:

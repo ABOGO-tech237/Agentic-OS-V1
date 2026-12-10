@@ -91,8 +91,8 @@ Les preuves sont écrites dans le journal du job et dans `$GITHUB_STEP_SUMMARY`.
 
 - cmdline : les réglages dangereux de la proposition de Ngono, sur les fichiers suivis. La ligne ajoutée au noyau reste `console=ttyS0,115200n8`.
 - comptes : mots de passe en clair, preseed, NOPASSWD, autologin root, identifiants triviaux.
-- paquets : gitlab-runner, teamviewer, anydesk, VNC, RDP, telnet, rsh.
-- pare-feu : échec si un fichier suivi désactive ufw (`ufw disable` ou `ENABLED=no`). L'activation reste ADR-005 : l'image du lot A ne l'installe pas, et le journal série du lot A montre `cups.service` démarré. Un contrôle « aucun écouteur hors loopback » ferait échouer les trois boots.
+- paquets : la liste unique est `build/forbidden.list` (anydesk, teamviewer, y compris `teamviewer*.deb`, gitlab-runner, leurs unités `anydesk.service`, `teamviewerd.service` et `gitlab-runner.service`, VNC, RDP, telnet, rsh). Le même fichier pilote la purge dans le chroot et le retrait des `.deb` du pool. Une ligne qui cite un motif pour le retirer ou pour constater son absence porte `agentic-forbidden-exception` sur cette ligne ou la précédente. Le fichier de liste, ce script de contrôle, `security-checks.yml` et `docs/` sont exclus du parcours.
+- pare-feu : échec si un fichier suivi désactive ufw, et échec s'il n'y a aucune activation (`ENABLED=yes`, `ufw enable` ou `DEFAULT_INPUT_POLICY=DROP`). Le smoke test de l'invité exige en plus `AGENTIC_OS_UFW=active`. Un contrôle « aucun écouteur hors loopback » n'est pas fait : CUPS peut être démarré.
 - secure boot statique : échec sur un noyau non signé ou ≤ 5.x, `grub-efi-amd64-bin`, `mokutil --disable-validation`, `sbsign --key …pem`. Un paquet DKMS est un avertissement. Le dépôt n'a pas de liste de paquets : la présence de `shim-signed` n'y est pas exigée par une chaîne de caractères.
 - gitleaks 8.30.1, archive `linux_x64` vérifiée par SHA256 `551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb`, historique complet (`fetch-depth: 0`). Le binaire tourne sans jeton.
 - shellcheck `--severity=warning` sur les scripts et les shebangs `sh`/`bash`, plus l'autotest de l'extracteur ESP.
@@ -103,7 +103,7 @@ Les preuves sont écrites dans le journal du job et dans `$GITHUB_STEP_SUMMARY`.
 
 Le rapport El Torito du lot A décrit une partition ajoutée (intervalle `6302740d-6313035d`, 5271552 octets) et un El Torito EFI caché. Le script prend le plus grand intervalle `local_fs` d'au moins 1 Mio, vérifie la signature FAT, puis copie `EFI/BOOT/BOOTX64.EFI` et `grubx64.efi` avec mtools. Si ces fichiers n'y sont pas, il essaie `/EFI/boot/bootx64.efi` et `/EFI/boot/grubx64.efi` dans l'arbre ISO9660. Le noyau est `/casper/vmlinuz`, chemin déjà exigé par la construction.
 
-`sbverify --list` et `pesign --show-signature` sont enregistrés. L'émetteur du shim doit être une Microsoft UEFI CA 2011 ou 2023. GRUB et le noyau doivent être émis par `Canonical Ltd. Master Certificate Authority`. L'avertissement sbverify « data remaining », vu sur le shim Ubuntu à sections SBAT, ne fait pas échouer le contrôle quand l'émetteur est présent. Une version de noyau lue comme 5.x ou moins échoue. Si `file` et `strings` ne montrent pas de version `*-generic`, la ligne est journalisée et le boot reste juge de `uname -r` (`7.0.0-30-generic`).
+`sbverify --cert` vérifie le shim avec `tests/certs/microsoft-uefi-ca-2011.pem` et GRUB ainsi que le noyau avec `tests/certs/canonical-secure-boot-2022-v1.pem` (feuille « Canonical Ltd. Secure Boot Signing (2022 v1) », émise par Canonical Ltd. Master Certificate Authority ; cette autorité n'est pas incluse dans la signature GRUB, et `sbverify --cert` accepte la feuille). Le code de retour n'est pas ignoré : autre chose que 0, ou l'absence de `Signature verification OK`, arrête le job. L'avertissement « data remaining » peut apparaître à cause des sections SBAT ; sur les binaires Ubuntu il n'empêche pas le code 0 quand le certificat est le bon. Les empreintes SHA256 des deux certificats sont contrôlées avant l'appel. Une version de noyau lue comme 5.x ou moins échoue. Si `file` et `strings` ne montrent pas de version `*-generic`, la ligne est journalisée et le boot reste juge de `uname -r` (`7.0.0-30-generic`). Le démarrage Secure Boot sous QEMU reste la preuve que le firmware accepte la chaîne.
 
 L'autotest `--self-test` rejoue l'intervalle `0s-15s` contre `0d-2047d` sur une image d'un mébioctet et vérifie que la FAT retenue fait 1048576 octets.
 
@@ -111,15 +111,25 @@ L'autotest `--self-test` rejoue l'intervalle `0s-15s` contre `0d-2047d` sur une 
 
 - BIOS : `AGENTIC_OS_EFI=absent`. UEFI et UEFI Secure Boot : `AGENTIC_OS_EFI=present`. La valeur contraire fait échouer la fumée.
 - L'étape Preuves lance `grep SECURE_BOOT` sur chaque journal série et le copie dans le résumé. Le boot Secure Boot exige en plus la ligne exacte `AGENTIC_OS_SECURE_BOOT_EFIVAR=1`.
-- L'invité écrit `AGENTIC_OS_CMDLINE=`. La fumée refuse `mitigations=off` et `fsck.mode=skip`. Le `|| true` du grep de construction est retiré : le code 1 reste le succès, tout autre code arrête le build.
+- L'invité écrit `AGENTIC_OS_CMDLINE=`. La fumée refuse `mitigations=off` et `fsck.mode=skip`. Le `|| true` du grep de construction est retiré : le code 1 reste le succès, tout autre code arrête le build. Le lot B ajoute `apparmor=0` et `security=none` au même refus.
 - Cette section Lot A décrit le marqueur de session, `xfce4-panel` et `xfdesktop`, les deux attentes de 20 s, et les trois journaux série. L'ancienne phrase sur un socket X11, Wayland, `xfce4-session` ou Xorg, et sur une attente de 30 s, ne correspondait pas au code.
+
+### Liste critique (P3-d)
+
+Le test de fumée ne fait échouer le démarrage que si l'une de ces unités systemd est en échec :
+
+- `display-manager.service`
+- `lightdm.service`
+- `systemd-journald.service`
+
+Toute autre unité en échec est écrite dans le compte-rendu comme exception, en particulier `snapd.service` au lot A, `NetworkManager-wait-online.service` et `systemd-networkd-wait-online.service`. Les contrôles du lot B (snapd absent, ufw actif, AppArmor, pas de sshd, paquets `emperor-*`, unité Cursor, session XFCE) sont des lignes du bloc `LOTB`, distinctes de cette liste.
 
 ### Écarts avec les fichiers de Ngono
 
 - Pas de `security-iso-checks.yml`. Ce fichier se déclenchait en `workflow_run`, demandait `actions: read` et `secrets.GITHUB_TOKEN`, et retéléchargeait un artefact ISO. Le lot A ne publie pas l'ISO. Les contrôles tiennent dans l'étape « Chaîne de signature UEFI ».
 - Pas de second boot QEMU Secure Boot. Les trois boots du lot A restent ceux de `tests/boot-qemu.sh`.
 - Pas de service `agentic-selfcheck`. Le marqueur série existant porte la cmdline, l'EFI et l'efivar. Les lignes `SELFCHECK:` ne sont pas ajoutées.
-- ufw actif, AppArmor, et l'absence d'écouteurs TCP hors loopback ne font pas échouer le boot. L'activation d'ufw reste dans la liste reportée (ADR-005). CUPS est déjà démarré dans la session live.
+- L'absence d'écouteurs TCP hors loopback ne fait pas échouer le boot. CUPS peut être démarré. ufw actif est exigé depuis le lot B, dans les fichiers et dans l'invité.
 - `gitleaks/gitleaks-action@v2` n'est pas utilisé : l'action veut un jeton. Le binaire épinglé par empreinte le remplace.
 - Les déclencheurs `push` vers `main` et `develop`, et le `pull_request` sans branche, sont remplacés par `pull_request` vers `develop` et `workflow_dispatch`.
 

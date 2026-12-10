@@ -35,10 +35,23 @@ is_proprietary() {
   return 1
 }
 
+is_forbidden_deb() {
+  local base=$1 motif classe
+  while read -r motif classe _; do
+    [[ -z "$motif" || "$motif" == \#* ]] && continue
+    [[ "$classe" == deb ]] || continue
+    # shellcheck disable=SC2254
+    case "$base" in
+      $motif) return 0 ;;
+    esac
+  done <"$SCRIPT_DIR/forbidden.list"
+  return 1
+}
+
 while IFS= read -r -d '' deb; do
   base=$(basename "$deb")
   rel=${deb#"$POOL"/}
-  if is_proprietary "$base"; then
+  if is_proprietary "$base" || is_forbidden_deb "$base"; then
     rm -f -- "$deb"
     printf '%s\n' "$rel" >>"$REMOVED"
     log "pool propriétaire retiré : $rel"

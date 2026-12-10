@@ -1,0 +1,30 @@
+# Liste unique des paquets, unités et fichiers .deb interdits.
+# Lue par tests/static-security.sh (contrôle « paquets ») et par la
+# purge du chroot (build/chroot-customize.sh, build/prune-proprietary-pool.sh).
+#
+# Une autre ligne du dépôt qui cite un motif pour le retirer, ou pour
+# constater son absence, doit porter le marqueur
+# agentic-forbidden-exception
+# sur la même ligne ou sur la ligne immédiatement précédente.
+#
+# Colonnes : motif  classe
+#   package  nom apt, purgé s'il est installé
+#   unit     nom d'unité, contrôlé dans les fichiers suivis
+#   deb      glob du fichier dans pool/
+anydesk package
+anydesk.service unit
+teamviewer package
+teamviewer-host package
+teamviewerd package
+teamviewerd.service unit
+teamviewer*.deb deb
+gitlab-runner package
+gitlab-runner.service unit
+x11vnc package
+tigervnc-standalone-server package
+tightvncserver package
+vino package
+xrdp package
+xorgxrdp package
+telnetd package
+rsh-server package

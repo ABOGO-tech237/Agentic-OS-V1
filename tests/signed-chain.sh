@@ -249,52 +249,63 @@ if [[ ! -s "$kernel" ]]; then
   fail=1
 fi
 
-# Émetteurs vus avec sbverify sur les paquets Ubuntu shim-signed et
-# grub-efi-amd64-signed. Microsoft publie une CA 2011 et une CA 2023.
-MS_RE='Microsoft (Corporation )?UEFI CA 20(11|23)|Microsoft Corporation UEFI CA'
-CANON_RE='Canonical Ltd\. Master Certificate Authority'
+# Certificats publics épinglés. sbverify --cert doit rendre 0 :
+# l'avertissement « data remaining » (sections SBAT) ne suffit pas
+# à rejeter une signature valide sur les binaires Ubuntu testés.
+CERT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/certs
+MS_CERT=$CERT_DIR/microsoft-uefi-ca-2011.pem
+CANON_CERT=$CERT_DIR/canonical-secure-boot-2022-v1.pem
+MS_SHA=bf7d86cee86a162dc27cc8a559f76dadc1bdecc34843760674b1b7568d70e31f
+CANON_SHA=023c0cb00c9405527ed9726b59e1673633639dcb51ab5d7455903ff2aab91b7e
+
+pin_cert() {
+  local file=$1 expect got
+  expect=$2
+  got=$(sha256sum "$file" | awk '{print $1}')
+  if [[ "$got" != "$expect" ]]; then
+    echo "certificat inattendu : $file"
+    echo "attendu $expect"
+    echo "obtenu  $got"
+    fail=1
+  fi
+}
+pin_cert "$MS_CERT" "$MS_SHA"
+pin_cert "$CANON_CERT" "$CANON_SHA"
 
 check_sig() {
-  local file=$1 re=$2 label=$3
-  local base sig line issuer_line
+  local file=$1 cert=$2 label=$3
+  local base sig rc
   base=$(basename "$file")
   sig="$DEST/sig-${base}.txt"
-  # sbverify peut rendre un code non nul à cause de l'avertissement
-  # « data remaining » tout en imprimant l'émetteur. On juge l'émetteur.
   set +e
-  {
-    echo "### sbverify --list ${base}"
-    sbverify --list "$file"
-    echo "sbverify_exit=$?"
-    echo "### pesign --show-signature ${base}"
-    pesign --show-signature --in="$file"
-    echo "pesign_exit=$?"
-  } >"$sig" 2>&1
+  sbverify --cert "$cert" "$file" >"$sig" 2>&1
+  rc=$?
   set -e
-  issuer_line=""
-  while IFS= read -r line; do
-    if [[ "$line" =~ $re ]]; then
-      issuer_line=$line
-      break
-    fi
-  done <"$sig"
-  if [[ -z "$issuer_line" ]]; then
-    echo "ECHEC ${label} : émetteur attendu absent (${base})"
+  {
+    echo "### sbverify --cert $(basename "$cert") ${base}"
+    cat "$sig"
+    echo "sbverify_exit=$rc"
+    echo "### sbverify --list ${base}"
+    sbverify --list "$file" || true
+  } >"$DEST/verify-${base}.txt"
+  cp "$DEST/verify-${base}.txt" "$sig"
+  if [[ "$rc" -ne 0 ]] || ! grep -q 'Signature verification OK' "$sig"; then
+    echo "ECHEC ${label} : sbverify --cert $(basename "$cert") a refusé ${base} (code ${rc})"
     fail=1
     return
   fi
-  printf '%s\n' "$issuer_line" >"$DEST/issuer-${label}.txt"
-  printf 'OK %s : %s\n' "$label" "$issuer_line"
+  printf 'OK %s : sbverify --cert %s\n' "$label" "$(basename "$cert")" >"$DEST/issuer-${label}.txt"
+  printf 'OK %s : sbverify --cert %s (code %s)\n' "$label" "$(basename "$cert")" "$rc"
 }
 
-if [[ -s "$shim" ]]; then
-  check_sig "$shim" "$MS_RE" "shim"
+if [[ "$fail" -eq 0 && -s "$shim" ]]; then
+  check_sig "$shim" "$MS_CERT" "shim"
 fi
-if [[ -s "$grub" ]]; then
-  check_sig "$grub" "$CANON_RE" "grub"
+if [[ "$fail" -eq 0 && -s "$grub" ]]; then
+  check_sig "$grub" "$CANON_CERT" "grub"
 fi
-if [[ -s "$kernel" ]]; then
-  check_sig "$kernel" "$CANON_RE" "noyau"
+if [[ "$fail" -eq 0 && -s "$kernel" ]]; then
+  check_sig "$kernel" "$CANON_CERT" "noyau"
 fi
 
 ver_note="version noyau non calculée"

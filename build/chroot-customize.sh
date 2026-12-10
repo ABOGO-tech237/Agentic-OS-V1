@@ -212,6 +212,7 @@ rm -rf /tmp/agentic-debs
 EOS
 
 log "purge snapd, flatpak et outils propriétaires installés"
+install -D -m 0644 "$SCRIPT_DIR/forbidden.list" "$ROOTFS/tmp/forbidden.list"
 chroot "$ROOTFS" /bin/bash -s <<'EOS'
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 LC_ALL=C.UTF-8
@@ -272,6 +273,29 @@ dpkg-query -W -f='${Package}\n' | while read -r name; do
       ;;
   esac
 done
+
+# build/forbidden.list : la même liste que le contrôle statique.
+while read -r motif classe _; do
+  case "$motif" in
+    ""|\#*) continue ;;
+  esac
+  if [[ "$classe" == package ]]; then
+    purge_if_installed "$motif"
+  fi
+done < /tmp/forbidden.list
+while read -r motif classe _; do
+  case "$motif" in
+    ""|\#*) continue ;;
+  esac
+  if [[ "$classe" == package ]]; then
+    status=$(dpkg-query -W -f='${Status}' "$motif" 2>/dev/null || true)
+    if [[ "$status" == "install ok installed" ]]; then
+      echo "paquet interdit encore installé : $motif" >&2
+      exit 1
+    fi
+  fi
+done < /tmp/forbidden.list
+rm -f /tmp/forbidden.list
 EOS
 
 # Répertoires de graines snap, y compris ceux qui ne sont pas des
@@ -314,12 +338,9 @@ if [[ "$(installed_status flatpak)" == "install ok installed" ]]; then
   log "flatpak est encore installé"
   exit 1
 fi
-for forbidden in openssh-server xrdp vino tigervnc-standalone-server tightvncserver x11vnc; do
-  if [[ "$(installed_status "$forbidden")" == "install ok installed" ]]; then
-    log "serveur distant encore installé : $forbidden"
-    log "il n'est pas purgé : ce retrait n'est pas couvert par un ADR"
-    exit 1
-  fi
-done
+if [[ "$(installed_status openssh-server)" == "install ok installed" ]]; then
+  log "openssh-server est installé ; ce retrait n'est pas dans la liste partagée ni dans un ADR"
+  exit 1
+fi
 
 log "chroot personnalisé"

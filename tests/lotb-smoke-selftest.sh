@@ -9,6 +9,8 @@ trap 'rm -rf "$tmp"' EXIT
 
 cat >"$tmp/serial-pass.log" <<'EOF'
 AGENTIC_OS_BOOT_MARKER
+AGENTIC_OS_EFI=absent
+AGENTIC_OS_CMDLINE=quiet splash console=ttyS0,115200n8 security=apparmor apparmor=1
 --- MARKER ---
 AGENTIC_OS_VERSION=0.2.0-lotB
 AGENTIC_OS_GIT_SHA=0123456789abcdef0123456789abcdef01234567
@@ -49,13 +51,13 @@ AGENTIC_OS_CMDLINE_CLEAN=yes
 AGENTIC_OS_SESSION_MARKER
 EOF
 
-bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-pass.log" "$tmp/pass.txt"
+AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-pass.log" "$tmp/pass.txt"
 grep -q '^resultat=PASS$' "$tmp/pass.txt"
 
 sed 's/AGENTIC_OS_SNAPD=absent/AGENTIC_OS_SNAPD=present/' \
   "$tmp/serial-pass.log" >"$tmp/serial-fail.log"
 set +e
-bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-fail.log" "$tmp/fail.txt"
+AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-fail.log" "$tmp/fail.txt"
 status=$?
 set -e
 if [[ "$status" -eq 0 ]]; then

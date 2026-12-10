@@ -85,11 +85,13 @@ if server_present sshd ssh sshd openssh-server; then
 else
   echo "AGENTIC_OS_SSHD=absent"
 fi
+# agentic-forbidden-exception: constat d'absence au smoke test
 if server_present Xvnc vino vino-server tigervnc-standalone-server tightvncserver x11vnc; then
   echo "AGENTIC_OS_VNC=present"
 else
   echo "AGENTIC_OS_VNC=absent"
 fi
+# agentic-forbidden-exception: constat d'absence au smoke test
 if server_present xrdp xrdp xorgxrdp; then
   echo "AGENTIC_OS_RDP=present"
 else
