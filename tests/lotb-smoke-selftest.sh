@@ -39,6 +39,8 @@ AGENTIC_OS_EMPEROR_CONFIG=installed
 AGENTIC_OS_EMPEROR_UPDATER=installed
 AGENTIC_OS_CURSOR_UNIT=present
 AGENTIC_OS_CURSOR_TIMER=enabled
+AGENTIC_OS_CURSOR_LIVE=skipped
+AGENTIC_OS_CURSOR_CONDITION=no
 AGENTIC_OS_XFCE4_TERMINAL=installed
 AGENTIC_OS_DOCKER=installed
 AGENTIC_OS_VLC=installed
@@ -47,6 +49,7 @@ AGENTIC_OS_XFCE_PANEL=present
 AGENTIC_OS_XFDESKTOP=present
 AGENTIC_OS_FIXED_PASSWORD=absent
 AGENTIC_OS_CMDLINE_CLEAN=yes
+AGENTIC_OS_HOLDS=none
 --- LOTB_END ---
 AGENTIC_OS_SESSION_MARKER
 EOF
@@ -65,4 +68,52 @@ if [[ "$status" -eq 0 ]]; then
   exit 1
 fi
 grep -q 'ECHEC AGENTIC_OS_SNAPD' "$tmp/fail.txt"
+
+sed 's/AGENTIC_OS_CURSOR_LIVE=skipped/AGENTIC_OS_CURSOR_LIVE=installed/' \
+  "$tmp/serial-pass.log" >"$tmp/serial-cursor.log"
+set +e
+AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-cursor.log" "$tmp/cursor.txt"
+status=$?
+set -e
+if [[ "$status" -eq 0 ]]; then
+  echo "le contrôle aurait dû échouer quand cursor est installé en live" >&2
+  exit 1
+fi
+grep -q 'ECHEC AGENTIC_OS_CURSOR_LIVE' "$tmp/cursor.txt"
+
+sed 's/AGENTIC_OS_CURSOR_TIMER=enabled/AGENTIC_OS_CURSOR_TIMER=static/' \
+  "$tmp/serial-pass.log" >"$tmp/serial-timer.log"
+set +e
+AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-timer.log" "$tmp/timer.txt"
+status=$?
+set -e
+if [[ "$status" -eq 0 ]]; then
+  echo "le contrôle aurait dû échouer quand le minuteur Cursor est static" >&2
+  exit 1
+fi
+grep -q 'ECHEC AGENTIC_OS_CURSOR_TIMER' "$tmp/timer.txt"
+
+sed 's/AGENTIC_OS_CURSOR_CONDITION=no/AGENTIC_OS_CURSOR_CONDITION=yes/' \
+  "$tmp/serial-pass.log" >"$tmp/serial-cond.log"
+set +e
+AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-cond.log" "$tmp/cond.txt"
+status=$?
+set -e
+if [[ "$status" -eq 0 ]]; then
+  echo "le contrôle aurait dû échouer quand la condition Cursor est yes" >&2
+  exit 1
+fi
+grep -q 'ECHEC AGENTIC_OS_CURSOR_CONDITION' "$tmp/cond.txt"
+
+sed 's/AGENTIC_OS_HOLDS=none/AGENTIC_OS_HOLDS=present/' \
+  "$tmp/serial-pass.log" >"$tmp/serial-holds.log"
+set +e
+AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-holds.log" "$tmp/holds.txt"
+status=$?
+set -e
+if [[ "$status" -eq 0 ]]; then
+  echo "le contrôle aurait dû échouer quand un paquet est en hold" >&2
+  exit 1
+fi
+grep -q 'ECHEC AGENTIC_OS_HOLDS' "$tmp/holds.txt"
 echo "lotb-smoke-selftest ok"

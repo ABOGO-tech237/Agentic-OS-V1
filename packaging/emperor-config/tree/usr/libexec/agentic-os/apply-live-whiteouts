@@ -3,10 +3,32 @@
 # après l'extraction des deux squashfs. GNU GPL v3.
 set -euo pipefail
 
-list=/usr/share/agentic-os/live-whiteouts.txt
-if [[ ! -f "$list" ]]; then
-  echo "agentic-os: liste de whiteouts absente, rien à appliquer" >&2
+if [[ "${1:-}" == "--self-test" ]]; then
+  tmp=$(mktemp -d)
+  mkdir -p "$tmp/root/a"
+  printf '%s\n' "a/file" >"$tmp/list"
+  touch "$tmp/root/a/file"
+  AGENTIC_WHITEOUT_LIST="$tmp/list" AGENTIC_WHITEOUT_ROOT="$tmp/root" bash "$0"
+  if [[ -e "$tmp/root/a/file" ]]; then
+    echo "le whiteout n'a pas retiré a/file" >&2
+    rm -rf "$tmp"
+    exit 1
+  fi
+  if AGENTIC_WHITEOUT_LIST="$tmp/missing" AGENTIC_WHITEOUT_ROOT="$tmp/root" bash "$0"; then
+    echo "une liste absente aurait dû faire échouer le script" >&2
+    rm -rf "$tmp"
+    exit 1
+  fi
+  rm -rf "$tmp"
+  echo "apply-live-whiteouts autotest ok"
   exit 0
+fi
+
+list=${AGENTIC_WHITEOUT_LIST:-/usr/share/agentic-os/live-whiteouts.txt}
+root=${AGENTIC_WHITEOUT_ROOT:-}
+if [[ ! -f "$list" ]]; then
+  echo "agentic-os: liste de whiteouts absente, abandon" >&2
+  exit 1
 fi
 
 while IFS= read -r rel || [[ -n "${rel:-}" ]]; do
@@ -19,7 +41,7 @@ while IFS= read -r rel || [[ -n "${rel:-}" ]]; do
       exit 1
       ;;
   esac
-  target="/$rel"
+  target="${root}/${rel}"
   if [[ -e "$target" || -L "$target" ]]; then
     rm -rf -- "$target"
   fi

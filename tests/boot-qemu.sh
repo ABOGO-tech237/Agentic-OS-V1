@@ -11,7 +11,7 @@ MODE=$1
 ISO=$2
 RESULTS=$3
 case "$MODE" in
-  bios|uefi|uefi-sb) ;;
+  bios|uefi|uefi-sb|offline) ;;
   *) echo "mode inconnu : $MODE" >&2; exit 1 ;;
 esac
 
@@ -99,7 +99,7 @@ echo "harness_exit=$HARNESS"
 
 export AGENTIC_EXPECT_KERNEL="${AGENTIC_EXPECT_KERNEL:-7.0.0-30-generic}"
 case "$MODE" in
-  bios)
+  bios|offline)
     export AGENTIC_EXPECT_EFI=absent
     ;;
   uefi|uefi-sb)

@@ -1,3 +1,7 @@
+# Pin: origin ne retient pas un joker du type *.snapcraft.io :
+# apt compare l'origine à un hôte exact, et ce joker n'est pas
+# portable. La priorité -1 sur le nom du paquet bloque
+# l'installation, y compris si un dépôt de cet hôte est ajouté.
 Package: snapd snapd-xdg-open gnome-software-plugin-snap
 Pin: version *
 Pin-Priority: -1

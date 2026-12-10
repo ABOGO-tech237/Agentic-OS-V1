@@ -6,6 +6,30 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=common.sh
 source "$SCRIPT_DIR/common.sh"
 
+holds_are_clear() {
+  local held=$1
+  [[ -z "${held//[[:space:]]/}" ]]
+}
+
+if [[ "${1:-}" == "--self-test" ]]; then
+  holds_are_clear "" || exit 1
+  holds_are_clear $'\n\t' || exit 1
+  if holds_are_clear "linux-image-7.0.0-30-generic"; then
+    echo "un hold de noyau aurait dû faire échouer le contrôle" >&2
+    exit 1
+  fi
+  if ! grep -F -q 'apt-mark unhold "${hold[@]}"' "$0"; then
+    echo "l'upgrade ne libère pas le hold" >&2
+    exit 1
+  fi
+  if ! grep -F -q 'apt-mark showhold' "$0"; then
+    echo "le chroot ne vérifie plus les holds" >&2
+    exit 1
+  fi
+  echo "chroot-customize autotest ok"
+  exit 0
+fi
+
 if [[ $# -ne 2 ]]; then
   echo "usage: $0 ROOTFS DEBS_DIR" >&2
   exit 1
@@ -157,6 +181,10 @@ EOF
 # L'épingle est aussi dans emperor-config. Elle doit précéder apt,
 # sinon une dépendance pourrait réinstaller snapd pendant la construction.
 cat >"$ROOTFS/etc/apt/preferences.d/agentic-no-snap.pref" <<'EOF'
+# Pin: origin ne retient pas un joker du type *.snapcraft.io :
+# apt compare l'origine à un hôte exact, et ce joker n'est pas
+# portable. La priorité -1 sur le nom du paquet bloque
+# l'installation, y compris si un dépôt de cet hôte est ajouté.
 Package: snapd snapd-xdg-open gnome-software-plugin-snap
 Pin: version *
 Pin-Priority: -1
@@ -179,6 +207,28 @@ for _ in 1 2 3; do
   sleep 5
 done
 test "$ok" = 1
+EOS
+
+log "mise à jour des paquets déjà installés (noyau tenu, pas de full-upgrade)"
+chroot "$ROOTFS" /bin/bash -s <<'EOS'
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 LC_ALL=C.UTF-8
+mapfile -t hold < <(dpkg-query -W -f='${Package}\n' | grep -E '^(linux-image|linux-headers|linux-modules|linux-modules-extra)-' || true)
+if [[ "${#hold[@]}" -gt 0 ]]; then
+  apt-mark hold "${hold[@]}"
+fi
+apt-get upgrade -y \
+  -o Dpkg::Options::=--force-confdef \
+  -o Dpkg::Options::=--force-confold
+if [[ "${#hold[@]}" -gt 0 ]]; then
+  apt-mark unhold "${hold[@]}"
+fi
+held=$(apt-mark showhold || true)
+if [[ -n "${held//[[:space:]]/}" ]]; then
+  echo "des paquets restent en hold après l'upgrade :" >&2
+  printf '%s\n' "$held" >&2
+  exit 1
+fi
 EOS
 
 log "installation des paquets du lot B"
@@ -330,6 +380,7 @@ done
 installed_status() {
   chroot "$ROOTFS" dpkg-query -W -f='${Status}' "$1" 2>/dev/null || true
 }
+# Lot B2 : snapd doit être absent avant de quitter le chroot.
 if [[ "$(installed_status snapd)" == "install ok installed" ]]; then
   log "snapd est encore installé"
   exit 1

@@ -2,8 +2,10 @@
 Description=Installation de Cursor au premier démarrage réseau
 Documentation=file:///usr/share/doc/emperor-config/README.cursor
 ConditionPathExists=!/etc/agentic-os/cursor-install.disabled
-After=network.target
-# Pas de Before= : ce service ne retarde ni multi-user ni le bureau.
+# Ubuntu 26.04 n'ajoute pas boot=casper. Le live monte l'ISO ici.
+ConditionPathExists=!/cdrom/casper
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=oneshot

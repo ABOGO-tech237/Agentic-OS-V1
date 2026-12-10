@@ -7,9 +7,9 @@ set -euo pipefail
 conf=/etc/ufw/ufw.conf
 if [[ -f "$conf" ]]; then
   if grep -q '^ENABLED=' "$conf"; then
-    sed -i 's/^ENABLED=.*/ENABLED=yes/' "$conf"
+    sed -i 's/^ENABLED=.*/ENABLED=yes/' /etc/ufw/ufw.conf
   else
-    printf '\nENABLED=yes\n' >>"$conf"
+    printf '\nENABLED=yes\n' >>/etc/ufw/ufw.conf
   fi
 fi
 

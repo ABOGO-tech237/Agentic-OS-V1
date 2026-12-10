@@ -6,6 +6,7 @@ OnBootSec=90
 OnUnitInactiveSec=15min
 AccuracySec=1min
 Persistent=true
+Unit=agentic-os-cursor-setup.service
 
 [Install]
 WantedBy=timers.target

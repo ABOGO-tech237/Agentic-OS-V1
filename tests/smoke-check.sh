@@ -246,6 +246,8 @@ else
   expect_lotb AGENTIC_OS_EMPEROR_UPDATER installed
   expect_lotb AGENTIC_OS_CURSOR_UNIT present
   expect_lotb AGENTIC_OS_CURSOR_TIMER enabled
+  expect_lotb AGENTIC_OS_CURSOR_LIVE skipped
+  expect_lotb AGENTIC_OS_CURSOR_CONDITION no
   expect_lotb AGENTIC_OS_XFCE4_TERMINAL installed
   expect_lotb AGENTIC_OS_DOCKER installed
   expect_lotb AGENTIC_OS_VLC installed
@@ -254,6 +256,7 @@ else
   expect_lotb AGENTIC_OS_XFDESKTOP present
   expect_lotb AGENTIC_OS_FIXED_PASSWORD absent
   expect_lotb AGENTIC_OS_CMDLINE_CLEAN yes
+  expect_lotb AGENTIC_OS_HOLDS none
 fi
 
 if [[ -n "$PNG" ]]; then

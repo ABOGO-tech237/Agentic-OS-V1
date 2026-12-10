@@ -83,6 +83,43 @@ print(f"{best_start} {best_len} {best_token}")
 PY
 }
 
+# Microsoft UEFI CA 2011 : notAfter = 2026-06-27.
+# Le firmware UEFI ne rejette pas cette CA déjà enrollée dans db parce
+# que le certificat a expiré. La révocation se fait par dbx.
+# sbverify --cert vérifie la signature, pas l'horloge : un notAfter
+# dans le passé n'est pas un échec pour CE certificat. Tout autre
+# certificat expiré est refusé. Le shim Ubuntu reste signé par
+# cette autorité ; le certificat 2023 n'est pas une seconde ancre.
+MS_UEFI_CA_2011_SHA=bf7d86cee86a162dc27cc8a559f76dadc1bdecc34843760674b1b7568d70e31f
+
+accept_expired_uefi_ca() {
+  local pem=$1 got
+  if [[ -z "${pem:-}" || ! -f "$pem" ]]; then
+    echo "certificat UEFI expiré refusé : fichier absent" >&2
+    return 1
+  fi
+  got=$(sha256sum "$pem" | awk '{print $1}')
+  if [[ "$got" != "$MS_UEFI_CA_2011_SHA" ]]; then
+    echo "certificat UEFI expiré refusé : empreinte ${got}" >&2
+    return 1
+  fi
+  return 0
+}
+
+note_ms_expiry() {
+  local pem=$1
+  local end epoch now
+  end=$(openssl x509 -in "$pem" -noout -enddate | sed 's/^notAfter=//')
+  epoch=$(date -u -d "$end" +%s)
+  now=$(date -u +%s)
+  printf 'microsoft_uefi_ca_2011_not_after=%s\n' "$end"
+  if [[ "$epoch" -lt "$now" ]]; then
+    printf '%s\n' "microsoft_uefi_ca_2011_expiry_policy=ignored_uefi_db_revocation_is_dbx"
+  else
+    printf '%s\n' "microsoft_uefi_ca_2011_expiry_policy=not_yet_expired"
+  fi
+}
+
 self_test() {
   local tmp meta
   tmp=$(mktemp -d)
@@ -117,6 +154,66 @@ if len(blob) != 2048 * 512 or blob[54:58] != b"FAT1" or not meta.startswith("0 1
 print("autotest extracteur ESP ok")
 PY
   rm -rf "$tmp"
+
+  local cert_dir ms got expiry
+  cert_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/certs
+  ms=$cert_dir/microsoft-uefi-ca-2011.pem
+  if ! command -v openssl >/dev/null 2>&1; then
+    echo "openssl manquant pour l'autotest du certificat" >&2
+    exit 1
+  fi
+  got=$(sha256sum "$ms" | awk '{print $1}')
+  if [[ "$got" != "$MS_UEFI_CA_2011_SHA" ]]; then
+    echo "empreinte Microsoft UEFI CA 2011 inattendue : $got" >&2
+    exit 1
+  fi
+  expiry=$(note_ms_expiry "$ms")
+  printf '%s\n' "$expiry"
+  if ! grep -q 'expiry_policy=ignored_uefi_db_revocation_is_dbx' <<<"$expiry"; then
+    echo "autotest : le certificat 2011 devrait être expiré et accepté" >&2
+    exit 1
+  fi
+  if ! accept_expired_uefi_ca "$ms"; then
+    echo "autotest : la CA Microsoft UEFI 2011 a été rejetée" >&2
+    exit 1
+  fi
+  if accept_expired_uefi_ca "$cert_dir/canonical-secure-boot-2022-v1.pem"; then
+    echo "autotest : un autre certificat expiré a été accepté" >&2
+    exit 1
+  fi
+  canon_ca=$cert_dir/canonical-master-ca.pem
+  canon_leaf=$cert_dir/canonical-secure-boot-2022-v1.pem
+  ca_sha=$(sha256sum "$canon_ca" | awk '{print $1}')
+  if [[ "$ca_sha" != "98933813f963f6567835e0be915a64f9a9d888e556981d8e1d21f73ff8185384" ]]; then
+    echo "empreinte de la CA maître Canonical inattendue : $ca_sha" >&2
+    exit 1
+  fi
+  if ! openssl verify -CAfile "$canon_ca" "$canon_leaf" >/dev/null; then
+    echo "autotest : la feuille Canonical n'est pas signée par la CA maître" >&2
+    exit 1
+  fi
+  if openssl verify -CAfile "$canon_ca" "$ms" >/dev/null 2>&1; then
+    echo "autotest : la CA Canonical a accepté le certificat Microsoft" >&2
+    exit 1
+  fi
+  autre=$(mktemp)
+  printf 'pas la CA Microsoft\n' >"$autre"
+  if accept_expired_uefi_ca "$autre"; then
+    echo "autotest : un fichier quelconque a été accepté comme CA" >&2
+    rm -f "$autre"
+    exit 1
+  fi
+  rm -f "$autre"
+  echo "autotest certificat Microsoft 2011 expiré, signature conservée (dbx)"
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    {
+      echo "## Certificat Microsoft UEFI CA 2011"
+      echo
+      printf '%s\n' "$expiry"
+      echo
+      echo "notAfter dans le passé : la signature reste acceptée (révocation par dbx)."
+    } >>"$GITHUB_STEP_SUMMARY"
+  fi
 }
 
 if [[ "${1:-}" == "--self-test" ]]; then
@@ -136,7 +233,7 @@ if [[ ! -f "$ISO" ]]; then
   exit 2
 fi
 mkdir -p "$DEST/extract"
-for cmd in xorriso python3 sbverify pesign mcopy mdir file sha256sum; do
+for cmd in xorriso python3 sbverify pesign mcopy mdir file sha256sum openssl; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     echo "commande manquante : $cmd" >&2
     exit 2
@@ -255,8 +352,13 @@ fi
 CERT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/certs
 MS_CERT=$CERT_DIR/microsoft-uefi-ca-2011.pem
 CANON_CERT=$CERT_DIR/canonical-secure-boot-2022-v1.pem
-MS_SHA=bf7d86cee86a162dc27cc8a559f76dadc1bdecc34843760674b1b7568d70e31f
+CANON_CA=$CERT_DIR/canonical-master-ca.pem
+MS_SHA=$MS_UEFI_CA_2011_SHA
 CANON_SHA=023c0cb00c9405527ed9726b59e1673633639dcb51ab5d7455903ff2aab91b7e
+# CA maître Canonical, pas la feuille de signature. sbverify --cert
+# a besoin de la feuille : c'est elle qui signe GRUB et le noyau.
+# openssl verify prouve qu'elle est émise par cette CA.
+CANON_CA_SHA=98933813f963f6567835e0be915a64f9a9d888e556981d8e1d21f73ff8185384
 
 pin_cert() {
   local file=$1 expect got
@@ -271,6 +373,20 @@ pin_cert() {
 }
 pin_cert "$MS_CERT" "$MS_SHA"
 pin_cert "$CANON_CERT" "$CANON_SHA"
+pin_cert "$CANON_CA" "$CANON_CA_SHA"
+if ! openssl verify -CAfile "$CANON_CA" "$CANON_CERT" >"$DEST/canon-chain.txt" 2>&1; then
+  echo "ECHEC : la feuille Canonical n'est pas signée par la CA maître"
+  cat "$DEST/canon-chain.txt"
+  fail=1
+else
+  echo "OK chaîne Canonical : feuille signée par la CA maître"
+fi
+ms_expiry_note=$(note_ms_expiry "$MS_CERT")
+printf '%s\n' "$ms_expiry_note"
+if ! accept_expired_uefi_ca "$MS_CERT"; then
+  echo "ECHEC : le certificat Microsoft UEFI CA 2011 n'est pas celui qui est épinglé"
+  fail=1
+fi
 
 check_sig() {
   local file=$1 cert=$2 label=$3
@@ -380,6 +496,9 @@ fi
     echo "kernel_issuer=$(cat "$DEST/issuer-noyau.txt")"
   fi
   echo "$ver_note"
+  if [[ -n "${ms_expiry_note:-}" ]]; then
+    printf '%s\n' "$ms_expiry_note"
+  fi
   echo "--- sha256 ---"
   if [[ -s "$shim" ]]; then
     sha256sum "$shim"

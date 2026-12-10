@@ -3,10 +3,39 @@ Installation de Cursor au premier démarrage
 
 Le service oneshot `agentic-os-cursor-setup.service` est lancé par le
 minuteur `agentic-os-cursor-setup.timer` (90 s après le boot, puis
-toutes les 15 min tant que Cursor n'est pas installé). Il télécharge
-le paquet .deb officiel et l'installe avec apt. Il ne contient pas de
-mot de passe. Sans réseau, il journalise l'échec et sort 0 : le
-démarrage du bureau n'attend pas ce service.
+toutes les 15 min tant qu'il n'est pas désactivé). Il attend
+`network-online.target`.
+
+En session live, l'ISO est montée sur `/cdrom` et le répertoire
+`/cdrom/casper` existe. Le service a
+`ConditionPathExists=!/cdrom/casper` : systemd ne l'exécute pas.
+Ubuntu 26.04 ne met pas `boot=casper` sur la ligne de commande, donc
+cette condition ne servirait à rien. Le minuteur, lui, est actif :
+il tente le démarrage, la condition échoue, et
+`systemctl show -p ConditionResult` vaut `no`.
+
+Le bureau n'est pas ordonné après ce service.
+
+Réseau absent ou HTTP en échec : le script journalise, sort 0, et
+retente après 60 s, puis 120 s, 240 s, jusqu'à un plafond. Le
+minuteur de 15 min reste le rythme le plus court. Un fichier refusé
+(hôte, magie, taille, nom ou architecture) sort 1 et désactive le
+minuteur : il n'y a pas de nouvel essai, et pas de
+`Restart=on-failure`.
+
+Cursor ne publie pas de condensat stable pour l'URL `latest`. Épingler
+l'URL versionnée n'est pas décidé. Le script impose donc, en attendant :
+
+- HTTPS et TLS 1.2 seulement ;
+- URL de départ `api2.cursor.sh`, trois redirections au plus,
+  hôte final limité à `api2.cursor.sh` ou `downloads.cursor.com` ;
+- taille entre 1 Mio et 500 Mio ;
+- magie d'archive debian (`!<arch>`) ;
+- champ `Package: cursor` et architecture `amd64`, `arm64` ou `all`.
+
+Si un contrôle de fichier échoue, le fichier temporaire est détruit
+et apt n'est pas appelé. Si apt échoue, le paquet `cursor` est purgé
+et un nouvel essai reste possible.
 
 Désactiver :
 
@@ -16,7 +45,6 @@ ou :
 
     sudo systemctl disable --now agentic-os-cursor-setup.timer
 
-Les deux sont indépendants. Le fichier rend le service inopérant même
-s'il est encore activé. Le journal est celui de systemd
+Le journal est celui de systemd
 (`journalctl -u agentic-os-cursor-setup.service`) et le tag
 `agentic-os-cursor`.

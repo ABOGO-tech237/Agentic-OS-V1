@@ -1,5 +1,7 @@
 emperor-config (0.2.0) resolute; urgency=medium
 
   * Réglages, Calamares, épinglage apt et hook Cursor.
+  * Le hook Cursor épingle l'hôte, refuse la session live, et échoue
+    de façon visible.
 
  -- Agentic OS <agentic-os@localhost>  Thu, 10 Dec 2026 00:00:00 +0000

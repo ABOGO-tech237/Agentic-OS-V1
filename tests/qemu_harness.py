@@ -119,7 +119,7 @@ def _stable(path: str) -> bool:
 
 def qemu_argv(args: argparse.Namespace, slave_name: str, monitor: str) -> list[str]:
     accel = ["-accel", "kvm", "-cpu", "host"] if args.accel == "kvm" else ["-accel", "tcg", "-cpu", "max"]
-    vnc_port = {"bios": "0", "uefi": "1", "uefi-sb": "2"}[args.firmware]
+    vnc_port = {"bios": "0", "uefi": "1", "uefi-sb": "2", "offline": "3"}[args.firmware]
     common = [
         "qemu-system-x86_64",
         *accel,
@@ -142,8 +142,9 @@ def qemu_argv(args: argparse.Namespace, slave_name: str, monitor: str) -> list[s
         "-serial",
         slave_name,
     ]
-    if args.firmware == "bios":
-        return common + ["-machine", "pc", "-boot", "d", "-cdrom", args.iso]
+    if args.firmware in ("bios", "offline"):
+        nic = ["-nic", "none"] if args.firmware == "offline" else []
+        return common + ["-machine", "pc", "-boot", "d", "-cdrom", args.iso, *nic]
     code = args.ovmf_code
     vars_src = args.ovmf_vars
     vars_dst = os.path.join(args.results, f"ovmf-vars-{args.firmware}.fd")
@@ -166,7 +167,7 @@ def qemu_argv(args: argparse.Namespace, slave_name: str, monitor: str) -> list[s
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--firmware", choices=("bios", "uefi", "uefi-sb"), required=True)
+    parser.add_argument("--firmware", choices=("bios", "uefi", "uefi-sb", "offline"), required=True)
     parser.add_argument("--iso", required=True)
     parser.add_argument("--results", required=True)
     parser.add_argument("--accel", choices=("kvm", "tcg"), required=True)

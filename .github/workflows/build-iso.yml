@@ -80,7 +80,7 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
             qemu-system-x86 ovmf xorriso squashfs-tools zstd \
             ca-certificates curl gnupg ubuntu-keyring python3-pillow \
-            sbsigntool pesign mtools
+            sbsigntool pesign mtools openssl
           sudo chown -R "$USER" /var/cache/apt/archives
 
       - name: Enregistrer le cache apt
@@ -206,6 +206,13 @@ jobs:
           MARKER_ENV="$PWD/out/marker.env" bash tests/boot-qemu.sh uefi-sb \
             "$PWD/out/agentic-os.iso" "$PWD/results"
 
+      - name: Démarrage BIOS hors réseau
+        timeout-minutes: 45
+        run: |
+          set -euo pipefail
+          MARKER_ENV="$PWD/out/marker.env" bash tests/boot-qemu.sh offline \
+            "$PWD/out/agentic-os.iso" "$PWD/results"
+
       - name: Rendre les journaux lisibles
         if: always()
         run: |
@@ -235,9 +242,13 @@ jobs:
             results/smoke-bios.txt
             results/smoke-uefi.txt
             results/smoke-uefi-sb.txt
+            results/smoke-offline.txt
+            results/serial-offline.log
+            results/screen-offline.png
             results/boot-bios.txt
             results/boot-uefi.txt
             results/boot-uefi-sb.txt
+            results/boot-offline.txt
             results/signed-chain/
 
       - name: Publier les preuves Emperor
@@ -272,7 +283,7 @@ jobs:
               cat results/signed-chain/summary.txt
               echo '```'
             fi
-            for fw in bios uefi uefi-sb; do
+            for fw in bios uefi uefi-sb offline; do
               echo "### ${fw}"
               echo "Marqueurs :"
               echo '```'
@@ -296,7 +307,7 @@ jobs:
               echo '```'
             done
           } >> "$GITHUB_STEP_SUMMARY"
-          for fw in bios uefi uefi-sb; do
+          for fw in bios uefi uefi-sb offline; do
             echo "===== tail -n 80 serial-${fw}.log ====="
             tail -n 80 "results/serial-${fw}.log" 2>/dev/null || echo "(journal série ${fw} absent)"
             echo "===== marqueurs ${fw} ====="
@@ -318,6 +329,8 @@ jobs:
           cat results/smoke-uefi.txt 2>/dev/null || echo "(fumée UEFI absente)"
           echo "===== fumée UEFI Secure Boot ====="
           cat results/smoke-uefi-sb.txt 2>/dev/null || echo "(fumée UEFI Secure Boot absente)"
+          echo "===== fumée BIOS hors réseau ====="
+          cat results/smoke-offline.txt 2>/dev/null || echo "(fumée hors réseau absente)"
           exit 0
 
       - name: Preuves Emperor dans le journal
@@ -339,7 +352,7 @@ jobs:
             echo '```'
             cat out/proprietary-removed.txt 2>/dev/null || echo "(liste absente)"
             echo '```'
-            for fw in bios uefi uefi-sb; do
+            for fw in bios uefi uefi-sb offline; do
               echo "### Lot B ${fw}"
               echo '```'
               awk '/--- LOTB_BEGIN ---/,/--- LOTB_END ---/' "results/serial-${fw}.log" 2>/dev/null || echo "(journal absent)"
@@ -350,7 +363,7 @@ jobs:
           cat out/emperor-sha256.txt source-meta/emperor-sha256.txt 2>/dev/null || echo "(empreinte absente)"
           echo "===== vérification pile ====="
           cat out/lotb-verify.txt 2>/dev/null || echo "(vérification absente)"
-          for fw in bios uefi uefi-sb; do
+          for fw in bios uefi uefi-sb offline; do
             echo "===== LOTB ${fw} ====="
             awk '/--- LOTB_BEGIN ---/,/--- LOTB_END ---/' "results/serial-${fw}.log" 2>/dev/null || echo "(journal ${fw} absent)"
           done
