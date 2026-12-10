@@ -51,7 +51,7 @@ jobs:
           set -euo pipefail
           sudo apt-get install -y --no-install-recommends "$PWD/out/debs-ia/emperor-ia_0.3.0_all.deb"
           emperor-ia --version
-          test ! -e /usr/lib/systemd/user/default.target.wants/emperor-ia-server.service
+          test -L /usr/lib/systemd/user/default.target.wants/emperor-ia-server.service
 
       - name: Autotests sans modèle
         run: |
