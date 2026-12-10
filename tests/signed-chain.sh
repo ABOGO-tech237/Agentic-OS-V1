@@ -1,0 +1,391 @@
+#!/usr/bin/env bash
+# Vérifie shim, GRUB et le noyau de l'ISO déjà construite.
+# Le firmware UEFI démarre la partition El Torito ajoutée (image FAT).
+# Le noyau live est /casper/vmlinuz.
+set -euo pipefail
+
+extract_esp() {
+  local report=$1 iso=$2 dest=$3
+  python3 - "$report" "$iso" "$dest" <<'PY'
+import shlex
+import sys
+from pathlib import Path
+
+report_path, iso_path, dest_path = sys.argv[1:]
+units = {"k": 1024, "m": 1024**2, "g": 1024**3, "s": 2048, "d": 512}
+
+text = Path(report_path).read_text(encoding="utf-8", errors="replace")
+tokens = []
+for raw in text.splitlines():
+    line = raw.strip()
+    if not line or line.startswith("#"):
+        continue
+    tokens.extend(shlex.split(line))
+
+best_len = -1
+best_start = 0
+best_token = ""
+for token in tokens:
+    prefix = "--interval:local_fs:"
+    if not token.startswith(prefix):
+        continue
+    body = token[len(prefix) :]
+    if ":" not in body or "-" not in body.split(":", 1)[0]:
+        continue
+    range_part = body.split(":", 1)[0]
+    start_s, end_s = range_part.split("-", 1)
+    if len(start_s) < 2 or len(end_s) < 2:
+        continue
+    su, eu = start_s[-1], end_s[-1]
+    if su not in units or eu not in units:
+        continue
+    if not start_s[:-1].isdigit() or not end_s[:-1].isdigit():
+        continue
+    start_b = int(start_s[:-1]) * units[su]
+    end_excl = (int(end_s[:-1]) + 1) * units[eu]
+    length = end_excl - start_b
+    if length > best_len:
+        best_len = length
+        best_start = start_b
+        best_token = token
+
+if best_len < 1024 * 1024:
+    print("aucun intervalle El Torito >= 1 Mio", file=sys.stderr)
+    sys.exit(2)
+
+iso = Path(iso_path)
+size = iso.stat().st_size
+if best_start + best_len > size:
+    print(
+        f"intervalle hors ISO ({best_start}+{best_len} > {size})",
+        file=sys.stderr,
+    )
+    sys.exit(2)
+
+dest = Path(dest_path)
+dest.parent.mkdir(parents=True, exist_ok=True)
+with iso.open("rb") as src, dest.open("wb") as out:
+    src.seek(best_start)
+    remaining = best_len
+    while remaining:
+        chunk = src.read(min(remaining, 1024 * 1024))
+        if not chunk:
+            print("lecture ESP tronquée", file=sys.stderr)
+            sys.exit(2)
+        out.write(chunk)
+        remaining -= len(chunk)
+
+header = dest.read_bytes()[:512]
+if b"FAT" not in header:
+    print("en-tête sans signature FAT: " + header[:16].hex(), file=sys.stderr)
+    sys.exit(3)
+print(f"{best_start} {best_len} {best_token}")
+PY
+}
+
+self_test() {
+  local tmp meta
+  tmp=$(mktemp -d)
+  python3 - "$tmp" <<'PY'
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+size = 2048 * 512
+data = bytearray(size)
+data[54:58] = b"FAT1"
+(root / "fake.iso").write_bytes(data)
+(root / "report.txt").write_text(
+    "--interval:local_fs:0s-15s:zero:'/tmp/unused'\n"
+    "--interval:local_fs:0d-2047d::'/tmp/unused'\n",
+    encoding="utf-8",
+)
+PY
+  if ! meta=$(extract_esp "$tmp/report.txt" "$tmp/fake.iso" "$tmp/esp.img"); then
+    echo "autotest extracteur ESP en échec" >&2
+    rm -rf "$tmp"
+    exit 1
+  fi
+  python3 - "$tmp/esp.img" "$meta" <<'PY'
+import sys
+from pathlib import Path
+
+blob = Path(sys.argv[1]).read_bytes()
+meta = sys.argv[2]
+if len(blob) != 2048 * 512 or blob[54:58] != b"FAT1" or not meta.startswith("0 1048576 "):
+    raise SystemExit(f"autotest inattendu len={len(blob)} meta={meta}")
+print("autotest extracteur ESP ok")
+PY
+  rm -rf "$tmp"
+}
+
+if [[ "${1:-}" == "--self-test" ]]; then
+  self_test
+  exit 0
+fi
+
+if [[ $# -ne 2 ]]; then
+  echo "usage: $0 ISO.iso RÉPERTOIRE | --self-test" >&2
+  exit 2
+fi
+
+ISO=$(readlink -f "$1")
+DEST=$(readlink -f "$2")
+if [[ ! -f "$ISO" ]]; then
+  echo "ISO introuvable : $ISO" >&2
+  exit 2
+fi
+mkdir -p "$DEST/extract"
+for cmd in xorriso python3 sbverify pesign mcopy mdir file sha256sum; do
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    echo "commande manquante : $cmd" >&2
+    exit 2
+  fi
+done
+
+export MTOOLS_SKIP_CHECK=1
+self_test
+
+extract_file() {
+  local path=$1 dest=$2
+  rm -f "$dest"
+  if xorriso -osirrox on -indev "$ISO" -extract "$path" "$dest" >>"$DEST/xorriso-extract.log" 2>&1; then
+    if [[ -s "$dest" ]]; then
+      return 0
+    fi
+  fi
+  rm -f "$dest"
+  return 1
+}
+
+copy_fat() {
+  local img=$1 dest=$2 candidate
+  shift 2
+  for candidate in "$@"; do
+    rm -f "$dest"
+    if mcopy -i "$img" -n "$candidate" "$dest" >>"$DEST/mcopy.log" 2>&1; then
+      if [[ -s "$dest" ]]; then
+        printf '%s\n' "$candidate" >"${dest}.source"
+        return 0
+      fi
+    fi
+  done
+  rm -f "$dest"
+  return 1
+}
+
+: >"$DEST/mcopy.log"
+: >"$DEST/xorriso-extract.log"
+esp_meta=""
+esp="$DEST/esp.img"
+if xorriso -indev "$ISO" -report_el_torito as_mkisofs >"$DEST/eltorito.txt" 2>"$DEST/eltorito.err"; then
+  if esp_meta=$(extract_esp "$DEST/eltorito.txt" "$ISO" "$esp"); then
+    echo "ESP extrait : $esp_meta"
+    if ! mdir -i "$esp" -/ >"$DEST/esp-list.txt" 2>&1; then
+      echo "mdir a échoué" >>"$DEST/esp-list.txt"
+    fi
+  else
+    echo "partition EFI El Torito non exploitable" | tee "$DEST/esp-error.txt"
+    rm -f "$esp"
+  fi
+else
+  echo "rapport El Torito illisible" | tee "$DEST/eltorito.err"
+fi
+
+shim="$DEST/extract/BOOTX64.EFI"
+grub="$DEST/extract/grubx64.efi"
+kernel="$DEST/extract/vmlinuz"
+shim_from=""
+grub_from=""
+
+if [[ -s "${esp}" ]]; then
+  if copy_fat "$esp" "$shim" \
+    "::/EFI/BOOT/BOOTX64.EFI" \
+    "::/EFI/boot/bootx64.efi" \
+    "::/efi/boot/bootx64.efi"
+  then
+    shim_from="esp:$(cat "${shim}.source")"
+  fi
+  if copy_fat "$esp" "$grub" \
+    "::/EFI/BOOT/grubx64.efi" \
+    "::/EFI/boot/grubx64.efi" \
+    "::/EFI/BOOT/GRUBX64.EFI"
+  then
+    grub_from="esp:$(cat "${grub}.source")"
+  fi
+fi
+
+if [[ ! -s "$shim" ]]; then
+  for path in /EFI/boot/bootx64.efi /EFI/BOOT/BOOTX64.EFI; do
+    if extract_file "$path" "$shim"; then
+      shim_from="iso9660:${path}"
+      break
+    fi
+  done
+fi
+if [[ ! -s "$grub" ]]; then
+  for path in /EFI/boot/grubx64.efi /EFI/BOOT/grubx64.efi /EFI/BOOT/GRUBX64.EFI; do
+    if extract_file "$path" "$grub"; then
+      grub_from="iso9660:${path}"
+      break
+    fi
+  done
+fi
+if ! extract_file /casper/vmlinuz "$kernel"; then
+  echo "casper/vmlinuz introuvable dans l'ISO"
+fi
+
+fail=0
+if [[ ! -s "$shim" ]]; then
+  echo "BOOTX64.EFI introuvable (ESP et ISO9660)"
+  fail=1
+fi
+if [[ ! -s "$grub" ]]; then
+  echo "grubx64.efi introuvable (ESP et ISO9660)"
+  fail=1
+fi
+if [[ ! -s "$kernel" ]]; then
+  echo "casper/vmlinuz introuvable"
+  fail=1
+fi
+
+# Émetteurs vus avec sbverify sur les paquets Ubuntu shim-signed et
+# grub-efi-amd64-signed. Microsoft publie une CA 2011 et une CA 2023.
+MS_RE='Microsoft (Corporation )?UEFI CA 20(11|23)|Microsoft Corporation UEFI CA'
+CANON_RE='Canonical Ltd\. Master Certificate Authority'
+
+check_sig() {
+  local file=$1 re=$2 label=$3
+  local base sig line issuer_line
+  base=$(basename "$file")
+  sig="$DEST/sig-${base}.txt"
+  # sbverify peut rendre un code non nul à cause de l'avertissement
+  # « data remaining » tout en imprimant l'émetteur. On juge l'émetteur.
+  set +e
+  {
+    echo "### sbverify --list ${base}"
+    sbverify --list "$file"
+    echo "sbverify_exit=$?"
+    echo "### pesign --show-signature ${base}"
+    pesign --show-signature --in="$file"
+    echo "pesign_exit=$?"
+  } >"$sig" 2>&1
+  set -e
+  issuer_line=""
+  while IFS= read -r line; do
+    if [[ "$line" =~ $re ]]; then
+      issuer_line=$line
+      break
+    fi
+  done <"$sig"
+  if [[ -z "$issuer_line" ]]; then
+    echo "ECHEC ${label} : émetteur attendu absent (${base})"
+    fail=1
+    return
+  fi
+  printf '%s\n' "$issuer_line" >"$DEST/issuer-${label}.txt"
+  printf 'OK %s : %s\n' "$label" "$issuer_line"
+}
+
+if [[ -s "$shim" ]]; then
+  check_sig "$shim" "$MS_RE" "shim"
+fi
+if [[ -s "$grub" ]]; then
+  check_sig "$grub" "$CANON_RE" "grub"
+fi
+if [[ -s "$kernel" ]]; then
+  check_sig "$kernel" "$CANON_RE" "noyau"
+fi
+
+ver_note="version noyau non calculée"
+ver_rc=0
+if [[ -s "$kernel" ]]; then
+  {
+    echo "file: $(file -b "$kernel")"
+    if strings -a -n 8 "$kernel" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-generic' >"$DEST/kernel-strings.txt"; then
+      echo "strings: $(head -n 5 "$DEST/kernel-strings.txt" | paste -sd ' ' -)"
+    else
+      echo "strings:"
+    fi
+  } >"$DEST/kernel-version.txt"
+  set +e
+  ver_note=$(python3 - "$DEST/kernel-version.txt" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+text = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+file_text = "\n".join(line for line in text.splitlines() if line.startswith("file:"))
+strings_text = "\n".join(line for line in text.splitlines() if line.startswith("strings:"))
+pattern = re.compile(r"(?:version )?([0-9]+)\.[0-9]+\.[0-9]+-[0-9]+-generic")
+
+def majors(blob):
+    return sorted({int(item) for item in pattern.findall(blob)})
+
+found = majors(file_text)
+source = "file"
+if not found:
+    found = majors(strings_text)
+    source = "strings"
+if not found:
+    print("version noyau non lue (le boot exige uname 7.0.0-30-generic)")
+    sys.exit(0)
+print("version noyau (%s) : %s.x" % (source, ",".join(str(item) for item in found)))
+if any(item <= 5 for item in found):
+    sys.exit(1)
+sys.exit(0)
+PY
+)
+  ver_rc=$?
+  set -e
+fi
+echo "$ver_note"
+if [[ "$ver_rc" -ne 0 ]]; then
+  echo "ECHEC noyau <= 5.x"
+  fail=1
+fi
+
+{
+  if [[ "$fail" -eq 0 ]]; then
+    echo "resultat=PASS"
+  else
+    echo "resultat=FAIL"
+  fi
+  echo "shim_source=${shim_from:-absent}"
+  echo "grub_source=${grub_from:-absent}"
+  echo "kernel_source=iso9660:/casper/vmlinuz"
+  if [[ -n "$esp_meta" ]]; then
+    echo "esp=${esp_meta}"
+  else
+    echo "esp=absent"
+  fi
+  if [[ -f "$DEST/issuer-shim.txt" ]]; then
+    echo "shim_issuer=$(cat "$DEST/issuer-shim.txt")"
+  fi
+  if [[ -f "$DEST/issuer-grub.txt" ]]; then
+    echo "grub_issuer=$(cat "$DEST/issuer-grub.txt")"
+  fi
+  if [[ -f "$DEST/issuer-noyau.txt" ]]; then
+    echo "kernel_issuer=$(cat "$DEST/issuer-noyau.txt")"
+  fi
+  echo "$ver_note"
+  echo "--- sha256 ---"
+  if [[ -s "$shim" ]]; then
+    sha256sum "$shim"
+  fi
+  if [[ -s "$grub" ]]; then
+    sha256sum "$grub"
+  fi
+  if [[ -s "$kernel" ]]; then
+    sha256sum "$kernel"
+  fi
+} >"$DEST/summary.txt"
+
+echo "===== résumé chaîne signée ====="
+cat "$DEST/summary.txt"
+shopt -s nullglob
+for sig in "$DEST"/sig-*.txt; do
+  echo "===== $(basename "$sig") ====="
+  cat "$sig"
+done
+exit "$fail"

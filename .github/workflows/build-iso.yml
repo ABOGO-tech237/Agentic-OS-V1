@@ -79,7 +79,8 @@ jobs:
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
             qemu-system-x86 ovmf xorriso squashfs-tools zstd \
-            ca-certificates curl gnupg ubuntu-keyring python3-pillow
+            ca-certificates curl gnupg ubuntu-keyring python3-pillow \
+            sbsigntool pesign mtools
           sudo chown -R "$USER" /var/cache/apt/archives
 
       - name: Enregistrer le cache apt
@@ -140,6 +141,25 @@ jobs:
             2>&1 | tee build.log
           sudo chown -R "$USER" out
 
+      - name: Chaîne de signature UEFI
+        run: |
+          set -euo pipefail
+          mkdir -p "$PWD/results/signed-chain"
+          set +e
+          bash tests/signed-chain.sh "$PWD/out/agentic-os.iso" "$PWD/results/signed-chain"
+          sign_rc=$?
+          set -e
+          if [[ -f results/signed-chain/summary.txt ]]; then
+            {
+              echo "## Chaîne de signature UEFI"
+              echo
+              echo '```'
+              cat results/signed-chain/summary.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$sign_rc"
+
       - name: Démarrage BIOS
         timeout-minutes: 45
         run: |
@@ -193,6 +213,7 @@ jobs:
             results/boot-bios.txt
             results/boot-uefi.txt
             results/boot-uefi-sb.txt
+            results/signed-chain/
 
       - name: Preuves dans le journal
         if: always()
@@ -205,11 +226,29 @@ jobs:
             echo '```'
             cat out/SHA256SUMS 2>/dev/null || echo "(SHA256SUMS absent)"
             echo '```'
+            if [ -f results/signed-chain/summary.txt ]; then
+              echo "### Chaîne de signature UEFI"
+              echo '```'
+              cat results/signed-chain/summary.txt
+              echo '```'
+            fi
             for fw in bios uefi uefi-sb; do
               echo "### ${fw}"
               echo "Marqueurs :"
               echo '```'
               grep -E 'AGENTIC_OS_BOOT_MARKER|AGENTIC_OS_SESSION_MARKER|AGENTIC_OS_SESSION_ABSENT|AGENTIC_OS_SMOKE_DONE' "results/serial-${fw}.log" 2>/dev/null || echo "(journal absent)"
+              echo '```'
+              echo "SECURE_BOOT (grep, ligne brute) :"
+              echo '```'
+              grep -n SECURE_BOOT "results/serial-${fw}.log" 2>/dev/null || echo "(aucune ligne SECURE_BOOT)"
+              echo '```'
+              echo "EFI :"
+              echo '```'
+              grep -n 'AGENTIC_OS_EFI=' "results/serial-${fw}.log" 2>/dev/null || echo "(EFI absent)"
+              echo '```'
+              echo "cmdline invité :"
+              echo '```'
+              grep -n 'AGENTIC_OS_CMDLINE=' "results/serial-${fw}.log" 2>/dev/null || echo "(cmdline absente)"
               echo '```'
               echo "Fumée :"
               echo '```'
@@ -222,9 +261,17 @@ jobs:
             tail -n 80 "results/serial-${fw}.log" 2>/dev/null || echo "(journal série ${fw} absent)"
             echo "===== marqueurs ${fw} ====="
             grep -E 'AGENTIC_OS_BOOT_MARKER|AGENTIC_OS_SESSION_MARKER|AGENTIC_OS_SESSION_ABSENT|AGENTIC_OS_SMOKE_DONE' "results/serial-${fw}.log" 2>/dev/null || echo "(aucun marqueur ${fw})"
+            echo "===== grep SECURE_BOOT serial-${fw}.log ====="
+            grep -n SECURE_BOOT "results/serial-${fw}.log" 2>/dev/null || echo "(aucune ligne SECURE_BOOT ${fw})"
+            echo "===== EFI ${fw} ====="
+            grep -n 'AGENTIC_OS_EFI=' "results/serial-${fw}.log" 2>/dev/null || echo "(EFI absent ${fw})"
+            echo "===== cmdline invité ${fw} ====="
+            grep -n 'AGENTIC_OS_CMDLINE=' "results/serial-${fw}.log" 2>/dev/null || echo "(cmdline absente ${fw})"
           done
           echo "===== SHA256SUMS ====="
           cat out/SHA256SUMS 2>/dev/null || echo "(SHA256SUMS absent)"
+          echo "===== chaîne de signature ====="
+          cat results/signed-chain/summary.txt 2>/dev/null || echo "(chaîne de signature absente)"
           echo "===== fumée BIOS ====="
           cat results/smoke-bios.txt 2>/dev/null || echo "(fumée BIOS absente)"
           echo "===== fumée UEFI ====="

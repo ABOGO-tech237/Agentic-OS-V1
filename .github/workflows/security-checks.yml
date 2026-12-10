@@ -1,0 +1,123 @@
+# Contrôles statiques du lot A2.
+# pull_request vers develop et workflow_dispatch. Pas de push.
+# Actions épinglées par SHA. contents: read. Aucun secret.
+# La chaîne de signature de l'ISO est une étape de build-iso.yml.
+name: security-checks
+
+on:
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cmdline-hardening:
+    name: Cmdline noyau / GRUB — pas de réglages dangereux
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rechercher paramètres dangereux
+        run: bash tests/static-security.sh cmdline
+
+  credentials:
+    name: Comptes — pas de mot de passe par défaut / en clair / NOPASSWD
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rechercher mots de passe et sudo permissifs
+        run: bash tests/static-security.sh credentials
+
+  forbidden-packages:
+    name: Paquets interdits dans les listes
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rechercher les paquets et services distants interdits
+        run: bash tests/static-security.sh packages
+
+  firewall:
+    name: Pare-feu — ufw non désactivé
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Vérifier l'absence de désactivation
+        run: bash tests/static-security.sh firewall
+
+  secure-boot:
+    name: Secure Boot — pas de chaîne non signée dans les scripts
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Vérifier l'absence de noyau ou de GRUB non signé
+        run: bash tests/static-security.sh secure-boot
+
+  secrets-gitleaks:
+    name: Scan de secrets (gitleaks)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Installer gitleaks 8.30.1
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=8.30.1
+          archive="gitleaks_${version}_linux_x64.tar.gz"
+          url="https://github.com/gitleaks/gitleaks/releases/download/v${version}/${archive}"
+          curl -fsSL -o "$archive" "$url"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" gitleaks
+          install -m 0755 gitleaks "$HOME/gitleaks"
+          "$HOME/gitleaks" version
+      - name: Détecter les secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$HOME/gitleaks" detect --source "$GITHUB_WORKSPACE" --redact --no-banner --exit-code 1
+          {
+            echo "## Secrets"
+            echo
+            echo "gitleaks 8.30.1 : aucun secret sur l'historique git."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  shellcheck:
+    name: shellcheck
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Installer shellcheck
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends shellcheck
+      - name: shellcheck sur les scripts suivis
+        run: bash tests/static-security.sh shellcheck
+      - name: Autotest de l'extracteur ESP
+        run: bash tests/signed-chain.sh --self-test
