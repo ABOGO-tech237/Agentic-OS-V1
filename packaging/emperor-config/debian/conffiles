@@ -1,5 +1,4 @@
 /etc/apt/preferences.d/agentic-no-snap.pref
-/etc/xdg/xfce4/helpers.rc
 /etc/skel/.config/xfce4/helpers.rc
 /etc/calamares/settings.conf
 /etc/calamares/modules/unpackfs.conf

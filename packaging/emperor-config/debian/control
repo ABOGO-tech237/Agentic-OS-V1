@@ -5,7 +5,7 @@ Priority: optional
 Architecture: all
 Maintainer: Agentic OS <agentic-os@localhost>
 Homepage: https://github.com/ABOGO-tech237/Agentic-OS-V1
-Depends: emperor-menu (= 0.2.0), emperor-themes (= 0.2.0), emperor-updater (= 0.2.0), xfce4-terminal, ufw, apparmor, calamares, curl, ca-certificates, vlc, docker.io, policykit-1 | pkexec
+Depends: emperor-menu (= 0.2.0), emperor-themes (= 0.2.0), emperor-updater (= 0.2.0), xfce4-terminal, ufw, apparmor, calamares, curl, ca-certificates, vlc, docker.io, pkexec
 Description: Réglages Agentic OS, installateur et hook Cursor
  Terminal par défaut, pare-feu, épinglage apt contre snapd et flatpak,
  Calamares, et installation de Cursor au premier démarrage réseau.

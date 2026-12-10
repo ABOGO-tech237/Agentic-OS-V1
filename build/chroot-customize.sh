@@ -194,9 +194,7 @@ apt-get install -y --no-install-recommends \
   apparmor \
   curl \
   ca-certificates
-if ! apt-get install -y --no-install-recommends policykit-1; then
-  apt-get install -y --no-install-recommends pkexec polkitd
-fi
+apt-get install -y --no-install-recommends pkexec polkitd
 EOS
 
 mkdir -p "$ROOTFS/tmp/agentic-debs"
