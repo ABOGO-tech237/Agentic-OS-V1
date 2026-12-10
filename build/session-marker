@@ -25,12 +25,12 @@ lightdm_active() {
 }
 
 session_visible() {
-  # xfce4-session apparaît avec le curseur, avant le panneau et le fond.
+  # xfwm4 et le curseur arrivent avant le fond d'écran. xfdesktop peint
+  # les icônes (Home, Trash, Install Xubuntu).
   command -v pgrep >/dev/null 2>&1 || return 1
   pgrep -x xfce4-panel >/dev/null 2>&1 || return 1
-  pgrep -x xfdesktop >/dev/null 2>&1 && return 0
-  pgrep -x xfwm4 >/dev/null 2>&1 && return 0
-  return 1
+  pgrep -x xfdesktop >/dev/null 2>&1 || return 1
+  return 0
 }
 
 echo "AGENTIC_OS_SESSION_WAIT debut"
@@ -40,7 +40,7 @@ while [ "$waited" -lt "$limit" ]; do
   if lightdm_active && session_visible; then
     echo "AGENTIC_OS_LIGHTDM=active"
     echo "AGENTIC_OS_SESSION_WAIT trouvee secondes=$waited"
-    sleep 30
+    sleep 20
     echo AGENTIC_OS_SESSION_MARKER
     exit 0
   fi
