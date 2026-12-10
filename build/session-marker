@@ -1,6 +1,13 @@
 #!/bin/sh
 # Second marqueur, après le démarrage effectif de LightDM et de la session.
 # L'unité est After=display-manager.service et ne précède pas LightDM.
+# serial-getty prend ttyS0 et envoie SIGHUP : on se détache avant d'écrire.
+if [ -z "${AGENTIC_SESSION_DETACHED:-}" ]; then
+  AGENTIC_SESSION_DETACHED=1
+  export AGENTIC_SESSION_DETACHED
+  exec setsid "$0" "$@"
+fi
+trap '' HUP
 exec >>/dev/ttyS0 2>&1
 
 lightdm_state() {
