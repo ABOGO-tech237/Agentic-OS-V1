@@ -76,7 +76,7 @@ Les contrôles statiques (cmdline, comptes, paquets, pare-feu, références non 
 
 Conséquence : il n'y a pas de second build, pas d'artefact ISO, pas de quatrième boot QEMU. La chaîne UEFI est vérifiée par `sbverify --cert` sur des certificats publics épinglés (Microsoft UEFI CA 2011 pour le shim, Canonical Secure Boot Signing 2022 v1 pour GRUB et le noyau) ; un code de retour non nul arrête le job. Le certificat Microsoft UEFI CA 2011 est expiré depuis le 2026-06-27. Cette date n'est pas un échec pour ce seul certificat épinglé : le firmware UEFI ne contrôle pas `notAfter` d'une autorité déjà enrollée, la révocation passe par `dbx`. La feuille Canonical 2022 v1 est vérifiée contre la CA maître Canonical ; `sbverify --cert` continue d'utiliser la feuille, qui est le signataire de GRUB et du noyau. Le boot Secure Boot reste la preuve que le firmware accepte cette chaîne. L'activation d'ufw est exigée dans les fichiers de construction et dans l'invité. Le détail est dans la section Lot A2 de `docs/lots.md`.
 
-## ADR-009 — Moteur llama.cpp, modèles hors ISO, outils confirmés
+## ADR-009 — Moteur llama.cpp, poids dans l'ISO, outils confirmés
 
 - Statut : accepté
 - Date : 2026-12-10
