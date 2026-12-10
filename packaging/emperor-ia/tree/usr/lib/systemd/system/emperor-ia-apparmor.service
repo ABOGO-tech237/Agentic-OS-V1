@@ -1,0 +1,12 @@
+[Unit]
+Description=Profils AppArmor de l'assistant Emperor
+After=apparmor.service
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/emperor-ia/load-apparmor
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

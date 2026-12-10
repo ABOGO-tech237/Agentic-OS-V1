@@ -145,8 +145,28 @@ else
 fi
 
 kernel_profiles=/sys/kernel/security/apparmor/profiles
+load_profiles() {
+  parser=""
+  if [ -x /usr/sbin/apparmor_parser ]; then
+    parser=/usr/sbin/apparmor_parser
+  elif [ -x /sbin/apparmor_parser ]; then
+    parser=/sbin/apparmor_parser
+  fi
+  if [ -z "$parser" ]; then
+    echo "AGENTIC_OS_APPARMOR_PARSER=absent"
+    return
+  fi
+  err=$("$parser" -r /etc/apparmor.d/usr.bin.llama-server /etc/apparmor.d/emperor-ia 2>&1) || {
+    echo "AGENTIC_OS_APPARMOR_PARSER_FAIL=$(printf '%s' "$err" | tr '\n' ' ' | cut -c 1-180)"
+  }
+}
 llama_kernel=$(kernel_line /usr/bin/llama-server "$kernel_profiles")
 ia_kernel=$(kernel_line emperor-ia "$kernel_profiles")
+if [ "$llama_kernel" = absent ] || [ "$ia_kernel" = absent ]; then
+  load_profiles
+  llama_kernel=$(kernel_line /usr/bin/llama-server "$kernel_profiles")
+  ia_kernel=$(kernel_line emperor-ia "$kernel_profiles")
+fi
 echo "AGENTIC_OS_APPARMOR_LLAMA_KERNEL=$llama_kernel"
 echo "AGENTIC_OS_APPARMOR_IA_KERNEL=$ia_kernel"
 echo "AGENTIC_OS_APPARMOR_LLAMA=$(kernel_mode "$llama_kernel")"
@@ -210,5 +230,10 @@ if [ "$active" = active ]; then
   fi
 fi
 echo "AGENTIC_OS_EMPEROR_IA_REPLY=$reply"
+# Le modèle a répondu. On le coupe pour que le bureau puisse se peindre
+# avant la capture : un 4B sur ce CPU laisse l'écran noir.
+if [ "$reply" = 200 ]; then
+  pkill -x llama-server 2>/dev/null || true
+fi
 
 echo "--- LOTC_END ---"

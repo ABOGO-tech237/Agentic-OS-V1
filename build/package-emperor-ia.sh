@@ -48,10 +48,14 @@ chmod 755 \
   "$pkgroot/usr/bin/emperor-ia" \
   "$pkgroot/usr/libexec/emperor-ia/start-server" \
   "$pkgroot/usr/libexec/emperor-ia/privileged" \
-  "$pkgroot/usr/libexec/emperor-ia/assistant.py"
-mkdir -p "$pkgroot/usr/lib/systemd/user/default.target.wants"
+  "$pkgroot/usr/libexec/emperor-ia/assistant.py" \
+  "$pkgroot/usr/libexec/emperor-ia/load-apparmor"
+mkdir -p "$pkgroot/usr/lib/systemd/user/default.target.wants" \
+  "$pkgroot/usr/lib/systemd/system/multi-user.target.wants"
 ln -sfn ../emperor-ia-server.service \
   "$pkgroot/usr/lib/systemd/user/default.target.wants/emperor-ia-server.service"
+ln -sfn ../emperor-ia-apparmor.service \
+  "$pkgroot/usr/lib/systemd/system/multi-user.target.wants/emperor-ia-apparmor.service"
 (
   cd "$pkgroot"
   find . -type f ! -path './DEBIAN/*' -print0 \
