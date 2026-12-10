@@ -119,6 +119,7 @@ def _stable(path: str) -> bool:
 
 def qemu_argv(args: argparse.Namespace, slave_name: str, monitor: str) -> list[str]:
     accel = ["-accel", "kvm", "-cpu", "host"] if args.accel == "kvm" else ["-accel", "tcg", "-cpu", "max"]
+    vnc_port = {"bios": "0", "uefi": "1", "uefi-sb": "2"}[args.firmware]
     common = [
         "qemu-system-x86_64",
         *accel,
@@ -126,15 +127,13 @@ def qemu_argv(args: argparse.Namespace, slave_name: str, monitor: str) -> list[s
         str(args.memory),
         "-smp",
         str(args.smp),
-        # stdvga restait noir (1 couleur) : LightDM ouvre un socket X
-        # sans peindre le plan VGA que screendump lit. virtio-vga est
-        # le périphérique DRM que la session dessine vraiment.
+        # -display none laisse la surface de screendump vide (1280x800,
+        # une seule couleur) même après xfce4-session. Un serveur VNC
+        # sans client force QEMU à recopier le framebuffer VGA.
         "-vga",
-        "none",
-        "-device",
-        "virtio-vga,edid=on,xres=1280,yres=800",
-        "-display",
-        "none",
+        "std",
+        "-vnc",
+        f"127.0.0.1:{vnc_port}",
         "-no-reboot",
         "-name",
         f"agentic-os-{args.firmware}",
@@ -234,7 +233,7 @@ def main() -> int:
         with open(serial_path, "wb") as serial:
             preamble = (
                 f"# AGENTIC_OS_HARNESS accel={args.accel} mem_mib={args.memory} "
-                f"firmware={args.firmware} timeout_s={args.timeout} vga=virtio-vga\n"
+                f"firmware={args.firmware} timeout_s={args.timeout} vga=std vnc=127.0.0.1\n"
             ).encode()
             serial.write(preamble)
             serial.flush()
