@@ -68,9 +68,8 @@ if [[ ! -f "$ROOTFS/usr/lib/systemd/user/emperor-ia-server.service" ]]; then
   log "unité utilisateur absente"
   exit 1
 fi
-if [[ -e "$ROOTFS/usr/lib/systemd/user/default.target.wants/emperor-ia-server.service" ]] \
-  || [[ -e "$ROOTFS/etc/systemd/user/default.target.wants/emperor-ia-server.service" ]]; then
-  log "le service utilisateur est activé sans modèle"
+if [[ ! -L "$ROOTFS/usr/lib/systemd/user/default.target.wants/emperor-ia-server.service" ]]; then
+  log "le service utilisateur n'est pas activé"
   exit 1
 fi
 if [[ ! -f "$ROOTFS/usr/share/applications/emperor-ia.desktop" ]]; then
@@ -100,13 +99,6 @@ if ! chroot "$ROOTFS" apparmor_parser -QTK /etc/apparmor.d/usr.bin.llama-server;
 fi
 if ! chroot "$ROOTFS" apparmor_parser -QTK /etc/apparmor.d/emperor-ia; then
   log "profil emperor-ia refusé par apparmor_parser"
-  exit 1
-fi
-mapfile -t gguf < <(find "$ROOTFS/usr" "$ROOTFS/var" "$ROOTFS/home" "$ROOTFS/etc/skel" \
-  -name '*.gguf' -print 2>/dev/null || true)
-if [[ "${#gguf[@]}" -ne 0 ]]; then
-  log "modèle GGUF présent dans l'image"
-  printf '%s\n' "${gguf[@]}" >&2
   exit 1
 fi
 for absent in whisper openai-whisper piper piper-tts; do

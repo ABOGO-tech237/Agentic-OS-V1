@@ -55,9 +55,11 @@ AGENTIC_OS_LLAMA_SERVER=present
 AGENTIC_OS_EMPEROR_IA=installed
 AGENTIC_OS_EMPEROR_IA_VERSION=0.3.0
 AGENTIC_OS_EMPEROR_IA_UNIT=installed
-AGENTIC_OS_EMPEROR_IA_ENABLED=no
-AGENTIC_OS_EMPEROR_IA_ACTIVE=inactive
-AGENTIC_OS_EMPEROR_IA_MODEL=absent
+AGENTIC_OS_EMPEROR_IA_ENABLED=yes
+AGENTIC_OS_EMPEROR_IA_ACTIVE=active
+AGENTIC_OS_EMPEROR_IA_MODEL=present
+AGENTIC_OS_EMPEROR_IA_SHA=ok
+AGENTIC_OS_EMPEROR_IA_REPLY=200
 AGENTIC_OS_EMPEROR_IA_DESKTOP=present
 AGENTIC_OS_APPARMOR_LLAMA_KERNEL=/usr/bin/llama-server (enforce)
 AGENTIC_OS_APPARMOR_IA_KERNEL=emperor-ia (enforce)
@@ -73,29 +75,29 @@ EOF
 AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-pass.log" "$tmp/pass.txt"
 grep -q '^resultat=PASS$' "$tmp/pass.txt"
 
-sed 's/AGENTIC_OS_EMPEROR_IA_ACTIVE=inactive/AGENTIC_OS_EMPEROR_IA_ACTIVE=active/' \
+sed 's/AGENTIC_OS_EMPEROR_IA_ACTIVE=active/AGENTIC_OS_EMPEROR_IA_ACTIVE=inactive/' \
   "$tmp/serial-pass.log" >"$tmp/serial-active.log"
 set +e
 AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-active.log" "$tmp/active.txt"
 status=$?
 set -e
 if [[ "$status" -eq 0 ]]; then
-  echo "le contrôle aurait dû échouer quand llama-server tourne sans modèle" >&2
+  echo "le contrôle aurait dû échouer quand le serveur est inactif" >&2
   exit 1
 fi
 grep -q 'ECHEC AGENTIC_OS_EMPEROR_IA_ACTIVE' "$tmp/active.txt"
 
-sed 's/AGENTIC_OS_EMPEROR_IA_MODEL=absent/AGENTIC_OS_EMPEROR_IA_MODEL=present/' \
+sed 's/AGENTIC_OS_EMPEROR_IA_SHA=ok/AGENTIC_OS_EMPEROR_IA_SHA=bad/' \
   "$tmp/serial-pass.log" >"$tmp/serial-model.log"
 set +e
 AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-model.log" "$tmp/model.txt"
 status=$?
 set -e
 if [[ "$status" -eq 0 ]]; then
-  echo "le contrôle aurait dû échouer quand un modèle est dans l'image" >&2
+  echo "le contrôle aurait dû échouer quand le SHA256 des modèles est faux" >&2
   exit 1
 fi
-grep -q 'ECHEC AGENTIC_OS_EMPEROR_IA_MODEL' "$tmp/model.txt"
+grep -q 'ECHEC AGENTIC_OS_EMPEROR_IA_SHA' "$tmp/model.txt"
 
 sed 's#/usr/bin/llama-server (enforce)#/usr/bin/llama-server (complain)#' \
   "$tmp/serial-pass.log" >"$tmp/serial-complain.log"

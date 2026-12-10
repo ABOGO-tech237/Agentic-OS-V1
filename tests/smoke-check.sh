@@ -284,9 +284,11 @@ else
   expect_lotc AGENTIC_OS_EMPEROR_IA installed
   expect_lotc AGENTIC_OS_EMPEROR_IA_VERSION 0.3.0
   expect_lotc AGENTIC_OS_EMPEROR_IA_UNIT installed
-  expect_lotc AGENTIC_OS_EMPEROR_IA_ENABLED no
-  expect_lotc AGENTIC_OS_EMPEROR_IA_ACTIVE inactive
-  expect_lotc AGENTIC_OS_EMPEROR_IA_MODEL absent
+  expect_lotc AGENTIC_OS_EMPEROR_IA_ENABLED yes
+  expect_lotc AGENTIC_OS_EMPEROR_IA_ACTIVE active
+  expect_lotc AGENTIC_OS_EMPEROR_IA_MODEL present
+  expect_lotc AGENTIC_OS_EMPEROR_IA_SHA ok
+  expect_lotc AGENTIC_OS_EMPEROR_IA_REPLY 200
   expect_lotc AGENTIC_OS_EMPEROR_IA_DESKTOP present
   expect_lotc AGENTIC_OS_APPARMOR_LLAMA_KERNEL "/usr/bin/llama-server (enforce)"
   expect_lotc AGENTIC_OS_APPARMOR_IA_KERNEL "emperor-ia (enforce)"

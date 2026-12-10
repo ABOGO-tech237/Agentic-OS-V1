@@ -9,6 +9,7 @@
   /lib/** mr,
   /usr/libexec/emperor-ia/** r,
   /usr/share/emperor-ia/** r,
+  /usr/share/emperor-ia/models/** m,
   @{HOME}/.local/share/emperor-ia/** r,
   @{HOME}/.local/share/emperor-ia/api-key r,
   # setup --model-dir peut placer le GGUF hors du dossier par défaut

@@ -223,7 +223,36 @@ def load_api_key() -> str:
     return lines[0]
 
 
-def setup_model(model_id: str, model_dir: Path, enable_service: bool) -> int:
+def setup_installed(enable_service: bool) -> int:
+    ensure_api_key()
+    pins = load_pins()
+    root = Path("/usr/share/emperor-ia/models")
+    if not root.is_dir():
+        raise CliError(
+            "Les modèles ne sont pas dans /usr/share/emperor-ia/models. "
+            "Ils sont livrés avec le système. emperor-ia setup ne les télécharge pas."
+        )
+    for spec in pins.values():
+        dest = root / str(spec["filename"])
+        if not dest.is_file():
+            raise CliError(f"modèle absent : {dest}")
+        digest = sha256_file(dest)
+        if digest != str(spec["sha256"]) or dest.stat().st_size != int(spec["bytes"]):
+            raise CliError(f"SHA256 refusé pour {dest.name}. Fichier rejeté.")
+        print(f"fichier={dest}")
+        print(f"sha256={digest} attendu={spec['sha256']} résultat=OK")
+        print(f"octets={dest.stat().st_size}")
+    print("Modèles fournis avec le système. Aucun téléchargement.")
+    if enable_service:
+        enable_user_service()
+    else:
+        print("service utilisateur non modifié (--no-service).")
+    return 0
+
+
+def setup_model(model_id: str, model_dir: Path, enable_service: bool, download: bool) -> int:
+    if not download:
+        return setup_installed(enable_service)
     ensure_api_key()
     pins = load_pins()
     total = mem_total_kib()
@@ -804,14 +833,18 @@ def self_test() -> int:
     check(not read_confirmation(io.StringIO("oui\n")), "un tube a confirmé une écriture")
     check(not read_confirmation(io.StringIO("non\n")), "non accepté")
     check(not read_confirmation(io.StringIO("")), "entrée vide acceptée")
-    master, slave = pty.openpty()
-    os.write(master, b"oui\n")
-    tty = os.fdopen(slave, "r", buffering=1)
     try:
-        check(tty.isatty() and read_confirmation(tty), "oui sur un terminal refusé")
-    finally:
-        tty.close()
-        os.close(master)
+        master, slave = pty.openpty()
+    except OSError as exc:
+        print(f"terminal de test indisponible ({exc})")
+    else:
+        os.write(master, b"oui\n")
+        tty = os.fdopen(slave, "r", buffering=1)
+        try:
+            check(tty.isatty() and read_confirmation(tty), "oui sur un terminal refusé")
+        finally:
+            tty.close()
+            os.close(master)
     check("Hors ligne" in OFFLINE_MSG, "message hors ligne absent")
     check("emperor-ia setup" in OFFLINE_MSG, "la commande de reprise n'est pas citée")
     pins = load_pins()
@@ -848,10 +881,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="store_true", help="afficher la version")
     sub = parser.add_subparsers(dest="command")
 
-    setup = sub.add_parser("setup", help="télécharger et vérifier le modèle")
+    setup = sub.add_parser("setup", help="vérifier les modèles livrés, ou les télécharger avec --download")
     setup.add_argument("--model", default="auto", choices=("auto", "4b", "1.7b"))
     setup.add_argument("--model-dir", type=Path, default=None)
     setup.add_argument("--no-service", action="store_true")
+    setup.add_argument("--download", action="store_true", help="télécharger un GGUF (désactivé par défaut)")
 
     ask = sub.add_parser("ask", help="poser une question")
     ask.add_argument("texte", nargs="+")
@@ -878,7 +912,12 @@ def main(argv: list[str] | None = None) -> int:
         return command_status()
     if args.command == "setup":
         directory = args.model_dir or default_model_dir()
-        return setup_model(args.model, directory, enable_service=not args.no_service)
+        return setup_model(
+            args.model,
+            directory,
+            enable_service=not args.no_service,
+            download=args.download,
+        )
     if args.command == "ask":
         print(run_dialog(" ".join(args.texte), args.require_tool))
         return 0

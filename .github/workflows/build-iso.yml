@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     # Trois démarrages TCG (BIOS, UEFI, UEFI Secure Boot), 45 min chacun,
     # dépassent 120 min avec la construction. Plafond porté à 180 min.
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - name: Récupérer le code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -149,6 +149,23 @@ jobs:
           path: cache/emperor-source.zip
           key: emperor-xfce-source-c027abcd1b7157be6cdf4208ea9820b0cac6361f5ef8b168033716da4f14bf7b
 
+      - name: Restaurer le cache des modèles
+        id: models-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: cache/models
+          key: qwen-gguf-${{ hashFiles('packaging/emperor-ia/tree/usr/share/emperor-ia/models.pin') }}
+
+      - name: Télécharger ou revérifier les modèles
+        run: bash build/fetch-models.sh "$PWD/cache/models"
+
+      - name: Enregistrer le cache des modèles
+        if: steps.models-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: cache/models
+          key: qwen-gguf-${{ hashFiles('packaging/emperor-ia/tree/usr/share/emperor-ia/models.pin') }}
+
       - name: Construire l'ISO
         run: |
           set -euo pipefail
@@ -166,6 +183,8 @@ jobs:
             --sums "$SUMS_FILE" \
             --sums-sig "$SUMS_SIG" \
             --emperor-zip "$PWD/cache/emperor-source.zip" \
+            --models "$PWD/cache/models" \
+            --release-model-cache \
             2>&1 | tee build.log
           sudo chown -R "$USER" out
 

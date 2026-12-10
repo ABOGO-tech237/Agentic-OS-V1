@@ -113,13 +113,25 @@ if ! printf '%s' "$CTX" | grep -Eq '^[0-9]+$' || [[ "$CTX" -lt 512 || "$CTX" -gt
   exit 1
 fi
 
-model=${EMPEROR_IA_MODEL:-"$HOME/.local/share/emperor-ia/models/active.gguf"}
+pin=/usr/share/emperor-ia/models.pin
+sysmodels=/usr/share/emperor-ia/models
+if [[ -n "${EMPEROR_IA_MODEL:-}" ]]; then
+  model=$EMPEROR_IA_MODEL
+else
+  mem=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+  if [[ "$mem" -lt 7340032 ]]; then
+    want_id=1.7b
+  else
+    want_id=4b
+  fi
+  fname=$(awk -F '\t' -v id="$want_id" '$1 == id { print $5; exit }' "$pin")
+  model=$sysmodels/$fname
+  echo "modèle système $want_id ($model)"
+fi
 if [[ "$model" != /* || ! -f "$model" ]]; then
   echo "modèle absent : $model" >&2
-  echo "Lancez emperor-ia setup, ou posez le lien active.gguf." >&2
   exit 1
 fi
-pin=/usr/share/emperor-ia/models.pin
 if ! require_pinned_sha "$model" "$pin"; then
   echo "SHA256 du modèle refusé. Le serveur ne démarre pas." >&2
   exit 1
@@ -127,9 +139,14 @@ fi
 
 keyfile=$HOME/.local/share/emperor-ia/api-key
 if [[ ! -f "$keyfile" ]]; then
-  echo "clé API absente : $keyfile" >&2
-  echo "Lancez emperor-ia setup." >&2
-  exit 1
+  mkdir -p "$(dirname "$keyfile")"
+  umask 077
+  if ! head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$keyfile"; then
+    echo "impossible de créer la clé API" >&2
+    exit 1
+  fi
+  printf '\n' >>"$keyfile"
+  chmod 600 "$keyfile"
 fi
 keymode=$(stat -c '%a' "$keyfile")
 if [[ "$keymode" != "600" ]]; then

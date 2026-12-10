@@ -143,10 +143,30 @@ def cmd_extract_boot(iso: Path, dest_dir: Path, json_path: Path) -> None:
     print(f"arguments mkisofs : {len(args)}")
 
 
+def ensure_iso_level_3(args: list[str]) -> list[str]:
+    """Les squashfs de plus de 4 Gio exigent l'ISO 9660 niveau 3."""
+    out: list[str] = []
+    i = 0
+    seen = False
+    while i < len(args):
+        token = args[i]
+        if token == "-iso-level" and i + 1 < len(args):
+            out.extend(["-iso-level", "3"])
+            seen = True
+            i += 2
+            continue
+        out.append(token)
+        i += 1
+    if not seen:
+        out = ["-iso-level", "3", *out]
+    return out
+
+
 def cmd_pack(json_path: Path, output: Path, tree: Path) -> None:
     args = json.loads(json_path.read_text(encoding="utf-8"))
     if not isinstance(args, list) or not args:
         raise SystemExit("fichier d'arguments mkisofs vide")
+    args = ensure_iso_level_3([str(item) for item in args])
     output.parent.mkdir(parents=True, exist_ok=True)
     cmd = ["xorriso", "-as", "mkisofs", *args, "-o", str(output), str(tree)]
     print("xorriso -as mkisofs rejoue le rapport El Torito de l'ISO source", flush=True)

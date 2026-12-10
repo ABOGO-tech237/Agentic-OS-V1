@@ -49,6 +49,9 @@ chmod 755 \
   "$pkgroot/usr/libexec/emperor-ia/start-server" \
   "$pkgroot/usr/libexec/emperor-ia/privileged" \
   "$pkgroot/usr/libexec/emperor-ia/assistant.py"
+mkdir -p "$pkgroot/usr/lib/systemd/user/default.target.wants"
+ln -sfn ../emperor-ia-server.service \
+  "$pkgroot/usr/lib/systemd/user/default.target.wants/emperor-ia-server.service"
 (
   cd "$pkgroot"
   find . -type f ! -path './DEBIAN/*' -print0 \
@@ -65,8 +68,8 @@ if ! dpkg-deb -c "$deb" | grep -q 'usr/lib/systemd/user/emperor-ia-server.servic
   log "l'unité utilisateur est absente du paquet"
   exit 1
 fi
-if dpkg-deb -c "$deb" | grep -q 'default.target.wants/emperor-ia-server.service'; then
-  log "le service est activé dans le paquet"
+if ! dpkg-deb -c "$deb" | grep -q 'default.target.wants/emperor-ia-server.service'; then
+  log "le service utilisateur n'est pas activé dans le paquet"
   exit 1
 fi
 log "paquet construit : $deb"

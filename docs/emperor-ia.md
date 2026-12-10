@@ -4,18 +4,17 @@ Assistant local du lot C. Le moteur est llama.cpp, les poids sont Qwen3, rien ne
 
 ## Usage
 
-Le paquet `emperor-ia` est dans l'ISO. Le modèle ne l'est pas.
+Le paquet `emperor-ia` et les deux GGUF sont dans l'ISO, dans `/usr/share/emperor-ia/models/`. `setup` ne les télécharge pas.
 
 ```bash
 emperor-ia --version
 emperor-ia setup
-emperor-ia setup --model 1.7b
 emperor-ia ask "Combien de RAM libre ?"
 emperor-ia chat
 emperor-ia status
 ```
 
-`setup` sans argument choisit Qwen3-4B-Instruct-2507 Q4_K_M. Si `MemTotal` dans `/proc/meminfo` est sous 7 Gio, il choisit Qwen3-1.7B Q4_K_M. Le fichier est vérifié par le SHA256 de `/usr/share/emperor-ia/models.pin`, puis lié en `~/.local/share/emperor-ia/models/active.gguf`. Un téléchargement interrompu reprend. Si le réseau manque et que le fichier vérifié est déjà là, la commande le dit et sort 0. Sinon elle affiche un message « Hors ligne » et sort 2, sans activer un fichier partiel.
+Le service choisit Qwen3-4B-Instruct-2507 Q4_K_M. Si `MemTotal` est sous 7 Gio, il prend Qwen3-1.7B Q4_K_M. Au démarrage il revérifie le SHA256. `setup` contrôle les fichiers livrés et crée la clé locale. `setup --download` existe encore pour un banc, il n'est pas le chemin normal.
 
 Le menu XFCE « Assistant Emperor » ouvre `emperor-ia chat` dans xfce4-terminal.
 
@@ -39,4 +38,4 @@ La preuve que les profils sont en enforce est lue dans le noyau, `/sys/kernel/se
 
 Whisper et Piper ne sont pas installés. La voix attend une décision d'Emmanuel.
 
-Les poids Qwen3, y compris les GGUF Unsloth, sont sous Apache-2.0 (https://www.apache.org/licenses/LICENSE-2.0). Le code de ce dépôt reste GNU GPL v3. L'ISO ne redistribue pas les poids. Les URL sont épinglées sur une révision Git, et les condensats sont dans `models.pin`.
+Les poids Qwen3, y compris les GGUF Unsloth embarqués, sont sous Apache-2.0 (https://www.apache.org/licenses/LICENSE-2.0). Le code de ce dépôt reste GNU GPL v3. Les URL de construction sont épinglées sur une révision Git, et les condensats sont dans `models.pin`. L'ISO fait environ 7 Go : une clé USB de 8 Go au minimum.

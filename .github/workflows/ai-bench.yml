@@ -71,8 +71,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p cache/models
-          emperor-ia setup --model 1.7b --model-dir "$PWD/cache/models" --no-service
-          emperor-ia setup --model 4b --model-dir "$PWD/cache/models" --no-service
+          emperor-ia setup --download --model 1.7b --model-dir "$PWD/cache/models" --no-service
+          emperor-ia setup --download --model 4b --model-dir "$PWD/cache/models" --no-service
           bash build/check-models.sh "$PWD/cache/models" /usr/share/emperor-ia/models.pin \
             | tee cache/models/verification.txt
           {

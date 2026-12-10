@@ -105,16 +105,36 @@ else
   echo "AGENTIC_OS_EMPEROR_IA_ENABLED=no"
 fi
 
-if command -v pgrep >/dev/null 2>&1 && pgrep -x llama-server >/dev/null 2>&1; then
-  echo "AGENTIC_OS_EMPEROR_IA_ACTIVE=active"
-else
-  echo "AGENTIC_OS_EMPEROR_IA_ACTIVE=inactive"
+modeldir=/usr/share/emperor-ia/models
+pin=/usr/share/emperor-ia/models.pin
+sha_state=ok
+seen=0
+tab=$(printf '\t')
+if [ -f "$pin" ]; then
+  while IFS="$tab" read -r ident _url digest _size filename; do
+    case "$ident" in
+      ""|\#*) continue ;;
+    esac
+    seen=$((seen + 1))
+    if [ ! -f "$modeldir/$filename" ]; then
+      sha_state=absent
+      continue
+    fi
+    got=$(sha256sum "$modeldir/$filename" | awk '{print $1}')
+    if [ "$got" != "$digest" ]; then
+      sha_state=bad
+    fi
+  done <"$pin"
 fi
-
-if find /home /root /var/lib/emperor-ia /etc/skel -name '*.gguf' -print 2>/dev/null | grep -q .; then
+if [ "$seen" -ge 2 ] && [ "$sha_state" = ok ]; then
   echo "AGENTIC_OS_EMPEROR_IA_MODEL=present"
+  echo "AGENTIC_OS_EMPEROR_IA_SHA=ok"
+elif [ "$seen" -ge 2 ]; then
+  echo "AGENTIC_OS_EMPEROR_IA_MODEL=present"
+  echo "AGENTIC_OS_EMPEROR_IA_SHA=$sha_state"
 else
   echo "AGENTIC_OS_EMPEROR_IA_MODEL=absent"
+  echo "AGENTIC_OS_EMPEROR_IA_SHA=absent"
 fi
 
 if [ -f /usr/share/applications/emperor-ia.desktop ] \
@@ -152,5 +172,43 @@ if pkg_installed piper || pkg_installed piper-tts || command -v piper >/dev/null
 else
   echo "AGENTIC_OS_PIPER=absent"
 fi
+
+active=inactive
+if command -v pgrep >/dev/null 2>&1 && pgrep -x llama-server >/dev/null 2>&1; then
+  active=active
+fi
+waited=0
+while [ "$waited" -lt 300 ]; do
+  if curl -fsS -o /dev/null --max-time 2 http://127.0.0.1:8088/health 2>/dev/null; then
+    active=active
+    break
+  fi
+  if [ "$waited" -eq 20 ]; then
+    ia_user=$(ps -eo user=,comm= | awk '$2=="xfce4-session" || $2=="xfce4-panel" {print $1; exit}')
+    if [ -n "$ia_user" ] && [ "$ia_user" != root ]; then
+      ia_uid=$(id -u "$ia_user")
+      runuser -u "$ia_user" -- env XDG_RUNTIME_DIR="/run/user/$ia_uid" \
+        systemctl --user start emperor-ia-server.service >/dev/null 2>&1 || true
+    fi
+  fi
+  sleep 2
+  waited=$((waited + 2))
+done
+echo "AGENTIC_OS_EMPEROR_IA_ACTIVE=$active"
+
+reply=absent
+if [ "$active" = active ]; then
+  keyfile=$(find /home /root -path '*/emperor-ia/api-key' -type f 2>/dev/null | head -n 1)
+  if [ -n "$keyfile" ]; then
+    reply=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 180 \
+      -H "Authorization: Bearer $(cat "$keyfile")" \
+      -H 'Content-Type: application/json' \
+      -d '{"model":"emperor-ia","messages":[{"role":"user","content":"Dis ok."}],"max_tokens":1,"temperature":0}' \
+      http://127.0.0.1:8088/v1/chat/completions || printf '%s' '000')
+  else
+    reply=nokey
+  fi
+fi
+echo "AGENTIC_OS_EMPEROR_IA_REPLY=$reply"
 
 echo "--- LOTC_END ---"

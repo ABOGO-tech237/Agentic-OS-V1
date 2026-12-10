@@ -249,7 +249,7 @@ Whisper et Piper ne sont pas des dépendances et ne sont pas installés.
 
 ### Image et fumée
 
-`build/install-lotc.sh` installe le `.deb` dans le chroot, donc `llama.cpp-tools`, sans aucun `.gguf`. Les trois démarrages du lot A et le démarrage hors réseau du lot B2 exécutent `agentic-os-lotc-probe`. La fumée exige les binaires, `emperor-ia 0.3.0`, l'unité utilisateur installée, désactivée et inactive, l'absence de modèle, le menu, les lignes noyau `/usr/bin/llama-server (enforce)` et `emperor-ia (enforce)`, et l'absence de Whisper et de Piper. Un profil en complain, unconfined, ou absent du noyau fait échouer le parseur.
+`build/install-lotc.sh` installe le `.deb` dans le chroot, donc `llama.cpp-tools`. `build/install-models.sh` y ajoute ensuite les deux GGUF, SHA256 vérifié, en root:root 0644. Ils sont dans la couche live, donc aussi dans le système installé par Calamares. `mksquashfs` utilise zstd niveau 1 : les GGUF sont incompressibles. L'ISO 9660 est au niveau 3 pour un squashfs de plus de 4 Gio. Les trois démarrages du lot A et le démarrage hors réseau du lot B2 exécutent `agentic-os-lotc-probe`. La fumée exige les binaires, `emperor-ia 0.3.0`, l'unité utilisateur installée, désactivée et inactive, l'absence de modèle, le menu, les lignes noyau `/usr/bin/llama-server (enforce)` et `emperor-ia (enforce)`, et l'absence de Whisper et de Piper. Un profil en complain, unconfined, ou absent du noyau fait échouer le parseur.
 
 ### Banc
 

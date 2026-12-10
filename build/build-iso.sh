@@ -13,9 +13,11 @@ WORK=""
 SUMS=""
 SUMS_SIG=""
 EMPEROR_ZIP=""
+MODELS_DIR=""
+RELEASE_MODELS=0
 
 usage() {
-  echo "usage: $0 --source-iso ISO --output ISO --work DIR --sums SHA256SUMS --sums-sig SHA256SUMS.gpg --emperor-zip ZIP [--git-sha SHA] [--df-log FICHIER]" >&2
+  echo "usage: $0 --source-iso ISO --output ISO --work DIR --sums SHA256SUMS --sums-sig SHA256SUMS.gpg --emperor-zip ZIP --models DIR [--git-sha SHA] [--df-log FICHIER]" >&2
   exit 1
 }
 
@@ -29,11 +31,13 @@ while [[ $# -gt 0 ]]; do
     --git-sha) AGENTIC_GIT_SHA=$2; shift 2 ;;
     --df-log) DF_LOG=$2; export DF_LOG; shift 2 ;;
     --emperor-zip) EMPEROR_ZIP=$2; shift 2 ;;
+    --models) MODELS_DIR=$2; shift 2 ;;
+    --release-model-cache) RELEASE_MODELS=1; shift ;;
     *) usage ;;
   esac
 done
 
-[[ -n "$SOURCE_ISO" && -n "$OUTPUT" && -n "$WORK" && -n "$SUMS" && -n "$SUMS_SIG" && -n "$EMPEROR_ZIP" ]] || usage
+[[ -n "$SOURCE_ISO" && -n "$OUTPUT" && -n "$WORK" && -n "$SUMS" && -n "$SUMS_SIG" && -n "$EMPEROR_ZIP" && -n "$MODELS_DIR" ]] || usage
 
 require_root
 require_cmd xorriso unsquashfs mksquashfs python3 sha256sum awk findmnt mount umount dpkg-deb dpkg-query
@@ -265,6 +269,10 @@ ln -sfn /etc/systemd/system/agentic-os-session.service \
 log "couche Emperor, paquets et durcissement"
 bash "$SCRIPT_DIR/chroot-customize.sh" "$ROOTFS" "$WORK/debs"
 bash "$SCRIPT_DIR/install-lotc.sh" "$ROOTFS" "$WORK/debs-ia/emperor-ia_0.3.0_all.deb"
+if [[ "$RELEASE_MODELS" == "1" ]]; then
+  export AGENTIC_RELEASE_MODEL_CACHE=1
+fi
+bash "$SCRIPT_DIR/install-models.sh" "$ROOTFS" "$MODELS_DIR"
 
 log "nettoyage dans le chroot"
 chroot "$ROOTFS" /bin/bash -s <<'EOS'
@@ -391,10 +399,12 @@ STEM=${TOP%.squashfs}
 printf '%s\n' "$LAYER_SIZE" >"$EXTRACT/casper/${STEM}.size"
 log "${STEM}.size = $LAYER_SIZE"
 
-log "mksquashfs -comp zstd -Xcompression-level 19"
+# Les GGUF sont déjà compressés. zstd 19 passerait des dizaines de
+# minutes à ne presque rien gagner. Le niveau 1 les stocke vite.
+log "mksquashfs -comp zstd -Xcompression-level 1 (GGUF non recompressés)"
 log_df "avant mksquashfs"
 mksquashfs "$UPPER" "$EXTRACT/casper/$TOP" \
-  -comp zstd -Xcompression-level 19 -b 1M -noappend \
+  -comp zstd -Xcompression-level 1 -b 1M -noappend \
   -processors "$(nproc)"
 log_df "après mksquashfs"
 stat -c 'squashfs_octets=%s' "$EXTRACT/casper/$TOP"
@@ -460,12 +470,33 @@ test -f "$VROOT/merged/etc/apt/preferences.d/agentic-no-snap.pref"
 test -x "$VROOT/merged/usr/bin/llama-server"
 test -x "$VROOT/merged/usr/bin/emperor-ia"
 test -f "$VROOT/merged/usr/lib/systemd/user/emperor-ia-server.service"
-test ! -e "$VROOT/merged/usr/lib/systemd/user/default.target.wants/emperor-ia-server.service"
+test -L "$VROOT/merged/usr/lib/systemd/user/default.target.wants/emperor-ia-server.service"
 test -f "$VROOT/merged/usr/share/applications/emperor-ia.desktop"
 test -f "$VROOT/merged/etc/apparmor.d/usr.bin.llama-server"
 test -f "$VROOT/merged/etc/apparmor.d/emperor-ia"
-if find "$VROOT/merged/usr" "$VROOT/merged/var" "$VROOT/merged/home" -name '*.gguf' -print | grep -q .; then
-  log "modèle GGUF dans la pile"
+model_pin="$VROOT/merged/usr/share/emperor-ia/models.pin"
+model_dir="$VROOT/merged/usr/share/emperor-ia/models"
+model_seen=0
+model_tab=$(printf '\t')
+while IFS="$model_tab" read -r model_id _model_url model_digest model_size model_file; do
+  case "$model_id" in
+    ""|\#*) continue ;;
+  esac
+  model_seen=$((model_seen + 1))
+  if [[ ! -f "$model_dir/$model_file" ]]; then
+    log "GGUF absent de la pile : $model_file"
+    exit 1
+  fi
+  model_got=$(sha256sum -- "$model_dir/$model_file" | awk '{print $1}')
+  model_actual=$(wc -c <"$model_dir/$model_file" | tr -d ' ')
+  if [[ "$model_got" != "$model_digest" || "$model_actual" != "$model_size" ]]; then
+    log "SHA256 GGUF refusé dans la pile : $model_file"
+    exit 1
+  fi
+  log "vérification : $model_file SHA256 OK"
+done <"$model_pin"
+if [[ "$model_seen" -ne 2 ]]; then
+  log "deux GGUF attendus dans la pile, $model_seen trouvés"
   exit 1
 fi
 log "vérification de la pile réussie"
