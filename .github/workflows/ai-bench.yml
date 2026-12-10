@@ -34,7 +34,7 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: cache/llama-cpp-agentic_8681_amd64.deb
-          key: llama-cpp-b8681-506200cf8b5c8419ce97d16dc8c50f4634e21ebe-x86-64-v2
+          key: llama-engine-b8681-v2-${{ hashFiles('build/ensure-llama.sh') }}
 
       - name: Fournir llama-server
         run: bash build/ensure-llama.sh "$PWD/cache/llama-cpp-agentic_8681_amd64.deb"
@@ -44,7 +44,7 @@ jobs:
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: cache/llama-cpp-agentic_8681_amd64.deb
-          key: llama-cpp-b8681-506200cf8b5c8419ce97d16dc8c50f4634e21ebe-x86-64-v2
+          key: llama-engine-b8681-v2-${{ hashFiles('build/ensure-llama.sh') }}
 
       - name: Installer emperor-ia
         run: |
