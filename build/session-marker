@@ -5,7 +5,8 @@
 if [ -z "${AGENTIC_SESSION_DETACHED:-}" ]; then
   AGENTIC_SESSION_DETACHED=1
   export AGENTIC_SESSION_DETACHED
-  exec setsid "$0" "$@"
+  # systemd est déjà leader de session : setsid peut échouer, on continue.
+  setsid "$0" "$@" && exit 0
 fi
 trap '' HUP
 exec >>/dev/ttyS0 2>&1
