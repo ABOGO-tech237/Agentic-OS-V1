@@ -67,6 +67,57 @@ snapd_pin_ok() {
   ' "$file"
 }
 
+# Activation réelle : ENABLED=yes écrit dans /etc/ufw/ufw.conf,
+# ou « ufw --force enable » exécuté. Une ligne de contrôle
+# (grep, if, test) ne compte pas.
+ufw_line_activates() {
+  local line=$1
+  local skip_re='(^|[^[:alnum:]_])(grep|if|test)([^[:alnum:]_]|$)'
+  local path_re='/etc/ufw/ufw\.conf'
+  local write_re='ENABLED=yes'
+  local force_re='ufw[[:space:]]+--force[[:space:]]+enable'
+  [[ "$line" =~ $skip_re ]] && return 1
+  if [[ "$line" =~ $path_re && "$line" =~ $write_re ]]; then
+    return 0
+  fi
+  [[ "$line" =~ $force_re ]]
+}
+
+# Désactivation réelle. « ufw --force disable » ne colle pas à
+# « ufw disable » : --force est entre les deux.
+UFW_DISABLE_RE='ufw[[:space:]]+(--force[[:space:]]+)?disable|systemctl[[:space:]]+(mask|disable)([[:space:]]+--[[:alnum:]-]+)*[[:space:]]+[[:alnum:]._-]*ufw|ufw[[:space:]]+default[[:space:]]+allow[[:space:]]+incoming|DEFAULT_INPUT_POLICY="?ACCEPT"?'
+
+ufw_line_disables() {
+  local line=$1
+  [[ "$line" =~ $UFW_DISABLE_RE ]]
+}
+
+line_installs_forbidden() {
+  local line=$1
+  local re='(apt(-get)?[[:space:]]+install|dpkg[[:space:]]+(-i|--install)[[:space:]])'
+  [[ "$line" =~ $re ]]
+}
+
+line_is_exception() {
+  local file=$1 lineno=$2 line prev
+  line=$(sed -n "${lineno}p" "$file")
+  if line_installs_forbidden "$line"; then
+    return 1
+  fi
+  if [[ "$line" == *"agentic-forbidden-exception"* ]]; then
+    return 0
+  fi
+  if [[ "$lineno" -gt 1 ]]; then
+    prev=$(sed -n "$((lineno - 1))p" "$file")
+    if [[ "$prev" == *"agentic-forbidden-exception"* ]]; then
+      return 0
+    fi
+  fi
+  return 1
+}
+
+MAX_FORBIDDEN_EXCEPTIONS=10
+
 emperor_config_network_ok() {
   local f hit=0
   local allow_setup='packaging/emperor-config/tree/usr/sbin/agentic-os-cursor-setup'
@@ -103,10 +154,19 @@ self_test_static() {
   fi
   re=$(motif_re 'anydesk')
   printf '%s\n' 'purge anydesk' | grep -qE "$re"
+  printf '%s\n' 'apt-get install -y anydesk' | grep -qE "$re"
   if printf '%s\n' 'myanydesk' | grep -qE "$re"; then
     echo "motif_re accepte myanydesk" >&2
     return 1
   fi
+  re=$(motif_re 'anydesk*.deb')
+  printf '%s\n' 'cp anydesk_6.3.0_amd64.deb pool/' | grep -qE "$re"
+  re=$(motif_re 'gitlab-runner*.deb')
+  printf '%s\n' 'dpkg -i gitlab-runner_17.0_amd64.deb' | grep -qE "$re"
+  re=$(motif_re 'anydesk.socket')
+  printf '%s\n' 'systemctl enable anydesk.socket' | grep -qE "$re"
+  re=$(motif_re 'teamviewerd.socket')
+  printf '%s\n' 'systemctl enable teamviewerd.socket' | grep -qE "$re"
   snapd_pin_ok "$REPO_ROOT/packaging/emperor-config/tree/etc/apt/preferences.d/agentic-no-snap.pref"
   if ! grep -q 'Package: snapd snapd-xdg-open gnome-software-plugin-snap' \
     "$REPO_ROOT/build/chroot-customize.sh"; then
@@ -118,6 +178,63 @@ self_test_static() {
     return 1
   fi
   emperor_config_network_ok
+  if ufw_line_activates 'if ! grep -q '\''^DEFAULT_INPUT_POLICY="DROP"'\'''; then
+    echo "une ligne grep/if a été prise pour une activation ufw" >&2
+    return 1
+  fi
+  if ufw_line_activates 'if ! grep -q '\''^ENABLED=yes'\'' "$ROOTFS/etc/ufw/ufw.conf"'; then
+    echo "un grep ENABLED=yes a été pris pour une activation ufw" >&2
+    return 1
+  fi
+  if ufw_line_activates 'test -f /etc/ufw/ufw.conf && echo ENABLED=yes'; then
+    echo "une ligne test a été prise pour une activation ufw" >&2
+    return 1
+  fi
+  if ! ufw_line_activates 'sed -i '\''s/^ENABLED=.*/ENABLED=yes/'\'' /etc/ufw/ufw.conf'; then
+    echo "l'écriture ENABLED=yes dans ufw.conf n'est pas reconnue" >&2
+    return 1
+  fi
+  if ! ufw_line_activates 'ufw --force enable'; then
+    echo "ufw --force enable n'est pas reconnu" >&2
+    return 1
+  fi
+  local ufw_hit=0 ufw_line
+  while IFS= read -r ufw_line; do
+    if ufw_line_activates "$ufw_line"; then
+      ufw_hit=1
+    fi
+  done <"$REPO_ROOT/packaging/emperor-config/debian/postinst"
+  if [[ "$ufw_hit" -ne 1 ]]; then
+    echo "le postinst n'écrit pas ENABLED=yes dans /etc/ufw/ufw.conf" >&2
+    return 1
+  fi
+  ufw_line_disables 'ufw --force disable' || return 1
+  ufw_line_disables 'systemctl mask ufw' || return 1
+  ufw_line_disables 'systemctl disable ufw.service' || return 1
+  ufw_line_disables 'ufw default allow incoming' || return 1
+  ufw_line_disables 'DEFAULT_INPUT_POLICY="ACCEPT"' || return 1
+  if ufw_line_disables 'if ! grep -q '\''^DEFAULT_INPUT_POLICY="DROP"'\'''; then
+    echo "une ligne de test DROP a été lue comme une désactivation" >&2
+    return 1
+  fi
+  exc=$(mktemp)
+  printf '%s\n' '# agentic-forbidden-exception' 'apt-get install -y anydesk' >"$exc"
+  if line_is_exception "$exc" 2; then
+    echo "le marqueur a exempté une installation" >&2
+    rm -f "$exc"
+    return 1
+  fi
+  printf '%s\n' '# agentic-forbidden-exception: constat d'\''absence' 'echo absent anydesk' >"$exc"
+  if ! line_is_exception "$exc" 2; then
+    echo "le marqueur n'a pas couvert un constat d'absence" >&2
+    rm -f "$exc"
+    return 1
+  fi
+  rm -f "$exc"
+  if ! grep -q 'apt-get upgrade -y' "$REPO_ROOT/build/chroot-customize.sh"; then
+    echo "le chroot ne met pas à jour les paquets installés" >&2
+    return 1
+  fi
   echo "static-security autotest ok"
 }
 
@@ -234,21 +351,8 @@ case "$mode" in
     summary "## Paquets interdits"
     summary "Fichiers contrôlés : ${#files[@]}"
     summary "Liste : build/forbidden.list"
-    line_is_exception() {
-      local file=$1 lineno=$2 line prev
-      line=$(sed -n "${lineno}p" "$file")
-      if [[ "$line" == *"agentic-forbidden-exception"* ]]; then
-        return 0
-      fi
-      if [[ "$lineno" -gt 1 ]]; then
-        prev=$(sed -n "$((lineno - 1))p" "$file")
-        if [[ "$prev" == *"agentic-forbidden-exception"* ]]; then
-          return 0
-        fi
-      fi
-      return 1
-    }
     hit=0
+    exceptions=0
     while read -r motif classe _; do
       [[ -z "$motif" || "$motif" == \#* ]] && continue
       [[ "$classe" == package || "$classe" == unit || "$classe" == deb ]] || continue
@@ -268,6 +372,7 @@ case "$mode" in
           lineno=${match%%:*}
           if line_is_exception "$f" "$lineno"; then
             echo "exception ${f}:${lineno} (${motif})"
+            exceptions=$((exceptions + 1))
             continue
           fi
           echo "::error file=${f},line=${lineno}::paquet ou service interdit (${motif})"
@@ -276,6 +381,11 @@ case "$mode" in
         done <<<"$matches"
       done
     done <"$REPO_ROOT/build/forbidden.list"
+    summary "Exceptions de paquets : ${exceptions} (plafond ${MAX_FORBIDDEN_EXCEPTIONS})."
+    if [[ "$exceptions" -gt "$MAX_FORBIDDEN_EXCEPTIONS" ]]; then
+      summary "ECHEC : trop d'exceptions agentic-forbidden-exception."
+      exit 1
+    fi
     if [[ "$hit" -eq 0 ]]; then
       summary "Aucun paquet interdit dans les fichiers suivis."
     else
@@ -305,7 +415,7 @@ case "$mode" in
   firewall)
     summary "## Pare-feu"
     summary "Fichiers contrôlés : ${#files[@]}"
-    if scan 'ufw[[:space:]]+disable|^ENABLED=no' "ufw désactivé explicitement"; then
+    if scan "$UFW_DISABLE_RE|^ENABLED=no" "ufw désactivé explicitement"; then
       summary "Aucune désactivation d'ufw."
     else
       summary "ufw est désactivé dans un fichier suivi."
@@ -313,14 +423,18 @@ case "$mode" in
     fi
     enabled=0
     for f in "${files[@]}"; do
-      if grep -nIE 'ufw[[:space:]]+(--force[[:space:]]+)?enable|^ENABLED=yes|ufw[[:space:]]+default[[:space:]]+deny[[:space:]]+incoming|DEFAULT_INPUT_POLICY="?DROP' "$f"; then
-        enabled=1
-      fi
+      while IFS= read -r line; do
+        content=${line#*:}
+        if ufw_line_activates "$content"; then
+          printf '%s\n' "$f:$line"
+          enabled=1
+        fi
+      done < <(grep -nI -E 'ENABLED=yes|ufw[[:space:]]+--force[[:space:]]+enable' "$f" || true)
     done
     if [[ "$enabled" -eq 1 ]]; then
-      summary "ufw est activé dans les fichiers de construction (ENABLED=yes ou ufw enable)."
+      summary "ufw est activé : ENABLED=yes dans /etc/ufw/ufw.conf, ou ufw --force enable."
     else
-      summary "ECHEC : aucune activation d'ufw (ENABLED=yes, ufw enable ou deny incoming)."
+      summary "ECHEC : aucune activation réelle d'ufw (ENABLED=yes dans /etc/ufw/ufw.conf, ou ufw --force enable)."
       exit 1
     fi
     ;;

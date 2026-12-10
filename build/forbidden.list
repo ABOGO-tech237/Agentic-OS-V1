@@ -6,6 +6,7 @@
 # constater son absence, doit porter le marqueur
 # agentic-forbidden-exception
 # sur la même ligne ou sur la ligne immédiatement précédente.
+# Le marqueur ne couvre pas une installation (apt-get install, dpkg -i).
 #
 # Colonnes : motif  classe
 #   package  nom apt, purgé s'il est installé
@@ -13,13 +14,17 @@
 #   deb      glob du fichier dans pool/
 anydesk package
 anydesk.service unit
+anydesk.socket unit
+anydesk*.deb deb
 teamviewer package
 teamviewer-host package
 teamviewerd package
 teamviewerd.service unit
+teamviewerd.socket unit
 teamviewer*.deb deb
 gitlab-runner package
 gitlab-runner.service unit
+gitlab-runner*.deb deb
 x11vnc package
 tigervnc-standalone-server package
 tightvncserver package

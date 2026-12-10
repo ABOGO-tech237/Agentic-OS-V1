@@ -92,7 +92,7 @@ Les preuves sont écrites dans le journal du job et dans `$GITHUB_STEP_SUMMARY`.
 - cmdline : les réglages dangereux de la proposition de Ngono, sur les fichiers suivis. La ligne ajoutée au noyau reste `console=ttyS0,115200n8`.
 - comptes : mots de passe en clair, preseed, NOPASSWD, autologin root, identifiants triviaux.
 - paquets : la liste unique est `build/forbidden.list` (anydesk, teamviewer, y compris `teamviewer*.deb`, gitlab-runner, leurs unités `anydesk.service`, `teamviewerd.service` et `gitlab-runner.service`, VNC, RDP, telnet, rsh). Le même fichier pilote la purge dans le chroot et le retrait des `.deb` du pool. Une ligne qui cite un motif pour le retirer ou pour constater son absence porte `agentic-forbidden-exception` sur cette ligne ou la précédente. Le fichier de liste, ce script de contrôle, `security-checks.yml` et `docs/` sont exclus du parcours.
-- pare-feu : échec si un fichier suivi désactive ufw, et échec s'il n'y a aucune activation (`ENABLED=yes`, `ufw enable` ou `DEFAULT_INPUT_POLICY=DROP`). Le smoke test de l'invité exige en plus `AGENTIC_OS_UFW=active`. Un contrôle « aucun écouteur hors loopback » n'est pas fait : CUPS peut être démarré.
+- pare-feu : échec si un fichier suivi désactive ufw, et échec s'il n'y a aucune activation réelle (`ENABLED=yes` écrit dans `/etc/ufw/ufw.conf`, ou `ufw --force enable` exécuté). Une ligne qui contient `grep`, `if` ou `test` ne compte pas. Le smoke test de l'invité exige en plus `AGENTIC_OS_UFW=active`. Un contrôle « aucun écouteur hors loopback » n'est pas fait : CUPS peut être démarré.
 - secure boot statique : échec sur un noyau non signé ou ≤ 5.x, `grub-efi-amd64-bin`, `mokutil --disable-validation`, `sbsign --key …pem`. Un paquet DKMS est un avertissement. Le dépôt n'a pas de liste de paquets : la présence de `shim-signed` n'y est pas exigée par une chaîne de caractères.
 - gitleaks 8.30.1, archive `linux_x64` vérifiée par SHA256 `551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb`, historique complet (`fetch-depth: 0`). Le binaire tourne sans jeton.
 - shellcheck `--severity=warning` sur les scripts et les shebangs `sh`/`bash`, plus l'autotest de l'extracteur ESP.
@@ -169,7 +169,7 @@ La vue fusionnée (couche live au-dessus de `minimal.squashfs`) reçoit :
 
 Aucun serveur OpenSSH, VNC ou RDP n'est installé par ce lot. S'il en restait un de la base, la construction s'arrête au lieu de le supprimer : ce retrait n'est pas dans un ADR. Aucun mot de passe n'est écrit. La ligne de commande est refusée si elle contient `mitigations=off`, `fsck.mode=skip`, `apparmor=0` ou `security=none`.
 
-Le hook Cursor est `agentic-os-cursor-setup.service`, oneshot, déclenché par un minuteur 90 s après le boot puis toutes les 15 min. Il télécharge le `.deb` officiel, vérifie le nom du paquet, et l'installe avec apt. Il ne précède pas le bureau. On le coupe avec `/etc/agentic-os/cursor-install.disabled` ou `systemctl disable --now agentic-os-cursor-setup.timer`. Le lot B2 précise l'échec visible, l'hôte épinglé et l'absence de lancement en session live.
+Le hook Cursor est `agentic-os-cursor-setup.service`, oneshot, déclenché par un minuteur 90 s après le boot puis toutes les 15 min. Il télécharge le `.deb` officiel, vérifie le nom du paquet, et l'installe avec apt. Il ne précède pas le bureau. On le coupe avec `/etc/agentic-os/cursor-install.disabled` ou `systemctl disable --now agentic-os-cursor-setup.timer`. Le détail du lot B2, y compris ce qui n'est pas fait, est dans la section suivante.
 
 ### Preuves
 
@@ -196,33 +196,33 @@ Retraits envisagés et non faits :
 
 ## Lot B2 — correctifs
 
-Branche `cursor/lot-b2-correctifs-18b3`. Pas de fonction nouvelle. Les contrôles du lot B restent.
+Branche `cursor/lot-b2-correctifs-18b3`. La revue de `f77acbe` est un NO-GO. Ce qui suit est l'état après correction, pas une liste de vœux.
 
-### Chaîne signée
+### Traité
 
-`tests/certs/microsoft-uefi-ca-2011.pem` a `notAfter` le 2026-06-27. `sbverify --cert` continue de l'utiliser pour le shim. Un certificat expiré n'est pas un échec : le firmware UEFI ne vérifie pas `notAfter` d'une autorité déjà enrollée dans `db`, la révocation se fait par `dbx`. L'autotest `--self-test` exige que ce `notAfter` soit dans le passé et que la politique reste celle-ci. Le certificat Canonical 2022 v1, valable jusqu'en 2052, ne change pas. Le successeur Microsoft UEFI CA 2023 n'est pas une seconde ancre : le shim de cette ISO est signé par l'autorité 2011. Le boot Secure Boot reste la preuve firmware.
+- D-1. `build/forbidden.list` nomme `anydesk*.deb`, `gitlab-runner*.deb`, `anydesk.socket` et `teamviewerd.socket`. L'autotest de `motif_re` rejoue les mutations `cp anydesk_6.3.0_amd64.deb`, `dpkg -i gitlab-runner_17.0_amd64.deb` et `systemctl enable anydesk.socket`.
+- D-2. La session live d'Ubuntu 26.04 n'a pas `boot=casper` sur la ligne de commande. Le service a `ConditionPathExists=!/cdrom/casper`. Le minuteur, lui, part quand même : il tente le service, la condition échoue, et `lotb-probe` écrit `AGENTIC_OS_CURSOR_CONDITION`. La fumée exige `no`. En live, la sonde appelle `systemctl start` pour que systemd enregistre ce résultat ; l'unité ne s'exécute pas.
+- A. `tests/certs/canonical-master-ca.pem` est la CA maître Canonical (CA:TRUE, émettrice de la feuille 2022 v1). `openssl verify -CAfile` doit réussir. `sbverify --cert` reste sur la feuille : c'est elle qui signe GRUB et le noyau. Un certificat Microsoft présenté à cette CA est refusé par l'autotest.
+- Microsoft UEFI CA 2011. `notAfter` est le 2026-06-27. `accept_expired_uefi_ca` n'accepte que le fichier dont le SHA256 est `bf7d86cee86a162dc27cc8a559f76dadc1bdecc34843760674b1b7568d70e31f`. Tout autre fichier est refusé. La révocation de cette CA passe par `dbx`. Le certificat 2023 n'est pas ajouté : le shim de cette ISO est encore signé par l'autorité 2011.
+- B. Le motif `teamviewer*.deb` garde le suffixe `.deb`. Les globs manquants sont ceux de D-1.
+- C. `agentic-forbidden-exception` ne couvre pas une ligne `apt-get install` ou `dpkg -i`. Le nombre d'exceptions est affiché et plafonné à 10.
+- D. `lotb-probe` ne lit plus `DEFAULT_INPUT_POLICY` ni `ENABLED=yes`. Seul `ufw status verbose` décide `AGENTIC_OS_UFW_INCOMING`.
+- E. Le contrôle statique refuse `ufw --force disable`, `systemctl mask|disable …ufw`, `ufw default allow incoming` et `DEFAULT_INPUT_POLICY="ACCEPT"`. Une activation est `ENABLED=yes` écrit dans `/etc/ufw/ufw.conf`, ou `ufw --force enable`. Une ligne qui contient `grep`, `if` ou `test` ne compte pas.
+- G, en partie. Hôtes `api2.cursor.sh` et `downloads.cursor.com`, HTTPS, magie debian, taille, `Package: cursor`, architecture. Erreur réseau : sortie 0 et délai 60 s, 120 s, 240 s, plafonné. Fichier refusé : sortie 1 et minuteur coupé, sans `Restart=on-failure`. Un démarrage BIOS `-nic none` est dans le workflow. L'empreinte du `.deb` Cursor n'est pas décidée ici.
+- H. `emperor-updater` appelle `/usr/bin/emperor-updater` par pkexec, prend le verrou `/var/lib/dpkg/lock-frontend`, crée le journal en mode 640 avec `install`, et lance `apt-get upgrade`. Il ne lance pas full-upgrade, qui pourrait retirer des paquets.
+- I. `apply-live-whiteouts` sort 1 si la liste manque.
+- K. Le chroot lance `apt-get upgrade` après avoir tenu les paquets `linux-image-*`, `linux-headers-*` et `linux-modules-*`, pour garder `uname -r` à `7.0.0-30-generic`. Pas de full-upgrade.
+- R-2. Plus de `Restart=on-failure`. Une erreur réseau ne laisse pas l'unité en échec. Le boot hors réseau est le quatrième démarrage.
+- R-3. Le code de retour de curl est séparé d'un hôte refusé.
+- R-4. La phrase qui disait que `boot=casper` coupait le hook en live était fausse. Elle est retirée.
+- Le minuteur Cursor doit être `enabled`. `static` fait échouer la fumée.
+- snapd reste asserté en fin de chroot et épinglé à `Pin-Priority: -1`.
 
-### Motif `teamviewer*.deb`
+### Non traité
 
-`motif_re` remplaçait `\*` par un joker qui avalait le reste de la ligne. `teamviewer*.deb` devenait `teamviewer[^[:space:]/]*` et n'exigeait plus `.deb`. Le remplacement ne porte plus que sur les deux caractères `\*`, et le motif est borné. L'autotest refuse un nom sans suffixe `.deb`.
-
-### Pool
-
-`build/prune-proprietary-pool.sh` retire les `.deb` interdits, puis sort en échec si l'un d'eux est encore dans le pool (`--check`). `--self-test` couvre le retrait et cet échec.
-
-### Hook Cursor
-
-Le service et le minuteur ont `ConditionKernelCommandLine=!boot=casper` : ils ne tournent pas en session live. Le service attend `network-online.target`. Un échec sort en code non nul, `Restart=on-failure` réessaie au plus 5 fois par 30 min, puis le minuteur reprend. Le bureau n'est pas ordonné après ce service.
-
-Cursor ne publie pas de condensat stable pour l'URL `latest`. Le script impose HTTPS, l'URL de départ `api2.cursor.sh`, et un hôte final `api2.cursor.sh` ou `downloads.cursor.com` (la redirection officielle observée). Une taille entre 1 Mio et 500 Mio, la magie `!<arch>`, `Package: cursor` et l'architecture sont exigés. Sinon le fichier est détruit et apt n'est pas appelé. Si apt échoue, le paquet est purgé. La limite est dans `packaging/emperor-config/tree/usr/share/doc/emperor-config/README.cursor`.
-
-Le smoke test exige `AGENTIC_OS_CURSOR_LIVE=skipped`. Dans `emperor-config`, `curl` et `wget` ne sont admis que dans ce script et cette documentation.
-
-### snapd
-
-L'assertion « snapd encore installé » reste en fin de `build/chroot-customize.sh`. `snapd` est épinglé à `Pin-Priority: -1`. `Pin: origin` avec un joker `*.snapcraft.io` n'est pas utilisé : apt compare l'origine à un hôte exact. L'autotest lit le fichier de préférence.
-
-### Mises à jour
-
-`emperor-updater` dépend de `apt` et `pkexec`. La sortie d'apt va dans `/var/log/emperor-updater.log`, mode 640. L'utilisateur voit une ligne, pas le texte d'apt.
+- F. Le cache Actions de l'archive Emperor n'est pas modifié. Décision d'Emmanuel, non tranchée.
+- G, empreinte. Cursor ne publie pas de condensat sur l'URL `latest`. Décider d'épingler l'URL versionnée reste à Emmanuel. `README.cursor` le dit.
+- J. `minLength` de Calamares dans `users.conf` n'est pas modifié. Décision d'Emmanuel.
+- L. Le tri `en_US.UTF-8` de `build-iso.sh` et les autres points P3-L d'`avis-pr3.md` restent à Emmanuel.
+- Le successeur Microsoft UEFI CA 2023 n'est pas une ancre tant que le shim n'est pas resigné.
 

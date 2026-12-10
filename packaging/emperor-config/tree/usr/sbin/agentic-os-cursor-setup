@@ -1,13 +1,15 @@
 #!/bin/bash
 # Installe le .deb officiel de Cursor au premier démarrage réseau.
-# Idempotent, journalisé, sans mot de passe. Un échec sort en code
-# non nul pour que systemd le montre ; le bureau n'attend pas ce
-# service. La session live (boot=casper) ne le lance pas.
+# Idempotent, journalisé, sans mot de passe. Le bureau n'attend pas
+# ce service. En session live (/cdrom/casper) systemd ne le lance pas.
+# Une erreur réseau sort 0 et sera retentée avec un délai croissant.
+# Un fichier refusé sort 1 et coupe le minuteur : pas de nouvel essai.
 # GNU GPL v3.
 set -u
 
 MIN_BYTES=1000000
 MAX_BYTES=500000000
+STATE=/var/lib/agentic-os/cursor-backoff
 
 log() {
   printf '%s\n' "agentic-os-cursor: $*"
@@ -16,6 +18,7 @@ log() {
 
 finish_ok() {
   mkdir -p /var/lib/agentic-os
+  rm -f "$STATE"
   touch /var/lib/agentic-os/cursor-installed
   systemctl disable --now agentic-os-cursor-setup.timer >/dev/null 2>&1 || true
 }
@@ -40,6 +43,31 @@ deb_magic_ok() {
   [[ "$magic" == "213c617263683e0a" ]]
 }
 
+backoff_delay() {
+  local count=$1 shift=$1
+  [[ "$shift" -gt 6 ]] && shift=6
+  echo $((60 * (1 << shift)))
+}
+
+backoff_blocks() {
+  local count=$1 last=$2 now=$3 delay
+  delay=$(backoff_delay "$count")
+  [[ "$now" -lt $((last + delay)) ]]
+}
+
+classify_download() {
+  local rc=$1 url=$2
+  if [[ "$rc" -ne 0 ]]; then
+    printf '%s\n' network
+    return
+  fi
+  if ! final_host_ok "$url"; then
+    printf '%s\n' host
+    return
+  fi
+  printf '%s\n' ok
+}
+
 if [[ "${1:-}" == "--self-test" ]]; then
   final_host_ok "https://api2.cursor.sh/updates/download/golden/linux-x64-deb/cursor/latest" || exit 1
   final_host_ok "https://downloads.cursor.com/production/linux/x64/cursor.deb" || exit 1
@@ -55,6 +83,21 @@ if [[ "${1:-}" == "--self-test" ]]; then
     echo "un userinfo a été accepté" >&2
     exit 1
   fi
+  [[ "$(classify_download 22 '')" == network ]]
+  [[ "$(classify_download 0 'https://evil.example/x')" == host ]]
+  [[ "$(classify_download 0 'https://downloads.cursor.com/a')" == ok ]]
+  if backoff_blocks 0 1000 1030; then
+    :
+  else
+    echo "le délai exponentiel n'a pas bloqué un essai trop tôt" >&2
+    exit 1
+  fi
+  if backoff_blocks 0 1000 2000; then
+    echo "le délai exponentiel a bloqué un essai déjà dû" >&2
+    exit 1
+  fi
+  [[ "$(backoff_delay 0)" -eq 60 ]]
+  [[ "$(backoff_delay 2)" -eq 240 ]]
   tmp_self=$(mktemp)
   printf 'pas un deb\n' >"$tmp_self"
   if deb_magic_ok "$tmp_self"; then
@@ -73,6 +116,38 @@ if [[ "${1:-}" == "--self-test" ]]; then
   exit 0
 fi
 
+record_backoff() {
+  local count=0 now
+  now=$(date +%s)
+  if [[ -f "$STATE" ]]; then
+    read -r count _ <"$STATE" || count=0
+    [[ "$count" =~ ^[0-9]+$ ]] || count=0
+  fi
+  count=$((count + 1))
+  mkdir -p /var/lib/agentic-os
+  printf '%s %s\n' "$count" "$now" >"$STATE"
+  log "nouvel essai réseau après $(backoff_delay "$count") s (tentative ${count})"
+}
+
+maybe_wait_backoff() {
+  local count last now
+  [[ -f "$STATE" ]] || return 0
+  read -r count last <"$STATE" || return 0
+  [[ "$count" =~ ^[0-9]+$ && "$last" =~ ^[0-9]+$ ]] || return 0
+  now=$(date +%s)
+  if backoff_blocks "$count" "$last" "$now"; then
+    log "essai reporté, délai non écoulé"
+    exit 0
+  fi
+}
+
+reject_file() {
+  log "$*"
+  rm -f "$STATE"
+  systemctl disable --now agentic-os-cursor-setup.timer >/dev/null 2>&1 || true
+  exit 1
+}
+
 if [[ -f /etc/agentic-os/cursor-install.disabled ]]; then
   log "installation désactivée (/etc/agentic-os/cursor-install.disabled)"
   exit 0
@@ -83,6 +158,8 @@ if dpkg-query -W -f='${Status}' cursor 2>/dev/null | grep -q 'install ok install
   finish_ok
   exit 0
 fi
+
+maybe_wait_backoff
 
 host_arch=$(dpkg --print-architecture 2>/dev/null || echo unknown)
 case "$host_arch" in
@@ -97,54 +174,66 @@ esac
 url="https://api2.cursor.sh/updates/download/golden/${deb_arch}/cursor/latest"
 if ! command -v curl >/dev/null 2>&1; then
   log "curl absent, nouvel essai plus tard"
-  exit 1
+  record_backoff
+  exit 0
 fi
 
 probe=$(curl --proto '=https' --tlsv1.2 -fsI -L --max-redirs 3 --max-time 20 --retry 0 \
-  -o /dev/null -w '%{url_effective}' "$url" || true)
-if [[ -z "$probe" ]] || ! final_host_ok "$probe"; then
-  log "réseau indisponible ou hôte refusé, nouvel essai plus tard"
-  exit 1
-fi
+  -o /dev/null -w '%{url_effective}' "$url")
+probe_rc=$?
+case "$(classify_download "$probe_rc" "$probe")" in
+  network)
+    log "réseau ou HTTP indisponible (curl ${probe_rc}), nouvel essai plus tard"
+    record_backoff
+    exit 0
+    ;;
+  host)
+    reject_file "hôte refusé (${probe:-vide})"
+    ;;
+esac
 
 tmp=$(mktemp /tmp/cursor.XXXXXX.deb)
 cleanup() { rm -f "$tmp"; }
 trap cleanup EXIT
 
 final=$(curl --proto '=https' --tlsv1.2 -fL --max-redirs 3 --max-time 180 --retry 2 --retry-delay 2 \
-  -o "$tmp" -w '%{url_effective}' "$url" || true)
-if [[ -z "$final" ]] || ! final_host_ok "$final"; then
-  log "téléchargement refusé (hôte ou réseau), nouvel essai plus tard"
-  exit 1
-fi
+  -o "$tmp" -w '%{url_effective}' "$url")
+final_rc=$?
+case "$(classify_download "$final_rc" "$final")" in
+  network)
+    log "téléchargement interrompu (curl ${final_rc}), nouvel essai plus tard"
+    record_backoff
+    exit 0
+    ;;
+  host)
+    reject_file "hôte final refusé (${final:-vide})"
+    ;;
+esac
 
 if ! deb_magic_ok "$tmp"; then
-  log "fichier refusé (pas une archive debian)"
-  exit 1
+  reject_file "fichier refusé (pas une archive debian)"
 fi
 
 size=$(stat -c '%s' "$tmp" 2>/dev/null || echo 0)
 if [[ "$size" -lt "$MIN_BYTES" || "$size" -gt "$MAX_BYTES" ]]; then
-  log "taille inattendue ($size octets), fichier ignoré"
-  exit 1
+  reject_file "taille inattendue ($size octets), fichier ignoré"
 fi
 
 pkg=$(dpkg-deb -f "$tmp" Package 2>/dev/null || true)
 deb_arch_field=$(dpkg-deb -f "$tmp" Architecture 2>/dev/null || true)
 if [[ "$pkg" != "cursor" ]]; then
-  log "paquet refusé (Package=${pkg:-vide})"
-  exit 1
+  reject_file "paquet refusé (Package=${pkg:-vide})"
 fi
 if [[ "$deb_arch_field" != "all" && "$deb_arch_field" != "$host_arch" ]]; then
-  log "architecture du paquet refusée ($deb_arch_field)"
-  exit 1
+  reject_file "architecture du paquet refusée ($deb_arch_field)"
 fi
 
 export DEBIAN_FRONTEND=noninteractive
 if ! apt-get install -y "$tmp"; then
   log "installation apt échouée, paquet retiré"
   apt-get purge -y cursor >/dev/null 2>&1 || true
-  exit 1
+  record_backoff
+  exit 0
 fi
 
 log "cursor installé ($(dpkg-query -W -f='${Version}' cursor 2>/dev/null || echo inconnue))"

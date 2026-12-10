@@ -127,3 +127,6 @@ jobs:
           bash tests/static-security.sh --self-test
           bash build/prune-proprietary-pool.sh --self-test
           bash packaging/emperor-config/tree/usr/sbin/agentic-os-cursor-setup --self-test
+          bash packaging/emperor-updater/tree/usr/bin/emperor-updater --self-test
+          bash packaging/emperor-config/tree/usr/libexec/agentic-os/apply-live-whiteouts --self-test
+          bash build/lotb-probe --self-test

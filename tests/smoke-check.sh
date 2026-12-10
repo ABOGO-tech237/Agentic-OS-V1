@@ -247,6 +247,7 @@ else
   expect_lotb AGENTIC_OS_CURSOR_UNIT present
   expect_lotb AGENTIC_OS_CURSOR_TIMER enabled
   expect_lotb AGENTIC_OS_CURSOR_LIVE skipped
+  expect_lotb AGENTIC_OS_CURSOR_CONDITION no
   expect_lotb AGENTIC_OS_XFCE4_TERMINAL installed
   expect_lotb AGENTIC_OS_DOCKER installed
   expect_lotb AGENTIC_OS_VLC installed

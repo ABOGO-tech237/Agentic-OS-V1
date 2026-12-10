@@ -1,15 +1,31 @@
 #!/bin/bash
 # Mises à jour du système par apt. GNU GPL v3.
 # Pas de mot de passe, pas de copie de sources, pas de script distant.
+# apt-get upgrade met à jour les paquets déjà installés. Il n'ajoute
+# pas de paquet nouveau et n'en retire pas. full-upgrade pourrait
+# en retirer : ce programme ne l'exécute pas.
 # Le texte d'apt va dans le journal root. L'utilisateur voit une ligne.
 set -euo pipefail
 
 LOG=/var/log/emperor-updater.log
+UPDATER=/usr/bin/emperor-updater
 
-record() {
-  printf '%s\n' "$*" >>"$LOG"
-  logger -t emperor-updater -- "$*" || true
-}
+if [[ "${1:-}" == "--self-test" ]]; then
+  if grep -q 'exec pkexec --disable-internal-agent "\$0"' "$0"; then
+    echo "pkexec utilise encore \$0" >&2
+    exit 1
+  fi
+  grep -q 'exec pkexec --disable-internal-agent /usr/bin/emperor-updater' "$0"
+  grep -q 'install -m 640 /dev/null' "$0"
+  grep -q 'flock -n 9' "$0"
+  if grep -E '^[[:space:]]*apt-get[[:space:]]+full-upgrade' "$0"; then
+    echo "full-upgrade est exécuté" >&2
+    exit 1
+  fi
+  grep -q 'full-upgrade' "$0"
+  echo "emperor-updater autotest ok"
+  exit 0
+fi
 
 say() {
   printf '%s\n' "emperor-updater: $*"
@@ -17,14 +33,29 @@ say() {
 
 if [[ "$(id -u)" -ne 0 ]]; then
   if command -v pkexec >/dev/null 2>&1; then
-    exec pkexec --disable-internal-agent "$0" "$@"
+    exec pkexec --disable-internal-agent "$UPDATER" "$@"
   fi
   say "droits d'administration requis"
   exit 1
 fi
 
-touch "$LOG"
-chmod 640 "$LOG"
+if [[ ! -e "$LOG" ]]; then
+  install -m 640 /dev/null "$LOG"
+else
+  chmod 640 "$LOG"
+fi
+
+record() {
+  printf '%s\n' "$*" >>"$LOG"
+  logger -t emperor-updater -- "$*" || true
+}
+
+exec 9>/var/lib/dpkg/lock-frontend
+if ! flock -n 9; then
+  record "verrou apt déjà pris"
+  say "une autre opération apt est en cours"
+  exit 1
+fi
 
 export DEBIAN_FRONTEND=noninteractive
 record "apt-get update"

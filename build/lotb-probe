@@ -1,6 +1,8 @@
 #!/bin/sh
 # Preuves du lot B, lues par tests/smoke-check.sh sur la console série.
-# Le script ne fait qu'observer. Il ne modifie pas le système.
+# Le script observe. En session live il demande à systemd de démarrer
+# le hook Cursor pour enregistrer ConditionResult : la condition
+# /cdrom/casper empêche l'installation.
 
 pkg_installed() {
   dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'
@@ -36,7 +38,38 @@ server_present() {
   return 1
 }
 
+ufw_incoming_from_status() {
+  if printf '%s\n' "$1" | grep -q 'Default: deny (incoming)'; then
+    printf '%s\n' deny
+  else
+    printf '%s\n' other
+  fi
+}
+
+if [ "${1:-}" = "--self-test" ]; then
+  got=$(ufw_incoming_from_status "Status: active
+Default: allow (incoming)")
+  if [ "$got" != other ]; then
+    echo "un statut sans deny a été lu comme deny" >&2
+    exit 1
+  fi
+  got=$(ufw_incoming_from_status "Status: active
+Default: deny (incoming)")
+  if [ "$got" != deny ]; then
+    echo "Default: deny (incoming) n'a pas été reconnu" >&2
+    exit 1
+  fi
+  echo "lotb-probe autotest ok"
+  exit 0
+fi
+
 echo "--- LOTB_BEGIN ---"
+
+status_text=$(timeout 10 ufw status verbose 2>/dev/null || true)
+case "$(ufw_incoming_from_status "$status_text")" in
+  deny) echo "AGENTIC_OS_UFW_INCOMING=deny" ;;
+  *) echo "AGENTIC_OS_UFW_INCOMING=other" ;;
+esac
 
 if pkg_installed snapd || [ -x /usr/bin/snap ] || [ -d /snap ]; then
   echo "AGENTIC_OS_SNAPD=present"
@@ -55,14 +88,6 @@ if [ "$ufw_state" = "active" ]; then
   echo "AGENTIC_OS_UFW=active"
 else
   echo "AGENTIC_OS_UFW=inactive"
-fi
-if timeout 10 ufw status verbose 2>/dev/null | grep -q 'Default: deny (incoming)'; then
-  echo "AGENTIC_OS_UFW_INCOMING=deny"
-elif [ -f /etc/default/ufw ] && grep -q '^DEFAULT_INPUT_POLICY="DROP"' /etc/default/ufw \
-  && [ -f /etc/ufw/ufw.conf ] && grep -q '^ENABLED=yes' /etc/ufw/ufw.conf; then
-  echo "AGENTIC_OS_UFW_INCOMING=deny"
-else
-  echo "AGENTIC_OS_UFW_INCOMING=other"
 fi
 
 apparmor=inactive
@@ -121,8 +146,11 @@ else
 fi
 timer_state=$(systemctl is-enabled agentic-os-cursor-setup.timer 2>/dev/null || true)
 case "$timer_state" in
-  enabled|static)
+  enabled)
     echo "AGENTIC_OS_CURSOR_TIMER=enabled"
+    ;;
+  static)
+    echo "AGENTIC_OS_CURSOR_TIMER=static"
     ;;
   *)
     if [ -e /etc/systemd/system/timers.target.wants/agentic-os-cursor-setup.timer ] \
@@ -134,6 +162,12 @@ case "$timer_state" in
     fi
     ;;
 esac
+
+if [ -d /cdrom/casper ]; then
+  systemctl start agentic-os-cursor-setup.service >/dev/null 2>&1 || true
+fi
+cond=$(systemctl show -p ConditionResult --value agentic-os-cursor-setup.service 2>/dev/null || true)
+echo "AGENTIC_OS_CURSOR_CONDITION=${cond:-unset}"
 
 if pgrep -x xfce4-panel >/dev/null 2>&1; then
   echo "AGENTIC_OS_XFCE_PANEL=present"

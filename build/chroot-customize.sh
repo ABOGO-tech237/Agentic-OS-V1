@@ -185,6 +185,19 @@ done
 test "$ok" = 1
 EOS
 
+log "mise à jour des paquets déjà installés (noyau tenu, pas de full-upgrade)"
+chroot "$ROOTFS" /bin/bash -s <<'EOS'
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 LC_ALL=C.UTF-8
+mapfile -t hold < <(dpkg-query -W -f='${Package}\n' | grep -E '^(linux-image|linux-headers|linux-modules|linux-modules-extra)-' || true)
+if [[ "${#hold[@]}" -gt 0 ]]; then
+  apt-mark hold "${hold[@]}"
+fi
+apt-get upgrade -y \
+  -o Dpkg::Options::=--force-confdef \
+  -o Dpkg::Options::=--force-confold
+EOS
+
 log "installation des paquets du lot B"
 chroot "$ROOTFS" /bin/bash -s <<'EOS'
 set -euo pipefail
