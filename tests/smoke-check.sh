@@ -1,0 +1,217 @@
+#!/usr/bin/env bash
+# Lit le journal série et écrit le compte-rendu de fumée.
+set -euo pipefail
+
+if [[ $# -lt 2 || $# -gt 4 ]]; then
+  echo "usage: $0 SERIAL.log SMOKE.txt [marker.env] [capture.png]" >&2
+  exit 1
+fi
+
+SERIAL=$1
+SMOKE=$2
+MARKER_ENV=${3:-}
+PNG=${4:-}
+fail=0
+notes=()
+
+note() { notes+=("$1"); }
+
+if [[ ! -f "$SERIAL" ]]; then
+  echo "journal série absent : $SERIAL" | tee "$SMOKE"
+  exit 1
+fi
+
+CLEAN=$(mktemp)
+python3 - "$SERIAL" "$CLEAN" <<'PY'
+import re
+import sys
+
+text = open(sys.argv[1], "rb").read().decode("utf-8", "replace").replace("\r", "")
+text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", text)
+text = re.sub(r"\x1b\][^\x1b]*(?:\x07|\x1b\\)", "", text)
+text = re.sub(r"\x1bP.*?\x1b\\", "", text, flags=re.S)
+text = re.sub(r"\x1b.", "", text)
+open(sys.argv[2], "w", encoding="utf-8").write(text)
+PY
+SERIAL=$CLEAN
+trap 'rm -f "$CLEAN"' EXIT
+
+# Échec bloquant. lightdm.service est le gestionnaire d'affichage de Xubuntu
+# (cible de l'alias display-manager). Le reste est une exception : listé,
+# non bloquant. Voir docs/lots.md.
+CRITICAL_UNITS=(
+  display-manager.service
+  lightdm.service
+  systemd-journald.service
+)
+
+if ! grep -q "AGENTIC_OS_BOOT_MARKER" "$SERIAL"; then
+  note "ECHEC marqueur AGENTIC_OS_BOOT_MARKER absent"
+  fail=1
+else
+  note "marqueur AGENTIC_OS_BOOT_MARKER présent"
+fi
+if ! grep -q "AGENTIC_OS_SESSION_MARKER" "$SERIAL"; then
+  note "ECHEC marqueur de session graphique absent"
+  fail=1
+else
+  note "marqueur de session graphique présent"
+fi
+
+if ! grep -q "^AGENTIC_OS_VERSION=" "$SERIAL"; then
+  note "ECHEC AGENTIC_OS_VERSION absent du journal"
+  fail=1
+fi
+if ! grep -q "^AGENTIC_OS_GIT_SHA=" "$SERIAL"; then
+  note "ECHEC AGENTIC_OS_GIT_SHA absent du journal"
+  fail=1
+fi
+
+# La console série entrelace les lignes d'état systemd avec la sortie du
+# marqueur : uname -r n'est pas forcément la ligne qui suit la balise.
+kernel=$(awk '
+  $0 == "--- KERNEL ---" {p=1; next}
+  $0 == "--- FAILED_UNITS_BEGIN ---" {exit}
+  p && $0 ~ /^[0-9]+\.[0-9]+/ {print; exit}
+' "$SERIAL" || true)
+expected_kernel=${AGENTIC_EXPECT_KERNEL:-7.0.0-30-generic}
+if [[ "$kernel" == "$expected_kernel" ]]; then
+  note "noyau : $kernel"
+else
+  note "ECHEC noyau ${kernel:-vide} (attendu ${expected_kernel})"
+  fail=1
+fi
+if ! grep -q "^AGENTIC_OS_LIGHTDM=active" "$SERIAL"; then
+  note "ECHEC LightDM non actif au marqueur de session"
+  fail=1
+else
+  note "LightDM actif"
+fi
+if [[ "${AGENTIC_REQUIRE_SECURE_BOOT:-0}" == "1" ]]; then
+  if grep -q "^AGENTIC_OS_SECURE_BOOT=enabled" "$SERIAL"; then
+    note "Secure Boot activé (efivar)"
+  else
+    note "ECHEC Secure Boot non activé dans /sys/firmware/efi"
+    fail=1
+  fi
+fi
+
+section=$(awk '
+  $0=="--- FAILED_UNITS_BEGIN ---" {p=1; next}
+  $0=="--- FAILED_UNITS_END ---" {p=0}
+  p {print}
+' "$SERIAL" || true)
+if [[ -z "$section" ]]; then
+  note "unités systemd : section absente, contrôle non observable"
+else
+  if grep -q "FAILED_UNITS_UNOBSERVABLE" <<<"$section"; then
+    note "unités systemd : non observables"
+  elif grep -q "FAILED_UNITS_OBSERVABLE" <<<"$section"; then
+    mapfile -t failed_units < <(
+      awk '
+        $1 ~ /\.(service|socket|mount|target|timer|path|slice)$/ {print $1}
+      ' <<<"$section" | sort -u
+    )
+    if [[ "${#failed_units[@]}" -eq 0 ]]; then
+      note "aucune unité systemd en échec"
+    else
+      note "unités systemd en échec (liste, hors liste critique = exception) :"
+      local_fail=0
+      for unit in "${failed_units[@]}"; do
+        critical=0
+        for watched in "${CRITICAL_UNITS[@]}"; do
+          if [[ "$unit" == "$watched" ]]; then
+            critical=1
+          fi
+        done
+        if [[ "$critical" -eq 1 ]]; then
+          note "  CRITIQUE $unit"
+          local_fail=1
+        else
+          note "  exception $unit"
+        fi
+      done
+      if [[ "$local_fail" -eq 1 ]]; then
+        note "ECHEC une unité critique est en échec"
+        fail=1
+      fi
+    fi
+  else
+    note "ECHEC section systemd sans indicateur observable"
+    fail=1
+  fi
+fi
+
+free_block=$(awk '
+  $0=="--- FREE_BEGIN ---" {p=1; next}
+  $0=="--- FREE_END ---" {p=0}
+  p {print}
+' "$SERIAL" || true)
+mem_line=$(grep -E '^Mem:' <<<"$free_block" | head -n 1 || true)
+if [[ -n "$mem_line" ]]; then
+  note "free -m : $mem_line"
+else
+  note "ECHEC free -m absent"
+  fail=1
+fi
+
+if [[ -n "$MARKER_ENV" && -f "$MARKER_ENV" ]]; then
+  while IFS= read -r line; do
+    [[ -z "$line" || "$line" =~ ^# ]] && continue
+    if ! grep -qxF "$line" "$SERIAL"; then
+      note "ECHEC ligne du marqueur absente du série : $line"
+      fail=1
+    fi
+  done <"$MARKER_ENV"
+  note "marqueur comparé à $MARKER_ENV"
+fi
+
+if [[ -n "$PNG" ]]; then
+  if [[ ! -s "$PNG" ]]; then
+    note "ECHEC capture absente : $PNG"
+    fail=1
+  else
+    magic=$(od -An -tx1 -N8 "$PNG" | tr -d ' \n')
+    if [[ "$magic" != "89504e470d0a1a0a" ]]; then
+      note "ECHEC capture qui n'est pas un PNG ($magic)"
+      fail=1
+    else
+      stats=$(python3 - "$PNG" <<'PY'
+import sys
+from PIL import Image, ImageStat
+
+path = sys.argv[1]
+image = Image.open(path).convert("RGB")
+width, height = image.size
+stat = ImageStat.Stat(image)
+stddev = sum(stat.stddev) / 3
+colors = image.getcolors(maxcolors=65536)
+ncolors = -1 if colors is None else len(colors)
+print(f"{width} {height} {stddev:.2f} {ncolors}")
+PY
+)
+      read -r img_w img_h img_std img_colors <<<"$stats"
+      note "capture PNG : $PNG ($(stat -c '%s' "$PNG") octets, ${img_w}x${img_h}, écart-type ${img_std}, couleurs ${img_colors})"
+      # Écran noir ou quasi uniforme : le run 48429564704 faisait 3069 octets.
+      if awk -v s="$img_std" 'BEGIN { exit !(s < 12) }'; then
+        note "ECHEC capture quasi uniforme (écart-type ${img_std} < 12)"
+        fail=1
+      fi
+      if [[ "$img_colors" != "-1" && "$img_colors" -lt 40 ]]; then
+        note "ECHEC capture quasi uniforme (${img_colors} couleurs distinctes < 40)"
+        fail=1
+      fi
+    fi
+  fi
+fi
+
+{
+  echo "resultat=$([[ $fail -eq 0 ]] && echo PASS || echo FAIL)"
+  printf '%s\n' "${notes[@]}"
+  echo "--- extrait free -m ---"
+  printf '%s\n' "$free_block"
+  echo "--- extrait marqueur ---"
+  awk '$0=="--- MARKER ---"{p=1; next} $0=="--- KERNEL ---"{exit} p {print}' "$SERIAL" || true
+} | tee "$SMOKE"
+
+exit "$fail"

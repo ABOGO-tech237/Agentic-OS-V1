@@ -13,3 +13,12 @@ Fournir un bureau reproductible et libre, capable de faire tourner des agents su
 - `main` — réservée à Emmanuel
 - `develop` — intégration
 - `features/<lot>-<sujet>` — un lot fonctionnel
+
+## Documentation
+
+- `docs/decisions.md` — décisions ADR-001 à ADR-007
+- `docs/lots.md` — lot A et points reportés
+
+## Intégration continue
+
+Le workflow `.github/workflows/build-iso.yml` part sur une pull request vers `develop` et sur `workflow_dispatch`. Un push sur `develop` ne le relance pas.

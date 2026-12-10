@@ -1,0 +1,55 @@
+#!/bin/sh
+# Preuve de démarrage, écrite tôt. Ne bloque pas LightDM.
+exec >>/dev/ttyS0 2>&1
+
+echo AGENTIC_OS_BOOT_MARKER
+echo "--- MARKER ---"
+cat /etc/agentic-os-build
+echo "--- KERNEL ---"
+uname -r
+echo "--- SECURE_BOOT_BEGIN ---"
+if [ -d /sys/firmware/efi ]; then
+  echo "AGENTIC_OS_EFI=present"
+  found=0
+  for var in /sys/firmware/efi/efivars/SecureBoot-*; do
+    if [ -e "$var" ]; then
+      val=$(od -An -t u1 "$var" | awk '{print $NF}')
+      echo "AGENTIC_OS_SECURE_BOOT_EFIVAR=$val"
+      echo "AGENTIC_OS_SECURE_BOOT_PATH=$var"
+      if [ "$val" = "1" ]; then
+        echo "AGENTIC_OS_SECURE_BOOT=enabled"
+      else
+        echo "AGENTIC_OS_SECURE_BOOT=disabled"
+      fi
+      found=1
+      break
+    fi
+  done
+  if [ "$found" -eq 0 ]; then
+    echo "AGENTIC_OS_SECURE_BOOT=unknown"
+  fi
+  if command -v mokutil >/dev/null 2>&1; then
+    echo "--- MOKUTIL ---"
+    mokutil --sb-state || true
+  fi
+else
+  echo "AGENTIC_OS_EFI=absent"
+  echo "AGENTIC_OS_SECURE_BOOT=absent"
+fi
+echo "--- SECURE_BOOT_END ---"
+echo "--- FAILED_UNITS_BEGIN ---"
+if systemctl --failed --no-legend --no-pager --plain 2>/tmp/agentic-systemctl.err; then
+  echo "--- FAILED_UNITS_OBSERVABLE ---"
+else
+  echo "--- FAILED_UNITS_UNOBSERVABLE ---"
+  if [ -f /tmp/agentic-systemctl.err ]; then
+    cat /tmp/agentic-systemctl.err
+  fi
+fi
+echo "--- FAILED_UNITS_END ---"
+echo "--- SYSTEM_RUNNING ---"
+systemctl is-system-running --no-pager 2>/dev/null || true
+echo "--- FREE_BEGIN ---"
+free -m
+echo "--- FREE_END ---"
+echo AGENTIC_OS_SMOKE_DONE

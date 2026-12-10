@@ -1,0 +1,55 @@
+#!/bin/sh
+# Second marqueur, après le démarrage effectif de LightDM et de la session.
+# L'unité est After=display-manager.service et ne précède pas LightDM.
+# On écrit sur ttyS0 sans en faire le terminal de contrôle : serial-getty
+# envoie SIGHUP au groupe qui a ouvert le port, et setsid fait sortir le
+# PID principal, ce qui pousse systemd à tuer le cgroup.
+trap '' HUP
+
+say() {
+  printf '%s\n' "$1" | python3 -c 'import os,sys; fd=os.open("/dev/ttyS0", os.O_WRONLY|os.O_APPEND|os.O_NOCTTY); os.write(fd, sys.stdin.buffer.read()); os.close(fd)'
+}
+
+lightdm_state() {
+  timeout 3 systemctl is-active lightdm 2>/dev/null || echo absent
+}
+
+lightdm_active() {
+  state=$(lightdm_state)
+  if [ "$state" = "active" ]; then
+    return 0
+  fi
+  state=$(timeout 3 systemctl is-active display-manager 2>/dev/null || echo absent)
+  [ "$state" = "active" ]
+}
+
+session_visible() {
+  # xfwm4 et le curseur arrivent avant le fond d'écran. xfdesktop peint
+  # les icônes (Home, Trash, Install Xubuntu).
+  command -v pgrep >/dev/null 2>&1 || return 1
+  pgrep -x xfce4-panel >/dev/null 2>&1 || return 1
+  pgrep -x xfdesktop >/dev/null 2>&1 || return 1
+  return 0
+}
+
+say "AGENTIC_OS_SESSION_WAIT debut"
+waited=0
+limit=1200
+while [ "$waited" -lt "$limit" ]; do
+  if lightdm_active && session_visible; then
+    say "AGENTIC_OS_LIGHTDM=active"
+    say "AGENTIC_OS_SESSION_WAIT trouvee secondes=$waited"
+    sleep 20
+    say "AGENTIC_OS_SESSION_MARKER"
+    exit 0
+  fi
+  sleep 5
+  waited=$((waited + 5))
+  if [ $((waited % 30)) -eq 0 ]; then
+    procs=$(ps -eo comm= 2>/dev/null | grep -E 'xfce|lightdm|Xorg|xfdesktop|xfwm' | tr '\n' ' ' || true)
+    say "AGENTIC_OS_SESSION_WAIT secondes=$waited lightdm=$(lightdm_state) procs=${procs:-aucun}"
+  fi
+done
+say "AGENTIC_OS_LIGHTDM=$(lightdm_state)"
+say "AGENTIC_OS_SESSION_ABSENT"
+exit 1
