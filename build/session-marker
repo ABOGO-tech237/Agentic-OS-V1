@@ -79,6 +79,11 @@ ia_restart() {
   polls=0
   while [ "$polls" -lt 90 ]; do
     if curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8088/health; then
+      # /health a répondu. On arrête proprement : le 4B chargé
+      # sature le CPU et la capture VGA reste noire. Le relancement
+      # sans attente est fait par release_assistant.
+      runuser -u "$ia_user" -- env XDG_RUNTIME_DIR="/run/user/$ia_uid" \
+        systemctl --user stop emperor-ia-server.service || true
       emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=yes"
       return
     fi
@@ -99,6 +104,14 @@ release_assistant() {
   sleep 20
   if [ "$stopped" = 1 ]; then
     ia_restart
+    # Relance sans attendre /health : la capture a les 20 s du harnais
+    # pendant que le modèle se recharge, comme avant le contrôle /health.
+    ia_user=$(ps -eo user=,comm= | awk '$2=="xfce4-session" || $2=="xfce4-panel" {print $1; exit}')
+    if [ -n "$ia_user" ] && [ "$ia_user" != root ]; then
+      ia_uid=$(id -u "$ia_user")
+      runuser -u "$ia_user" -- env XDG_RUNTIME_DIR="/run/user/$ia_uid" \
+        systemctl --user start emperor-ia-server.service || true
+    fi
   else
     emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=not-stopped"
   fi
