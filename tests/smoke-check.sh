@@ -94,6 +94,51 @@ if [[ "${AGENTIC_REQUIRE_SECURE_BOOT:-0}" == "1" ]]; then
     note "ECHEC Secure Boot non activé dans /sys/firmware/efi"
     fail=1
   fi
+  if grep -qx "AGENTIC_OS_SECURE_BOOT_EFIVAR=1" "$SERIAL"; then
+    note "efivar brut : AGENTIC_OS_SECURE_BOOT_EFIVAR=1"
+  else
+    note "ECHEC ligne brute AGENTIC_OS_SECURE_BOOT_EFIVAR=1 absente"
+    fail=1
+  fi
+fi
+
+case "${AGENTIC_EXPECT_EFI:-}" in
+  present|absent)
+    if grep -qx "AGENTIC_OS_EFI=${AGENTIC_EXPECT_EFI}" "$SERIAL"; then
+      note "EFI : ${AGENTIC_EXPECT_EFI}"
+    else
+      note "ECHEC EFI attendu ${AGENTIC_EXPECT_EFI}"
+      fail=1
+    fi
+    other=present
+    if [[ "${AGENTIC_EXPECT_EFI}" == "present" ]]; then
+      other=absent
+    fi
+    if grep -qx "AGENTIC_OS_EFI=${other}" "$SERIAL"; then
+      note "ECHEC EFI ${other} alors que ${AGENTIC_EXPECT_EFI} est exigé"
+      fail=1
+    fi
+    ;;
+  *)
+    note "ECHEC AGENTIC_EXPECT_EFI invalide (${AGENTIC_EXPECT_EFI:-vide})"
+    fail=1
+    ;;
+esac
+
+cmdline_line=""
+if grep -q '^AGENTIC_OS_CMDLINE=' "$SERIAL"; then
+  cmdline_line=$(grep -m1 '^AGENTIC_OS_CMDLINE=' "$SERIAL")
+fi
+cmdline_value=${cmdline_line#AGENTIC_OS_CMDLINE=}
+if [[ -z "$cmdline_line" || -z "$cmdline_value" ]]; then
+  note "ECHEC /proc/cmdline absent du journal invité"
+  fail=1
+else
+  note "cmdline invité : ${cmdline_value}"
+  if printf '%s\n' "$cmdline_value" | grep -qE '(^|[[:space:]])(mitigations=off|fsck\.mode=skip)([[:space:]]|$)'; then
+    note "ECHEC cmdline invité : (mitigations=off|fsck.mode=skip)"
+    fail=1
+  fi
 fi
 
 section=$(awk '

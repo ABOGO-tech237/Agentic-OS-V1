@@ -7,6 +7,9 @@ echo "--- MARKER ---"
 cat /etc/agentic-os-build
 echo "--- KERNEL ---"
 uname -r
+echo "--- CMDLINE_BEGIN ---"
+printf 'AGENTIC_OS_CMDLINE=%s\n' "$(cat /proc/cmdline)"
+echo "--- CMDLINE_END ---"
 echo "--- SECURE_BOOT_BEGIN ---"
 if [ -d /sys/firmware/efi ]; then
   echo "AGENTIC_OS_EFI=present"

@@ -16,9 +16,9 @@ Fournir un bureau reproductible et libre, capable de faire tourner des agents su
 
 ## Documentation
 
-- `docs/decisions.md` — décisions ADR-001 à ADR-007
-- `docs/lots.md` — lot A et points reportés
+- `docs/decisions.md` — décisions ADR-001 à ADR-008
+- `docs/lots.md` — lots A et A2, et points reportés
 
 ## Intégration continue
 
-Le workflow `.github/workflows/build-iso.yml` part sur une pull request vers `develop` et sur `workflow_dispatch`. Un push sur `develop` ne le relance pas.
+`.github/workflows/build-iso.yml` construit l'ISO, vérifie la chaîne UEFI signée, puis démarre en BIOS, UEFI et UEFI Secure Boot. `.github/workflows/security-checks.yml` fait les contrôles statiques. Les deux partent sur une pull request vers `develop` et sur `workflow_dispatch`. Un push sur `develop` ne les relance pas.

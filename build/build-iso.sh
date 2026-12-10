@@ -353,14 +353,34 @@ stat -c 'squashfs_octets=%s' "$EXTRACT/casper/$TOP"
 log "ajout de console=ttyS0,115200n8"
 python3 "$SCRIPT_DIR/iso_tools.py" patch-tree "$EXTRACT"
 log_df "après modification GRUB/isolinux"
-forbidden=$(grep -R -n -E 'mitigations=off|fsck\.mode=skip' \
-  "$EXTRACT/boot/grub" "$EXTRACT/isolinux" 2>/dev/null || true)
-if [[ -n "$forbidden" ]]; then
-  log "cmdline interdite : mitigations=off ou fsck.mode=skip"
+cmdline_dirs=()
+if [[ -d "$EXTRACT/boot/grub" ]]; then
+  cmdline_dirs+=("$EXTRACT/boot/grub")
+fi
+if [[ -d "$EXTRACT/isolinux" ]]; then
+  cmdline_dirs+=("$EXTRACT/isolinux")
+fi
+if [[ ${#cmdline_dirs[@]} -eq 0 ]]; then
+  log "aucun répertoire boot/grub ou isolinux à contrôler"
+  exit 1
+fi
+# grep renvoie 1 quand il n'y a aucune occurrence : c'est le succès.
+# Un autre code (répertoire illisible, erreur de grep) arrête le build.
+set +e
+forbidden=$(grep -R -n -E 'mitigations=off|fsck\.mode=skip' "${cmdline_dirs[@]}")
+grep_rc=$?
+set -e
+if [[ "$grep_rc" -eq 0 ]]; then
+  log "cmdline interdite : (mitigations=off|fsck.mode=skip)"
   printf '%s\n' "$forbidden" >&2
   exit 1
 fi
-log "cmdline sans mitigations=off ni fsck.mode=skip"
+if [[ "$grep_rc" -ne 1 ]]; then
+  log "contrôle de cmdline en échec (grep code ${grep_rc})"
+  printf '%s\n' "$forbidden" >&2
+  exit 1
+fi
+log "cmdline sans (mitigations=off|fsck.mode=skip)"
 
 rm -f "$EXTRACT/boot.catalog" "$EXTRACT/md5sum.txt"
 log "régénération de md5sum.txt"

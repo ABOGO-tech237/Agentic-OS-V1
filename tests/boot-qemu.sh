@@ -98,8 +98,18 @@ set -e
 echo "harness_exit=$HARNESS"
 
 export AGENTIC_EXPECT_KERNEL="${AGENTIC_EXPECT_KERNEL:-7.0.0-30-generic}"
+case "$MODE" in
+  bios)
+    export AGENTIC_EXPECT_EFI=absent
+    ;;
+  uefi|uefi-sb)
+    export AGENTIC_EXPECT_EFI=present
+    ;;
+esac
 if [[ "$MODE" == "uefi-sb" ]]; then
   export AGENTIC_REQUIRE_SECURE_BOOT=1
+else
+  export AGENTIC_REQUIRE_SECURE_BOOT=0
 fi
 set +e
 bash "$SCRIPT_DIR/smoke-check.sh" \

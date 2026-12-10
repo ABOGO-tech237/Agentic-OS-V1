@@ -66,3 +66,12 @@ Conséquence : les poids ne sont pas dans ce dépôt (volume, licence des poids 
 Tous les fichiers de ce dépôt sont sous la GNU GPL version 3 uniquement. Le texte officiel est le fichier `LICENSE`.
 
 Conséquence : une contribution doit pouvoir être distribuée sous GPL v3. Les exceptions propriétaires (Cursor, poids des modèles) restent hors du dépôt.
+
+## ADR-008 — Contrôles de sécurité dans le job qui construit l'ISO
+
+- Statut : accepté
+- Date : 2026-12-10
+
+Les contrôles statiques (cmdline, comptes, paquets, pare-feu, références non signées, secrets, shellcheck) sont un workflow séparé. La vérification cryptographique du shim, de GRUB et du noyau lit l'ISO déjà produite, dans le même job que les trois démarrages. Les actions sont épinglées par empreinte SHA. Les workflows n'ont que `contents: read`, ne citent aucun secret, et ne partent pas sur un push.
+
+Conséquence : il n'y a pas de second build, pas d'artefact ISO, pas de quatrième boot QEMU. L'activation d'ufw reste ADR-005. Le détail et les écarts avec la proposition initiale sont dans la section Lot A2 de `docs/lots.md`.
