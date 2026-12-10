@@ -169,11 +169,7 @@ else
             critical=1
           fi
         done
-        if [[ "$unit" == "zfs-share.service" && "${AGENTIC_OFFLINE:-0}" == 1 ]]; then
-          note "  exception connue hors réseau $unit"
-          continue
-        fi
-        if [[ "$unit" == "zfs-share.service" || "$critical" -eq 1 ]]; then
+        if [[ "$critical" -eq 1 ]]; then
           note "  CRITIQUE $unit"
           local_fail=1
         else

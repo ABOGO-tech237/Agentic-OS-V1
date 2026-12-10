@@ -289,7 +289,7 @@ Branche `features/B3-durcissement`. Les preuves B2 et lot C restent exigées sur
 - Les délais Cursor de la doc sont ceux du minuteur (90 s, puis 15 min) et du compteur du script (60 s doublés jusqu'à 3840 s).
 - L'autotest du chroot lit le bloc d'upgrade, pas le texte de l'autotest. `apt-mark showhold` sans `|| true`.
 - Le SHA256 de l'ISO source Xubuntu, relu dans `SHA256SUMS` le 2026-12-10, est toujours `f057788b4597321fd13b8daa54fd4492de1b39a1c35372e7fa8d73f77dc109ff`. La taille de l'ISO produite n'est plus figée dans cette page.
-- `zfs-share.service` en échec est critique sur un boot avec réseau, et nommé comme exception seulement hors réseau.
+- `zfs-share.service` est masqué quand l'unité est dans l'image : il échouait au boot live, réseau ou pas, et n'était qu'une exception.
 - `LLAMA_ARG_*` est effacé avant `exec`. `llama-server.service` du paquet Ubuntu est masqué. Un second `start-server` lâche le verrou s'il est déjà pris. Un modèle qui est un lien, ou dont l'inode change entre le hash et l'exec, est refusé. `apparmor_parser -QTK` échoue le `postinst`. L'autotest d'écriture couvre un stdin vide et `decision=non` dans `actions.log`.
 
 ### Reporté

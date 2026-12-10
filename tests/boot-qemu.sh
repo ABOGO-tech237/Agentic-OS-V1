@@ -111,11 +111,6 @@ if [[ "$MODE" == "uefi-sb" ]]; then
 else
   export AGENTIC_REQUIRE_SECURE_BOOT=0
 fi
-if [[ "$MODE" == "offline" ]]; then
-  export AGENTIC_OFFLINE=1
-else
-  export AGENTIC_OFFLINE=0
-fi
 if [[ "$MODE" == "noci" ]]; then
   export AGENTIC_EXPECT_CI_PROBE=skipped
 else

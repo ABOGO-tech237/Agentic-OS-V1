@@ -386,6 +386,14 @@ if ! grep -q '^DEFAULT_INPUT_POLICY="DROP"' "$ROOTFS/etc/default/ufw"; then
   exit 1
 fi
 
+# zfs-share échoue au boot live (rien à exporter) et était avalé comme
+# exception, y compris hors réseau. On le masque s'il est dans l'image.
+if [[ -e "$ROOTFS/usr/lib/systemd/system/zfs-share.service" || -e "$ROOTFS/lib/systemd/system/zfs-share.service" ]]; then
+  mkdir -p "$ROOTFS/etc/systemd/system"
+  ln -sfn /dev/null "$ROOTFS/etc/systemd/system/zfs-share.service"
+  log "zfs-share.service masqué"
+fi
+
 for pkg in emperor-menu emperor-themes emperor-config emperor-updater \
   xfce4-terminal docker.io vlc calamares ufw apparmor curl; do
   if ! chroot "$ROOTFS" dpkg-query -W -f='${Status}' "$pkg" | grep -q 'install ok installed'; then
