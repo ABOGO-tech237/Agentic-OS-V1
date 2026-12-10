@@ -1,0 +1,33 @@
+#include <tunables/global>
+
+/usr/bin/llama-server {
+  #include <abstractions/base>
+  #include <abstractions/nameservice>
+
+  /usr/bin/llama-server mr,
+  /usr/lib/** mr,
+  /lib/** mr,
+  /usr/libexec/emperor-ia/** r,
+  /usr/share/emperor-ia/** r,
+  /usr/share/emperor-ia/models/** m,
+  @{HOME}/.local/share/emperor-ia/** r,
+  @{HOME}/.local/share/emperor-ia/api-key r,
+  # setup --model-dir peut placer le GGUF hors du dossier par défaut
+  # (cache du banc). Lecture et mmap seulement.
+  /home/**/*.gguf r,
+  /home/**/*.gguf m,
+  /root/**/*.gguf r,
+  /root/**/*.gguf m,
+  /proc/cpuinfo r,
+  /proc/meminfo r,
+  /proc/stat r,
+  /sys/devices/system/cpu/** r,
+  /sys/devices/system/node/** r,
+  /dev/shm/** rwm,
+  /dev/urandom r,
+  /tmp/** rw,
+
+  network inet stream,
+  network inet dgram,
+  network unix stream,
+}

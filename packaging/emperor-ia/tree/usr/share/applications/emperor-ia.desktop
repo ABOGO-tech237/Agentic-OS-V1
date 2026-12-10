@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Assistant Emperor
+Name[fr]=Assistant Emperor
+Comment=Assistant IA local dans un terminal
+Comment[fr]=Assistant IA local dans un terminal
+Exec=xfce4-terminal -T "Assistant Emperor" -e "emperor-ia chat"
+Icon=utilities-terminal
+Terminal=false
+Categories=Utility;X-AgenticOS;
+Keywords=ia;llama;qwen;assistant;

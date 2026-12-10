@@ -1,0 +1,28 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: emperor-ia
+Upstream-Contact: Agentic OS <agentic-os@localhost>
+Source: https://github.com/ABOGO-tech237/Agentic-OS-V1
+
+Files: *
+Copyright: 2026 Agentic OS contributors
+License: GPL-3
+ This package is free software; you can redistribute it and/or modify
+ it under the terms of the GNU General Public License version 3 as
+ published by the Free Software Foundation.
+ .
+ On Debian systems, the complete text of the GNU General Public
+ License version 3 can be found in /usr/share/common-licenses/GPL-3.
+
+Files: models
+Copyright: Qwen and Unsloth contributors
+License: Apache-2.0
+ The Qwen3 weights, including the Unsloth Q4_K_M GGUF files
+ Qwen3-4B-Instruct-2507 and Qwen3-1.7B, are under the Apache License 2.0.
+ https://www.apache.org/licenses/LICENSE-2.0
+ .
+ On Debian systems, the complete text of the Apache License 2.0 can be
+ found in /usr/share/common-licenses/Apache-2.0.
+ .
+ These weights are not files of the emperor-ia binary package. The ISO
+ build copies them to /usr/share/emperor-ia/models/ (see MODELS.NOTICE).
+ The emperor-ia code remains GPL-3.

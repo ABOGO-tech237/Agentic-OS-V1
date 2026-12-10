@@ -1,0 +1,5 @@
+title = "Agentic OS"
+
+[allowlist]
+description = "Empreinte publique du commit du tag llama.cpp b8681, utilisée un temps comme clé de cache. Ce n'est pas un secret."
+regexes = ['''llama-cpp-b8681-506200cf8b5c8419ce97d16dc8c50f4634e21ebe-x86-64-v2''']

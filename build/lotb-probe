@@ -65,10 +65,24 @@ fi
 
 echo "--- LOTB_BEGIN ---"
 
-status_text=$(timeout 10 ufw status verbose 2>/dev/null || true)
+# ufw status peut dépasser 10 s quand llama-server charge un GGUF.
+# On relit jusqu'à voir la ligne Default, sans changer le critère deny.
+status_text=""
+ufw_try=0
+while [ "$ufw_try" -lt 6 ]; do
+  status_text=$(timeout 20 ufw status verbose 2>/dev/null || true)
+  if printf '%s\n' "$status_text" | grep -q 'Default:'; then
+    break
+  fi
+  ufw_try=$((ufw_try + 1))
+  sleep 3
+done
 case "$(ufw_incoming_from_status "$status_text")" in
   deny) echo "AGENTIC_OS_UFW_INCOMING=deny" ;;
-  *) echo "AGENTIC_OS_UFW_INCOMING=other" ;;
+  *)
+    echo "AGENTIC_OS_UFW_INCOMING=other"
+    echo "AGENTIC_OS_UFW_STATUS_RAW=$(printf '%s' "$status_text" | tr '\n' ' ' | cut -c 1-160)"
+    ;;
 esac
 
 if pkg_installed snapd || [ -x /usr/bin/snap ] || [ -d /snap ]; then

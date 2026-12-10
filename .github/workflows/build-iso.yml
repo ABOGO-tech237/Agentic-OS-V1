@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     # Trois démarrages TCG (BIOS, UEFI, UEFI Secure Boot), 45 min chacun,
     # dépassent 120 min avec la construction. Plafond porté à 180 min.
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - name: Récupérer le code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -93,6 +93,9 @@ jobs:
       - name: Contrôle du parseur de fumée
         run: bash tests/lotb-smoke-selftest.sh
 
+      - name: Contrôle du parseur de la couche IA
+        run: bash tests/lotc-smoke-selftest.sh
+
       - name: Résoudre l'ISO source
         run: |
           set -euo pipefail
@@ -146,6 +149,23 @@ jobs:
           path: cache/emperor-source.zip
           key: emperor-xfce-source-c027abcd1b7157be6cdf4208ea9820b0cac6361f5ef8b168033716da4f14bf7b
 
+      - name: Restaurer le cache des modèles
+        id: models-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: cache/models
+          key: qwen-gguf-${{ hashFiles('packaging/emperor-ia/tree/usr/share/emperor-ia/models.pin') }}
+
+      - name: Télécharger ou revérifier les modèles
+        run: bash build/fetch-models.sh "$PWD/cache/models"
+
+      - name: Enregistrer le cache des modèles
+        if: steps.models-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: cache/models
+          key: qwen-gguf-${{ hashFiles('packaging/emperor-ia/tree/usr/share/emperor-ia/models.pin') }}
+
       - name: Construire l'ISO
         run: |
           set -euo pipefail
@@ -163,6 +183,8 @@ jobs:
             --sums "$SUMS_FILE" \
             --sums-sig "$SUMS_SIG" \
             --emperor-zip "$PWD/cache/emperor-source.zip" \
+            --models "$PWD/cache/models" \
+            --release-model-cache \
             2>&1 | tee build.log
           sudo chown -R "$USER" out
 
@@ -266,6 +288,17 @@ jobs:
             source-meta/emperor-sha256.txt
             source-meta/emperor.status
 
+      - name: Publier les preuves couche IA
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lot-c-ia-${{ github.run_id }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            out/lotc-verify.txt
+            out/iso9660-level.txt
+
       - name: Preuves dans le journal
         if: always()
         run: |
@@ -366,5 +399,33 @@ jobs:
           for fw in bios uefi uefi-sb offline; do
             echo "===== LOTB ${fw} ====="
             awk '/--- LOTB_BEGIN ---/,/--- LOTB_END ---/' "results/serial-${fw}.log" 2>/dev/null || echo "(journal ${fw} absent)"
+          done
+          exit 0
+
+      - name: Preuves couche IA dans le journal
+        if: always()
+        run: |
+          set +e
+          {
+            echo "## Preuves couche IA"
+            echo
+            echo '```'
+            cat out/lotc-verify.txt 2>/dev/null || echo "(vérification lot C absente)"
+            echo '```'
+            for fw in bios uefi uefi-sb offline; do
+              echo "### Lot C ${fw}"
+              echo '```'
+              awk '/--- LOTC_BEGIN ---/,/--- LOTC_END ---/' "results/serial-${fw}.log" 2>/dev/null || echo "(journal absent)"
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat out/lotc-verify.txt 2>/dev/null || echo "(vérification lot C absente)"
+          echo "===== niveau ISO 9660 ====="
+          cat out/iso9660-level.txt 2>/dev/null || echo "(niveau ISO absent)"
+          for fw in bios uefi uefi-sb offline; do
+            echo "===== LOTC ${fw} ====="
+            awk '/--- LOTC_BEGIN ---/,/--- LOTC_END ---/' "results/serial-${fw}.log" 2>/dev/null || echo "(journal ${fw} absent)"
+            echo "===== mémoire et relance ${fw} ====="
+            grep -E 'AGENTIC_OS_EMPEROR_IA_GUEST_MEM|AGENTIC_OS_EMPEROR_IA_RESTARTED|AGENTIC_OS_EMPEROR_IA_SLOTS|AGENTIC_OS_CI_PROBE' "results/serial-${fw}.log" 2>/dev/null || echo "(lignes absentes ${fw})"
           done
           exit 0

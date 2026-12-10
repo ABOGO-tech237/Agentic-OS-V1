@@ -1,0 +1,14 @@
+#!/bin/sh
+# Charge les profils dans le noyau. Le postinst du chroot ne peut pas
+# le faire : securityfs n'y est pas monté.
+set -e
+parser=""
+if [ -x /usr/sbin/apparmor_parser ]; then
+  parser=/usr/sbin/apparmor_parser
+elif [ -x /sbin/apparmor_parser ]; then
+  parser=/sbin/apparmor_parser
+else
+  echo "apparmor_parser absent" >&2
+  exit 1
+fi
+exec "$parser" -r /etc/apparmor.d/usr.bin.llama-server /etc/apparmor.d/emperor-ia

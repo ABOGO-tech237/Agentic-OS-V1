@@ -1,0 +1,105 @@
+# Banc de la couche IA. pull_request vers develop et workflow_dispatch.
+# Pas de push. Actions épinglées par SHA. contents: read. Aucun secret.
+name: Banc IA locale
+
+on:
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Construire emperor-ia
+        run: bash build/package-emperor-ia.sh "$PWD/out/debs-ia"
+
+      - name: Restaurer le cache du moteur
+        id: llama-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: cache/llama-cpp-agentic_8681_amd64.deb
+          key: llama-engine-b8681-v2-${{ hashFiles('build/ensure-llama.sh') }}
+
+      - name: Fournir llama-server
+        run: bash build/ensure-llama.sh "$PWD/cache/llama-cpp-agentic_8681_amd64.deb"
+
+      - name: Enregistrer le cache du moteur
+        if: steps.llama-cache.outputs.cache-hit != 'true' && hashFiles('cache/llama-cpp-agentic_8681_amd64.deb') != ''
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: cache/llama-cpp-agentic_8681_amd64.deb
+          key: llama-engine-b8681-v2-${{ hashFiles('build/ensure-llama.sh') }}
+
+      - name: Installer emperor-ia
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends "$PWD/out/debs-ia/emperor-ia_0.3.0_all.deb"
+          emperor-ia --version
+          test -L /usr/lib/systemd/user/default.target.wants/emperor-ia-server.service
+
+      - name: Autotests sans modèle
+        run: |
+          set -euo pipefail
+          emperor-ia self-test
+          bash /usr/libexec/emperor-ia/start-server --self-test
+          bash /usr/libexec/emperor-ia/privileged --self-test
+
+      - name: Restaurer le cache des modèles
+        id: models-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: cache/models
+          key: qwen-gguf-${{ hashFiles('packaging/emperor-ia/tree/usr/share/emperor-ia/models.pin') }}
+
+      - name: Télécharger ou revérifier les modèles
+        run: |
+          set -euo pipefail
+          mkdir -p cache/models
+          emperor-ia setup --download --model 1.7b --model-dir "$PWD/cache/models" --no-service
+          emperor-ia setup --download --model 4b --model-dir "$PWD/cache/models" --no-service
+          bash build/check-models.sh "$PWD/cache/models" /usr/share/emperor-ia/models.pin \
+            | tee cache/models/verification.txt
+          {
+            echo "## Modèles"
+            echo
+            echo '```'
+            cat cache/models/verification.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Enregistrer le cache des modèles
+        if: steps.models-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: cache/models
+          key: qwen-gguf-${{ hashFiles('packaging/emperor-ia/tree/usr/share/emperor-ia/models.pin') }}
+
+      - name: Mesurer et vérifier les outils
+        run: python3 tests/ai-bench.py "$PWD/cache/models" "$PWD/results/ai-bench"
+
+      - name: Publier le banc
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lot-c-bench-${{ github.run_id }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            results/ai-bench/
+            cache/models/verification.txt

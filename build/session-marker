@@ -4,10 +4,24 @@
 # On écrit sur ttyS0 sans en faire le terminal de contrôle : serial-getty
 # envoie SIGHUP au groupe qui a ouvert le port, et setsid fait sortir le
 # PID principal, ce qui pousse systemd à tuer le cgroup.
+# Hors CI (pas de credential agentic.ci), le script sort tout de suite.
 trap '' HUP
 
 say() {
   printf '%s\n' "$1" | python3 -c 'import os,sys; fd=os.open("/dev/ttyS0", os.O_WRONLY|os.O_APPEND|os.O_NOCTTY); os.write(fd, sys.stdin.buffer.read()); os.close(fd)'
+}
+
+emit() {
+  if [ "${AGENTIC_EMIT_STDOUT:-}" = 1 ]; then
+    printf '%s\n' "$1"
+    return 0
+  fi
+  say "$1"
+}
+
+ci_probe_requested() {
+  dir=${CREDENTIALS_DIRECTORY:-}
+  [ -n "$dir" ] && [ -f "$dir/agentic.ci" ]
 }
 
 lightdm_state() {
@@ -32,36 +46,185 @@ session_visible() {
   return 0
 }
 
-say "AGENTIC_OS_SESSION_WAIT debut"
+run_probes() {
+  if [ -x /usr/local/sbin/agentic-os-lotb-probe ]; then
+    /usr/local/sbin/agentic-os-lotb-probe | while IFS= read -r line; do
+      emit "$line"
+    done
+  else
+    emit "AGENTIC_OS_LOTB_PROBE=absent"
+  fi
+  if [ -x /usr/local/sbin/agentic-os-lotc-probe ]; then
+    /usr/local/sbin/agentic-os-lotc-probe | while IFS= read -r line; do
+      emit "$line"
+    done
+  else
+    emit "AGENTIC_OS_LOTC_PROBE=absent"
+  fi
+}
+
+ia_restart() {
+  ia_user=$(ps -eo user=,comm= | awk '$2=="xfce4-session" || $2=="xfce4-panel" {print $1; exit}')
+  if [ -z "$ia_user" ] || [ "$ia_user" = root ]; then
+    emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=no-user"
+    return
+  fi
+  ia_uid=$(id -u "$ia_user")
+  if runuser -u "$ia_user" -- env XDG_RUNTIME_DIR="/run/user/$ia_uid" \
+    systemctl --user start emperor-ia-server.service; then
+    emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=yes"
+  else
+    emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=failed"
+  fi
+}
+
+# La capture a besoin que le 4B lâche le CPU. On le coupe, on laisse
+# peindre, puis on le relance : il ne reste pas arrêté.
+release_assistant() {
+  stopped=0
+  if command -v pgrep >/dev/null 2>&1 && pgrep -x llama-server >/dev/null 2>&1; then
+    pkill -x llama-server 2>/dev/null || true
+    stopped=1
+  fi
+  sleep 20
+  if [ "$stopped" = 1 ]; then
+    ia_restart
+  else
+    emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=not-stopped"
+  fi
+}
+
+if [ "${1:-}" = "--self-test" ]; then
+  script_dir=$(cd "$(dirname "$0")" && pwd)
+  if [ -f "$script_dir/agentic-os-session.service" ]; then
+    unit=$script_dir/agentic-os-session.service
+  else
+    unit=/etc/systemd/system/agentic-os-session.service
+  fi
+  if ! grep -q '^ConditionCredential=agentic.ci$' "$unit"; then
+    echo "ConditionCredential absente" >&2
+    exit 1
+  fi
+  if ! grep -q '^ImportCredential=agentic.ci$' "$unit"; then
+    echo "ImportCredential absente" >&2
+    exit 1
+  fi
+  harness=$script_dir/../tests/qemu_harness.py
+  if [ ! -f "$harness" ]; then
+    harness=/usr/local/sbin/qemu_harness.py
+  fi
+  python3 - "$harness" <<'PY'
+import argparse
+import importlib.util
+import os
+import sys
+import tempfile
+
+path = sys.argv[1]
+spec = importlib.util.spec_from_file_location("qemu_harness", path)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+needle = "type=11,value=io.systemd.credential:agentic.ci=1"
+tmp = tempfile.mkdtemp()
+vars_path = os.path.join(tmp, "VARS.fd")
+with open(vars_path, "wb") as handle:
+    handle.write(b"x")
+for firmware in ("bios", "offline", "uefi", "uefi-sb"):
+    ns = argparse.Namespace(
+        accel="tcg",
+        memory=7680,
+        smp=2,
+        firmware=firmware,
+        iso="/nonexistent.iso",
+        results=tmp,
+        ovmf_code="/tmp/CODE.fd",
+        ovmf_vars=vars_path,
+    )
+    argv = mod.qemu_argv(ns, "/dev/null", os.path.join(tmp, "monitor.sock"))
+    if needle not in argv:
+        sys.exit(f"credential SMBIOS absente du mode {firmware}")
+print("smbios_ci=ok")
+PY
+  cred=$(mktemp -d)
+  printf '1\n' >"$cred/agentic.ci"
+  state=$(CREDENTIALS_DIRECTORY="$cred" "$0" --credential-state)
+  if [ "$state" != yes ]; then
+    echo "credential présente ignorée" >&2
+    rm -rf "$cred"
+    exit 1
+  fi
+  rm -rf "$cred"
+  state=$(env -u CREDENTIALS_DIRECTORY "$0" --credential-state)
+  if [ "$state" != no ]; then
+    echo "credential absente acceptée" >&2
+    exit 1
+  fi
+  bash -c 'exec -a llama-server sleep 120' &
+  server_pid=$!
+  i=0
+  while [ "$i" -lt 50 ]; do
+    if kill -0 "$server_pid" 2>/dev/null; then
+      break
+    fi
+    i=$((i + 1))
+    sleep 0.1
+  done
+  out=$(env -u CREDENTIALS_DIRECTORY AGENTIC_EMIT_STDOUT=1 "$0" || true)
+  if ! kill -0 "$server_pid" 2>/dev/null; then
+    echo "le service a été arrêté sans credential" >&2
+    exit 1
+  fi
+  kill "$server_pid" 2>/dev/null || true
+  wait "$server_pid" 2>/dev/null || true
+  if ! printf '%s\n' "$out" | grep -qx 'AGENTIC_OS_CI_PROBE=skipped'; then
+    echo "la sonde n'a pas annoncé son saut : $out" >&2
+    exit 1
+  fi
+  if printf '%s\n' "$out" | grep -q 'LOTC_BEGIN'; then
+    echo "la sonde a tourné sans credential" >&2
+    exit 1
+  fi
+  echo "AGENTIC_OS_CI_PROBE=skipped"
+  echo "AGENTIC_OS_EMPEROR_IA_STILL_ACTIVE=yes"
+  echo "session-marker autotest ok"
+  exit 0
+fi
+
+if [ "${1:-}" = "--credential-state" ]; then
+  if ci_probe_requested; then
+    echo yes
+  else
+    echo no
+  fi
+  exit 0
+fi
+
+if ! ci_probe_requested; then
+  emit "AGENTIC_OS_CI_PROBE=skipped"
+  exit 0
+fi
+
+emit "AGENTIC_OS_SESSION_WAIT debut"
 waited=0
 limit=1200
 while [ "$waited" -lt "$limit" ]; do
   if lightdm_active && session_visible; then
-    say "AGENTIC_OS_LIGHTDM=active"
-    say "AGENTIC_OS_SESSION_WAIT trouvee secondes=$waited"
-    if [ -x /usr/local/sbin/agentic-os-lotb-probe ]; then
-      /usr/local/sbin/agentic-os-lotb-probe | while IFS= read -r line; do
-        say "$line"
-      done
-    else
-      say "AGENTIC_OS_LOTB_PROBE=absent"
-    fi
-    sleep 20
-    say "AGENTIC_OS_SESSION_MARKER"
+    emit "AGENTIC_OS_LIGHTDM=active"
+    emit "AGENTIC_OS_SESSION_WAIT trouvee secondes=$waited"
+    run_probes
+    release_assistant
+    emit "AGENTIC_OS_SESSION_MARKER"
     exit 0
   fi
   sleep 5
   waited=$((waited + 5))
   if [ $((waited % 30)) -eq 0 ]; then
     procs=$(ps -eo comm= 2>/dev/null | grep -E 'xfce|lightdm|Xorg|xfdesktop|xfwm' | tr '\n' ' ' || true)
-    say "AGENTIC_OS_SESSION_WAIT secondes=$waited lightdm=$(lightdm_state) procs=${procs:-aucun}"
+    emit "AGENTIC_OS_SESSION_WAIT secondes=$waited lightdm=$(lightdm_state) procs=${procs:-aucun}"
   fi
 done
-say "AGENTIC_OS_LIGHTDM=$(lightdm_state)"
-if [ -x /usr/local/sbin/agentic-os-lotb-probe ]; then
-  /usr/local/sbin/agentic-os-lotb-probe | while IFS= read -r line; do
-    say "$line"
-  done
-fi
-say "AGENTIC_OS_SESSION_ABSENT"
+emit "AGENTIC_OS_LIGHTDM=$(lightdm_state)"
+run_probes
+release_assistant
+emit "AGENTIC_OS_SESSION_ABSENT"
 exit 1

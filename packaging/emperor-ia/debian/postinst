@@ -1,0 +1,22 @@
+#!/bin/sh
+# Charge les profils AppArmor. N'active pas le service utilisateur :
+# il reste arrêté tant que emperor-ia setup n'a pas de modèle.
+set -e
+
+if [ "$1" = "configure" ]; then
+  parser=""
+  if [ -x /sbin/apparmor_parser ]; then
+    parser=/sbin/apparmor_parser
+  elif [ -x /usr/sbin/apparmor_parser ]; then
+    parser=/usr/sbin/apparmor_parser
+  fi
+  if [ -n "$parser" ]; then
+    for profile in /etc/apparmor.d/usr.bin.llama-server /etc/apparmor.d/emperor-ia; do
+      if [ -f "$profile" ]; then
+        "$parser" -r -W "$profile" || true
+      fi
+    done
+  fi
+fi
+
+exit 0

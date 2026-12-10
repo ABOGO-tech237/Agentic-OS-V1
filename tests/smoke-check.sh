@@ -259,6 +259,62 @@ else
   expect_lotb AGENTIC_OS_HOLDS none
 fi
 
+lotc=$(awk '
+  BEGIN {block=""}
+  $0=="--- LOTC_BEGIN ---" {buf=""; p=1; next}
+  $0=="--- LOTC_END ---" {p=0; block=buf; next}
+  p {buf=buf $0 "\n"}
+  END {printf "%s", block}
+' "$SERIAL" || true)
+expect_lotc() {
+  local key=$1 val=$2 got
+  if grep -qx "${key}=${val}" <<<"$lotc"; then
+    note "$key=$val"
+  else
+    got=$(grep -m1 "^${key}=" <<<"$lotc" || true)
+    note "ECHEC ${key} attendu ${val} (${got:-ligne absente})"
+    fail=1
+  fi
+}
+if [[ -z "$lotc" ]]; then
+  note "ECHEC section lot C absente"
+  fail=1
+else
+  expect_lotc AGENTIC_OS_LLAMA_SERVER present
+  expect_lotc AGENTIC_OS_EMPEROR_IA installed
+  expect_lotc AGENTIC_OS_EMPEROR_IA_VERSION 0.3.0
+  expect_lotc AGENTIC_OS_EMPEROR_IA_UNIT installed
+  expect_lotc AGENTIC_OS_EMPEROR_IA_ENABLED yes
+  expect_lotc AGENTIC_OS_EMPEROR_IA_ACTIVE active
+  expect_lotc AGENTIC_OS_EMPEROR_IA_MODEL present
+  expect_lotc AGENTIC_OS_EMPEROR_IA_SHA ok
+  expect_lotc AGENTIC_OS_EMPEROR_IA_REPLY 200
+  expect_lotc AGENTIC_OS_EMPEROR_IA_DESKTOP present
+  expect_lotc AGENTIC_OS_APPARMOR_LLAMA_KERNEL "/usr/bin/llama-server (enforce)"
+  expect_lotc AGENTIC_OS_APPARMOR_IA_KERNEL "emperor-ia (enforce)"
+  expect_lotc AGENTIC_OS_APPARMOR_LLAMA enforce
+  expect_lotc AGENTIC_OS_APPARMOR_IA enforce
+  expect_lotc AGENTIC_OS_EMPEROR_IA_API_FLAGS present
+  expect_lotc AGENTIC_OS_EMPEROR_IA_CMDLINE_KEY absent
+  guest_mem=$(grep -m1 '^AGENTIC_OS_EMPEROR_IA_GUEST_MEM=' <<<"$lotc" || true)
+  if printf '%s\n' "$guest_mem" | grep -Eq '^AGENTIC_OS_EMPEROR_IA_GUEST_MEM=MemAvailable_KiB=[0-9]+ rss_kio=[0-9]+$'; then
+    note "$guest_mem"
+  else
+    note "ECHEC AGENTIC_OS_EMPEROR_IA_GUEST_MEM attendu MemAvailable_KiB et rss_kio (${guest_mem:-ligne absente})"
+    fail=1
+  fi
+  slots=$(grep -m1 '^AGENTIC_OS_EMPEROR_IA_SLOTS=' <<<"$lotc" || true)
+  slots_code=${slots#AGENTIC_OS_EMPEROR_IA_SLOTS=}
+  if printf '%s' "$slots_code" | grep -Eq '^[0-9]+$' && [[ "$slots_code" != "200" ]]; then
+    note "AGENTIC_OS_EMPEROR_IA_SLOTS=$slots_code"
+  else
+    note "ECHEC AGENTIC_OS_EMPEROR_IA_SLOTS attendu un échec HTTP (${slots:-ligne absente})"
+    fail=1
+  fi
+  expect_lotc AGENTIC_OS_WHISPER absent
+  expect_lotc AGENTIC_OS_PIPER absent
+fi
+
 if [[ -n "$PNG" ]]; then
   if [[ ! -s "$PNG" ]]; then
     note "ECHEC capture absente : $PNG"

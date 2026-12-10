@@ -1,0 +1,241 @@
+#!/bin/sh
+# Preuves du lot C, lues par tests/smoke-check.sh. Le script observe.
+
+pkg_installed() {
+  dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'
+}
+
+# Mode réel lu dans le noyau. Le texte du fichier /etc/apparmor.d ne suffit pas :
+# un profil non chargé, ou chargé en complain, ne doit pas être annoncé enforce.
+kernel_line() {
+  name=$1
+  file=$2
+  if [ ! -r "$file" ]; then
+    echo absent
+    return
+  fi
+  awk -v name="$name" '
+    {
+      mode = $NF
+      prof = $0
+      sub(/[[:space:]]+\([^)]+\)$/, "", prof)
+      if (prof == name) {
+        print prof " " mode
+        found = 1
+        exit
+      }
+    }
+    END { if (!found) print "absent" }
+  ' "$file"
+}
+
+kernel_mode() {
+  line=$1
+  case "$line" in
+    absent) echo absent ;;
+    *" (enforce)") echo enforce ;;
+    *" (complain)") echo complain ;;
+    *" (unconfined)") echo unconfined ;;
+    *) echo other ;;
+  esac
+}
+
+if [ "${1:-}" = "--self-test" ]; then
+  tmp=$(mktemp)
+  printf '%s\n' '/usr/bin/llama-server (enforce)' 'emperor-ia (enforce)' >"$tmp"
+  got=$(kernel_line /usr/bin/llama-server "$tmp")
+  if [ "$got" != "/usr/bin/llama-server (enforce)" ]; then
+    echo "ligne enforce non lue : $got" >&2
+    rm -f "$tmp"
+    exit 1
+  fi
+  printf '%s\n' 'emperor-ia (complain)' >"$tmp"
+  if [ "$(kernel_mode "$(kernel_line emperor-ia "$tmp")")" != complain ]; then
+    echo "complain non reconnu" >&2
+    rm -f "$tmp"
+    exit 1
+  fi
+  printf '%s\n' 'emperor-ia (unconfined)' >"$tmp"
+  if [ "$(kernel_mode "$(kernel_line emperor-ia "$tmp")")" != unconfined ]; then
+    echo "unconfined non reconnu" >&2
+    rm -f "$tmp"
+    exit 1
+  fi
+  if [ "$(kernel_line emperor-ia /nonexistent)" != absent ]; then
+    echo "un profil non chargé n'est pas absent" >&2
+    rm -f "$tmp"
+    exit 1
+  fi
+  rm -f "$tmp"
+  echo "lotc-probe autotest ok"
+  exit 0
+fi
+
+echo "--- LOTC_BEGIN ---"
+
+if [ -x /usr/bin/llama-server ]; then
+  echo "AGENTIC_OS_LLAMA_SERVER=present"
+else
+  echo "AGENTIC_OS_LLAMA_SERVER=absent"
+fi
+
+if [ -x /usr/bin/emperor-ia ]; then
+  echo "AGENTIC_OS_EMPEROR_IA=installed"
+else
+  echo "AGENTIC_OS_EMPEROR_IA=absent"
+fi
+
+ver=$(/usr/bin/emperor-ia --version 2>/dev/null | awk '{print $2}')
+if [ -n "$ver" ]; then
+  echo "AGENTIC_OS_EMPEROR_IA_VERSION=$ver"
+else
+  echo "AGENTIC_OS_EMPEROR_IA_VERSION=absent"
+fi
+
+if [ -f /usr/lib/systemd/user/emperor-ia-server.service ]; then
+  echo "AGENTIC_OS_EMPEROR_IA_UNIT=installed"
+else
+  echo "AGENTIC_OS_EMPEROR_IA_UNIT=absent"
+fi
+
+if [ -e /usr/lib/systemd/user/default.target.wants/emperor-ia-server.service ] \
+  || [ -e /etc/systemd/user/default.target.wants/emperor-ia-server.service ]; then
+  echo "AGENTIC_OS_EMPEROR_IA_ENABLED=yes"
+else
+  echo "AGENTIC_OS_EMPEROR_IA_ENABLED=no"
+fi
+
+modeldir=/usr/share/emperor-ia/models
+pin=/usr/share/emperor-ia/models.pin
+sha_state=ok
+seen=0
+tab=$(printf '\t')
+if [ -f "$pin" ]; then
+  while IFS="$tab" read -r ident _url digest _size filename; do
+    case "$ident" in
+      ""|\#*) continue ;;
+    esac
+    seen=$((seen + 1))
+    if [ ! -f "$modeldir/$filename" ]; then
+      sha_state=absent
+      continue
+    fi
+    got=$(sha256sum "$modeldir/$filename" | awk '{print $1}')
+    if [ "$got" != "$digest" ]; then
+      sha_state=bad
+    fi
+  done <"$pin"
+fi
+if [ "$seen" -ge 2 ] && [ "$sha_state" = ok ]; then
+  echo "AGENTIC_OS_EMPEROR_IA_MODEL=present"
+  echo "AGENTIC_OS_EMPEROR_IA_SHA=ok"
+elif [ "$seen" -ge 2 ]; then
+  echo "AGENTIC_OS_EMPEROR_IA_MODEL=present"
+  echo "AGENTIC_OS_EMPEROR_IA_SHA=$sha_state"
+else
+  echo "AGENTIC_OS_EMPEROR_IA_MODEL=absent"
+  echo "AGENTIC_OS_EMPEROR_IA_SHA=absent"
+fi
+
+if [ -f /usr/share/applications/emperor-ia.desktop ] \
+  && grep -q 'Assistant Emperor' /usr/share/applications/emperor-ia.desktop; then
+  echo "AGENTIC_OS_EMPEROR_IA_DESKTOP=present"
+else
+  echo "AGENTIC_OS_EMPEROR_IA_DESKTOP=absent"
+fi
+
+kernel_profiles=/sys/kernel/security/apparmor/profiles
+llama_kernel=$(kernel_line /usr/bin/llama-server "$kernel_profiles")
+ia_kernel=$(kernel_line emperor-ia "$kernel_profiles")
+echo "AGENTIC_OS_APPARMOR_LLAMA_KERNEL=$llama_kernel"
+echo "AGENTIC_OS_APPARMOR_IA_KERNEL=$ia_kernel"
+echo "AGENTIC_OS_APPARMOR_LLAMA=$(kernel_mode "$llama_kernel")"
+echo "AGENTIC_OS_APPARMOR_IA=$(kernel_mode "$ia_kernel")"
+
+if pkg_installed whisper || pkg_installed openai-whisper || command -v whisper >/dev/null 2>&1; then
+  echo "AGENTIC_OS_WHISPER=present"
+else
+  echo "AGENTIC_OS_WHISPER=absent"
+fi
+if pkg_installed piper || pkg_installed piper-tts || command -v piper >/dev/null 2>&1; then
+  echo "AGENTIC_OS_PIPER=present"
+else
+  echo "AGENTIC_OS_PIPER=absent"
+fi
+
+active=inactive
+if command -v pgrep >/dev/null 2>&1 && pgrep -x llama-server >/dev/null 2>&1; then
+  active=active
+fi
+waited=0
+while [ "$waited" -lt 300 ]; do
+  if curl -fsS -o /dev/null --max-time 2 http://127.0.0.1:8088/health 2>/dev/null; then
+    active=active
+    break
+  fi
+  if [ "$waited" -eq 20 ]; then
+    ia_user=$(ps -eo user=,comm= | awk '$2=="xfce4-session" || $2=="xfce4-panel" {print $1; exit}')
+    if [ -n "$ia_user" ] && [ "$ia_user" != root ]; then
+      ia_uid=$(id -u "$ia_user")
+      runuser -u "$ia_user" -- env XDG_RUNTIME_DIR="/run/user/$ia_uid" \
+        systemctl --user start emperor-ia-server.service >/dev/null 2>&1 || true
+    fi
+  fi
+  sleep 2
+  waited=$((waited + 2))
+done
+echo "AGENTIC_OS_EMPEROR_IA_ACTIVE=$active"
+
+reply=absent
+if [ "$active" = active ]; then
+  keyfile=$(find /home /root -path '*/emperor-ia/api-key' -type f 2>/dev/null | head -n 1)
+  if [ -n "$keyfile" ]; then
+    # La clé reste dans un fichier 0600. curl ne la reçoit pas dans argv.
+    hdr=$(mktemp /tmp/emperor-ia-auth.XXXXXX)
+    chmod 600 "$hdr"
+    printf 'Authorization: Bearer %s\n' "$(cat "$keyfile")" >"$hdr"
+    reply=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 180 \
+      -H "@$hdr" \
+      -H 'Content-Type: application/json' \
+      -d '{"model":"emperor-ia","messages":[{"role":"user","content":"Dis ok."}],"max_tokens":1,"temperature":0}' \
+      http://127.0.0.1:8088/v1/chat/completions || printf '%s' '000')
+    rm -f "$hdr"
+  else
+    reply=nokey
+  fi
+fi
+echo "AGENTIC_OS_EMPEROR_IA_REPLY=$reply"
+
+pid=$(pgrep -n -x llama-server 2>/dev/null || true)
+if [ -n "$pid" ] && [ -r "/proc/$pid/status" ]; then
+  rss=$(awk '/^VmRSS:/ {print $2}' "/proc/$pid/status")
+  avail=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+  echo "AGENTIC_OS_EMPEROR_IA_GUEST_MEM=MemAvailable_KiB=${avail:-0} rss_kio=${rss:-0}"
+  flags=absent
+  cmdline=$(tr '\0' '\n' <"/proc/$pid/cmdline")
+  if printf '%s\n' "$cmdline" | grep -qx -- '--no-slots' \
+    && printf '%s\n' "$cmdline" | grep -qx -- '--no-webui' \
+    && printf '%s\n' "$cmdline" | grep -qx -- '--api-key-file'; then
+    flags=present
+  fi
+  echo "AGENTIC_OS_EMPEROR_IA_API_FLAGS=$flags"
+  if printf '%s\n' "$cmdline" | grep -q '^--api-key='; then
+    echo "AGENTIC_OS_EMPEROR_IA_CMDLINE_KEY=present"
+  else
+    echo "AGENTIC_OS_EMPEROR_IA_CMDLINE_KEY=absent"
+  fi
+else
+  echo "AGENTIC_OS_EMPEROR_IA_GUEST_MEM=absent"
+  echo "AGENTIC_OS_EMPEROR_IA_API_FLAGS=absent"
+  echo "AGENTIC_OS_EMPEROR_IA_CMDLINE_KEY=absent"
+fi
+
+if [ "$active" = active ]; then
+  slots=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 \
+    http://127.0.0.1:8088/slots || printf '%s' '000')
+  echo "AGENTIC_OS_EMPEROR_IA_SLOTS=$slots"
+else
+  echo "AGENTIC_OS_EMPEROR_IA_SLOTS=absent"
+fi
+
+echo "--- LOTC_END ---"

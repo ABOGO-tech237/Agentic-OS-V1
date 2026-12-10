@@ -1,0 +1,11 @@
+Les fichiers GGUF de ce répertoire sont les poids Qwen3
+(Qwen3-4B-Instruct-2507 Q4_K_M et Qwen3-1.7B Q4_K_M, référence Unsloth).
+
+Licence des poids : Apache License 2.0
+https://www.apache.org/licenses/LICENSE-2.0
+Sur un système Debian, le texte complet est dans
+/usr/share/common-licenses/Apache-2.0.
+
+Le code emperor-ia est sous GNU GPL v3, distincte de cette licence.
+Les poids ne font pas partie du paquet binaire emperor-ia : la
+construction de l'ISO les copie ici.

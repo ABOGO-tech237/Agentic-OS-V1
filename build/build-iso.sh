@@ -13,9 +13,11 @@ WORK=""
 SUMS=""
 SUMS_SIG=""
 EMPEROR_ZIP=""
+MODELS_DIR=""
+RELEASE_MODELS=0
 
 usage() {
-  echo "usage: $0 --source-iso ISO --output ISO --work DIR --sums SHA256SUMS --sums-sig SHA256SUMS.gpg --emperor-zip ZIP [--git-sha SHA] [--df-log FICHIER]" >&2
+  echo "usage: $0 --source-iso ISO --output ISO --work DIR --sums SHA256SUMS --sums-sig SHA256SUMS.gpg --emperor-zip ZIP --models DIR [--git-sha SHA] [--df-log FICHIER]" >&2
   exit 1
 }
 
@@ -29,11 +31,13 @@ while [[ $# -gt 0 ]]; do
     --git-sha) AGENTIC_GIT_SHA=$2; shift 2 ;;
     --df-log) DF_LOG=$2; export DF_LOG; shift 2 ;;
     --emperor-zip) EMPEROR_ZIP=$2; shift 2 ;;
+    --models) MODELS_DIR=$2; shift 2 ;;
+    --release-model-cache) RELEASE_MODELS=1; shift ;;
     *) usage ;;
   esac
 done
 
-[[ -n "$SOURCE_ISO" && -n "$OUTPUT" && -n "$WORK" && -n "$SUMS" && -n "$SUMS_SIG" && -n "$EMPEROR_ZIP" ]] || usage
+[[ -n "$SOURCE_ISO" && -n "$OUTPUT" && -n "$WORK" && -n "$SUMS" && -n "$SUMS_SIG" && -n "$EMPEROR_ZIP" && -n "$MODELS_DIR" ]] || usage
 
 require_root
 require_cmd xorriso unsquashfs mksquashfs python3 sha256sum awk findmnt mount umount dpkg-deb dpkg-query
@@ -57,6 +61,7 @@ fi
 printf '%s\n' "$EMPEROR_ACTUAL" >"$WORK/emperor-sha256.txt"
 log "source Emperor conforme : $EMPEROR_ACTUAL"
 bash "$SCRIPT_DIR/package-emperor.sh" "$WORK/debs"
+bash "$SCRIPT_DIR/package-emperor-ia.sh" "$WORK/debs-ia"
 
 EXTRACT="$WORK/extract"
 UPPER="$WORK/upper"
@@ -112,7 +117,7 @@ else
   log "impossible de déterminer le SHA git : définir AGENTIC_GIT_SHA"
   exit 1
 fi
-AGENTIC_VERSION="${AGENTIC_VERSION:-0.2.0-lotB}"
+AGENTIC_VERSION="${AGENTIC_VERSION:-0.3.0-lotC}"
 AGENTIC_BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 log "marqueur version=$AGENTIC_VERSION date=$AGENTIC_BUILD_DATE sha=$AGENTIC_GIT_SHA"
 
@@ -242,7 +247,7 @@ chmod 755 "$ROOTFS/usr/sbin/policy-rc.d"
 cat >"$ROOTFS/etc/agentic-os-build" <<EOF
 AGENTIC_OS_NAME=Agentic OS
 AGENTIC_OS_VERSION=$AGENTIC_VERSION
-AGENTIC_OS_LOT=B
+AGENTIC_OS_LOT=C
 AGENTIC_OS_DATE=$AGENTIC_BUILD_DATE
 AGENTIC_OS_GIT_SHA=$AGENTIC_GIT_SHA
 AGENTIC_OS_LAYER=$TOP
@@ -251,6 +256,7 @@ chmod 644 "$ROOTFS/etc/agentic-os-build"
 install -D -m 0755 "$SCRIPT_DIR/serial-marker" "$ROOTFS/usr/local/sbin/agentic-os-serial-marker"
 install -D -m 0755 "$SCRIPT_DIR/session-marker" "$ROOTFS/usr/local/sbin/agentic-os-session-marker"
 install -D -m 0755 "$SCRIPT_DIR/lotb-probe" "$ROOTFS/usr/local/sbin/agentic-os-lotb-probe"
+install -D -m 0755 "$SCRIPT_DIR/lotc-probe" "$ROOTFS/usr/local/sbin/agentic-os-lotc-probe"
 install -D -m 0644 "$SCRIPT_DIR/agentic-os-marker.service" "$ROOTFS/etc/systemd/system/agentic-os-marker.service"
 install -D -m 0644 "$SCRIPT_DIR/agentic-os-session.service" "$ROOTFS/etc/systemd/system/agentic-os-session.service"
 mkdir -p "$ROOTFS/etc/systemd/system/multi-user.target.wants" \
@@ -262,6 +268,11 @@ ln -sfn /etc/systemd/system/agentic-os-session.service \
 
 log "couche Emperor, paquets et durcissement"
 bash "$SCRIPT_DIR/chroot-customize.sh" "$ROOTFS" "$WORK/debs"
+bash "$SCRIPT_DIR/install-lotc.sh" "$ROOTFS" "$WORK/debs-ia/emperor-ia_0.3.0_all.deb"
+if [[ "$RELEASE_MODELS" == "1" ]]; then
+  export AGENTIC_RELEASE_MODEL_CACHE=1
+fi
+bash "$SCRIPT_DIR/install-models.sh" "$ROOTFS" "$MODELS_DIR"
 
 log "nettoyage dans le chroot"
 chroot "$ROOTFS" /bin/bash -s <<'EOS'
@@ -378,19 +389,23 @@ grep -q "AGENTIC_OS_GIT_SHA=$AGENTIC_GIT_SHA" "$UPPER/etc/agentic-os-build"
 test -x "$UPPER/usr/local/sbin/agentic-os-serial-marker"
 test -x "$UPPER/usr/local/sbin/agentic-os-session-marker"
 test -x "$UPPER/usr/local/sbin/agentic-os-lotb-probe"
+test -x "$UPPER/usr/local/sbin/agentic-os-lotc-probe"
 test -s "$UPPER/usr/share/agentic-os/live-whiteouts.txt"
 test -L "$UPPER/etc/systemd/system/multi-user.target.wants/agentic-os-marker.service"
 test -L "$UPPER/etc/systemd/system/graphical.target.wants/agentic-os-session.service"
+grep -q '^ConditionCredential=agentic.ci$' "$UPPER/etc/systemd/system/agentic-os-session.service"
 
 LAYER_SIZE=$(du -sx --block-size=1 "$UPPER" | awk '{print $1}')
 STEM=${TOP%.squashfs}
 printf '%s\n' "$LAYER_SIZE" >"$EXTRACT/casper/${STEM}.size"
 log "${STEM}.size = $LAYER_SIZE"
 
-log "mksquashfs -comp zstd -Xcompression-level 19"
+# Les GGUF sont déjà compressés. zstd 19 passerait des dizaines de
+# minutes à ne presque rien gagner. Le niveau 1 les stocke vite.
+log "mksquashfs -comp zstd -Xcompression-level 1 (GGUF non recompressés)"
 log_df "avant mksquashfs"
 mksquashfs "$UPPER" "$EXTRACT/casper/$TOP" \
-  -comp zstd -Xcompression-level 19 -b 1M -noappend \
+  -comp zstd -Xcompression-level 1 -b 1M -noappend \
   -processors "$(nproc)"
 log_df "après mksquashfs"
 stat -c 'squashfs_octets=%s' "$EXTRACT/casper/$TOP"
@@ -431,6 +446,8 @@ verify_pkg docker.io
 verify_pkg vlc
 verify_pkg calamares
 verify_pkg ufw
+verify_pkg emperor-ia
+verify_pkg llama.cpp-tools
 snap_status=$(dpkg-query --admindir="$VROOT/merged/var/lib/dpkg" -W -f='${Status}' snapd 2>/dev/null || true)
 if [[ "$snap_status" == "install ok installed" || -e "$VROOT/merged/usr/bin/snap" || -d "$VROOT/merged/snap" ]]; then
   log "vérification : snapd encore visible (${snap_status:-fichier})"
@@ -451,6 +468,14 @@ test -x "$VROOT/merged/usr/sbin/agentic-os-cursor-setup"
 test -x "$VROOT/merged/usr/bin/emperor-updater"
 test -f "$VROOT/merged/etc/calamares/settings.conf"
 test -f "$VROOT/merged/etc/apt/preferences.d/agentic-no-snap.pref"
+test -x "$VROOT/merged/usr/bin/llama-server"
+test -x "$VROOT/merged/usr/bin/emperor-ia"
+test -f "$VROOT/merged/usr/lib/systemd/user/emperor-ia-server.service"
+test -L "$VROOT/merged/usr/lib/systemd/user/default.target.wants/emperor-ia-server.service"
+test -f "$VROOT/merged/usr/share/applications/emperor-ia.desktop"
+test -f "$VROOT/merged/etc/apparmor.d/usr.bin.llama-server"
+test -f "$VROOT/merged/etc/apparmor.d/emperor-ia"
+model_report=$(bash "$SCRIPT_DIR/verify-installed-models.sh" "$VROOT/merged")
 log "vérification de la pile réussie"
 {
   echo "emperor_sha256=$EMPEROR_ACTUAL"
@@ -460,6 +485,11 @@ log "vérification de la pile réussie"
   echo "snapd_status=${snap_status:-absent}"
   echo "whiteouts=$WHITEOUT_COUNT"
 } >"$WORK/lotb-verify.txt"
+{
+  echo "lot=C"
+  dpkg-query --admindir="$VROOT/merged/var/lib/dpkg" -W emperor-ia llama.cpp-tools
+  printf '%s\n' "$model_report"
+} >"$WORK/lotc-verify.txt"
 umount "$VROOT/merged"
 for layer in "${CHAIN[@]}"; do
   umount "$VROOT/mnt-$layer"
@@ -517,16 +547,37 @@ log_df "après md5sum"
 
 log "reconstruction de l'ISO (options El Torito lues sur la source)"
 log_df "avant xorriso"
+# Alerte si un fichier approche la limite de 4 Gio d'un ISO niveau 1.
+iso_limit=$((4 * 1024 * 1024 * 1024))
+iso_warn=$((iso_limit - 200 * 1024 * 1024))
+while read -r iso_bytes iso_path; do
+  if [[ "$iso_bytes" -ge "$iso_warn" ]]; then
+    iso_marge=$((iso_limit - iso_bytes))
+    log "iso_fichier_proche_4gio=${iso_path#"$EXTRACT"/} octets=$iso_bytes marge_octets=$iso_marge"
+  fi
+done < <(find "$EXTRACT" -type f -printf '%s %p\n')
 python3 "$SCRIPT_DIR/iso_tools.py" pack "$WORK/mkisofs.json" "$OUTPUT" "$EXTRACT"
 chmod a+r "$OUTPUT"
 log_df "après xorriso"
-
 OUT_DIR=$(dirname "$OUTPUT")
+if [[ ! -f "$OUT_DIR/iso9660-level.txt" ]]; then
+  log "niveau ISO 9660 non écrit"
+  exit 1
+fi
+if ! grep -qx 'iso9660_level=3' "$OUT_DIR/iso9660-level.txt"; then
+  log "niveau ISO 9660 inattendu : $(cat "$OUT_DIR/iso9660-level.txt")"
+  exit 1
+fi
+log "niveau ISO 9660 effectif : $(tr -d '\n' <"$OUT_DIR/iso9660-level.txt")"
+xorriso -indev "$OUTPUT" -report_el_torito plain >"$OUT_DIR/xorriso-report.txt"
+log "rapport xorriso : $OUT_DIR/xorriso-report.txt"
+
 sha256sum "$OUTPUT" | tee "$OUT_DIR/SHA256SUMS"
 stat -c '%s' "$OUTPUT" | tee "$OUT_DIR/iso-size.txt"
 cp "$LAYER_NOTE" "$OUT_DIR/layer-choice.txt"
 cp "$WORK/emperor-sha256.txt" "$OUT_DIR/emperor-sha256.txt"
 cp "$WORK/lotb-verify.txt" "$OUT_DIR/lotb-verify.txt"
+cp "$WORK/lotc-verify.txt" "$OUT_DIR/lotc-verify.txt"
 cp "$WORK/proprietary-removed.txt" "$OUT_DIR/proprietary-removed.txt"
 # Le pool complet est long. On n'archive que les paquets restricted
 # et multiverse encore présents, pour la liste à valider.
@@ -544,7 +595,8 @@ AGENTIC_OS_LAYER=$TOP
 EOF
 chmod a+r "$OUT_DIR/SHA256SUMS" "$OUT_DIR/iso-size.txt" "$OUT_DIR/layer-choice.txt" \
   "$OUT_DIR/marker.env" "$OUT_DIR/emperor-sha256.txt" "$OUT_DIR/lotb-verify.txt" \
-  "$OUT_DIR/proprietary-removed.txt" "$OUT_DIR/pool-restricted-multiverse.txt"
+  "$OUT_DIR/proprietary-removed.txt" "$OUT_DIR/pool-restricted-multiverse.txt" \
+  "$OUT_DIR/lotc-verify.txt" "$OUT_DIR/iso9660-level.txt" "$OUT_DIR/xorriso-report.txt"
 
 ISO_BYTES=$(stat -c '%s' "$OUTPUT")
 log "ISO produite : $OUTPUT"

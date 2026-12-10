@@ -1,0 +1,22 @@
+[Unit]
+Description=Serveur Emperor IA (llama-server, boucle locale)
+Documentation=file:///usr/share/doc/emperor-ia/copyright
+ConditionPathExists=/usr/share/emperor-ia/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/emperor-ia/start-server
+Restart=on-failure
+RestartSec=5
+Nice=10
+MemoryMax=6.5G
+MemoryHigh=6G
+OOMScoreAdjust=400
+NoNewPrivileges=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=default.target

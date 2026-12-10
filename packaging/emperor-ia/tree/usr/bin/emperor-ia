@@ -1,0 +1,26 @@
+#!/bin/bash
+# Lance l'assistant. GNU GPL v3.
+# Le profil AppArmor emperor-ia est enforce. S'il n'est pas chargé,
+# l'assistant tourne quand même : le smoke test de l'ISO doit pouvoir
+# afficher la version.
+set -euo pipefail
+
+APP=/usr/libexec/emperor-ia/assistant.py
+PY=/usr/bin/python3
+
+if [[ ! -f "$APP" ]]; then
+  echo "assistant introuvable : $APP" >&2
+  exit 1
+fi
+
+if [[ "${EMPEROR_IA_CONFINED:-}" != "1" ]] && command -v aa-exec >/dev/null 2>&1; then
+  if aa-status --enabled >/dev/null 2>&1; then
+    if aa-exec -p emperor-ia -- /usr/bin/true >/dev/null 2>&1; then
+      export EMPEROR_IA_CONFINED=1
+      exec aa-exec -p emperor-ia -- "$PY" -I "$APP" "$@"
+    fi
+    echo "profil AppArmor emperor-ia non utilisable, exécution sans confinement" >&2
+  fi
+fi
+
+exec "$PY" -I "$APP" "$@"

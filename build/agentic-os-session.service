@@ -1,13 +1,17 @@
 [Unit]
-Description=Marqueur de session graphique Agentic OS
+Description=Marqueur de session graphique Agentic OS (CI seulement)
 DefaultDependencies=no
 After=display-manager.service
 After=multi-user.target
+# Sans la credential SMBIOS io.systemd.credential:agentic.ci, systemd
+# ne démarre pas cette unité. Le serveur IA de l'utilisateur reste actif.
+ConditionCredential=agentic.ci
 
 [Service]
 Type=simple
 ExecStart=/usr/local/sbin/agentic-os-session-marker
 TimeoutStartSec=infinity
+ImportCredential=agentic.ci
 
 [Install]
 WantedBy=graphical.target
