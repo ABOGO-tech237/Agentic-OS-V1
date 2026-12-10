@@ -49,7 +49,10 @@ if [[ ! "$CODENAME" =~ ^[a-z]+$ ]]; then
 fi
 log "sources apt pour $CODENAME"
 
-python3 - "$ROOTFS" <<'PY'
+# Ubuntu 26.04 déclare le disque en deb822 « URIs: file:/cdrom », sans
+# le préfixe « deb cdrom: ». apt-get update échoue tant que cette entrée
+# reste active, le cdrom n'étant pas monté pendant la construction.
+APT_FLAGS=$(python3 - "$ROOTFS" <<'PY'
 import pathlib, sys
 root = pathlib.Path(sys.argv[1])
 files = [root / "etc/apt/sources.list"]
@@ -64,15 +67,15 @@ def comment_line(line: str) -> str:
         return line
     return "# agentic-os: " + body + nl
 
+def is_cdrom(text: str) -> bool:
+    return "cdrom" in text.lower()
+
 for path in files:
     if not path.is_file():
         continue
     text = path.read_text(encoding="utf-8", errors="replace")
-    if "cdrom:" not in text:
+    if not is_cdrom(text):
         continue
-    # Une liste classique mélange cdrom et réseau sans ligne vide :
-    # seule la ligne cdrom est commentée. Un stanza deb822 (séparé
-    # par une ligne vide, ou fichier dédié) est commenté en entier.
     classic = any(
         line.lstrip().startswith("deb ") or line.lstrip().startswith("deb-src ")
         for line in text.splitlines()
@@ -80,30 +83,48 @@ for path in files:
     chunks = text.split("\n\n") if not classic else [text]
     out = []
     for chunk in chunks:
-        if "cdrom:" not in chunk:
+        if not is_cdrom(chunk):
             out.append(chunk)
             continue
         if classic:
             lines = []
             for line in chunk.splitlines(keepends=True):
                 body = line.lstrip()
-                if body.startswith("deb ") or body.startswith("deb-src "):
-                    if "cdrom:" in body:
-                        lines.append(comment_line(line))
-                    else:
-                        lines.append(line)
+                if (body.startswith("deb ") or body.startswith("deb-src ")) and is_cdrom(body):
+                    lines.append(comment_line(line))
                 else:
                     lines.append(line)
             out.append("".join(lines))
         else:
             out.append("".join(comment_line(line) for line in chunk.splitlines(keepends=True)))
     path.write_text("\n\n".join(out), encoding="utf-8")
-    print(f"cdrom commenté : {path}")
-PY
+    print(f"cdrom commenté : {path}", file=sys.stderr)
 
+network = False
+universe = False
+for path in files:
+    if not path.is_file():
+        continue
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        low = line.lower()
+        if "archive.ubuntu.com" in low or "security.ubuntu.com" in low:
+            network = True
+        if low.startswith("components:") and "universe" in low.split():
+            universe = True
+        if low.startswith("deb ") and "universe" in low.split():
+            universe = True
+print(f"network={int(network)} universe={int(universe)}")
+PY
+)
+log "sources apt : $APT_FLAGS"
 mkdir -p "$ROOTFS/etc/apt/sources.list.d" "$ROOTFS/etc/apt/apt.conf.d" \
   "$ROOTFS/etc/apt/preferences.d"
-cat >"$ROOTFS/etc/apt/sources.list.d/agentic-ubuntu.sources" <<EOF
+if [[ "$APT_FLAGS" != *"network=1"* ]]; then
+  log "aucune archive Ubuntu réseau, ajout de agentic-ubuntu.sources"
+  cat >"$ROOTFS/etc/apt/sources.list.d/agentic-ubuntu.sources" <<EOF
 Types: deb
 URIs: http://archive.ubuntu.com/ubuntu
 Suites: ${CODENAME} ${CODENAME}-updates
@@ -116,6 +137,18 @@ Suites: ${CODENAME}-security
 Components: main universe
 Signed-By: ${KEYRING}
 EOF
+elif [[ "$APT_FLAGS" != *"universe=1"* ]]; then
+  log "universe absent des sources existantes, ajout du composant"
+  cat >"$ROOTFS/etc/apt/sources.list.d/agentic-ubuntu.sources" <<EOF
+Types: deb
+URIs: http://archive.ubuntu.com/ubuntu
+Suites: ${CODENAME} ${CODENAME}-updates ${CODENAME}-security
+Components: universe
+Signed-By: ${KEYRING}
+EOF
+else
+  log "sources réseau déjà présentes, pas de second fichier apt"
+fi
 cat >"$ROOTFS/etc/apt/apt.conf.d/99agentic-build" <<'EOF'
 APT::Install-Recommends "false";
 APT::Install-Suggests "false";
