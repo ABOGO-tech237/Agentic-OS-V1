@@ -211,7 +211,7 @@ Branche `cursor/lot-b2-correctifs-18b3`. La revue de `f77acbe` est un NO-GO. Ce 
 - G, en partie. Hôtes `api2.cursor.sh` et `downloads.cursor.com`, HTTPS, magie debian, taille, `Package: cursor`, architecture. Erreur réseau : sortie 0 et délai 60 s, 120 s, 240 s, plafonné. Fichier refusé : sortie 1 et minuteur coupé, sans `Restart=on-failure`. Un démarrage BIOS `-nic none` est dans le workflow. L'empreinte du `.deb` Cursor n'est pas décidée ici.
 - H. `emperor-updater` appelle `/usr/bin/emperor-updater` par pkexec, prend le verrou `/var/lib/dpkg/lock-frontend`, crée le journal en mode 640 avec `install`, et lance `apt-get upgrade`. Il ne lance pas full-upgrade, qui pourrait retirer des paquets.
 - I. `apply-live-whiteouts` sort 1 si la liste manque.
-- K. Le chroot lance `apt-get upgrade` après avoir tenu les paquets `linux-image-*`, `linux-headers-*` et `linux-modules-*`, pour garder `uname -r` à `7.0.0-30-generic`. Pas de full-upgrade.
+- K. Le chroot lance `apt-get upgrade` après avoir tenu les paquets `linux-image-*`, `linux-headers-*` et `linux-modules-*`, pour garder `uname -r` à `7.0.0-30-generic`, puis `apt-mark unhold`. `apt-mark showhold` doit être vide, sinon la construction échoue. La fumée exige `AGENTIC_OS_HOLDS=none`. Pas de full-upgrade.
 - R-2. Plus de `Restart=on-failure`. Une erreur réseau ne laisse pas l'unité en échec. Le boot hors réseau est le quatrième démarrage.
 - R-3. Le code de retour de curl est séparé d'un hôte refusé.
 - R-4. La phrase qui disait que `boot=casper` coupait le hook en live était fausse. Elle est retirée.

@@ -130,3 +130,4 @@ jobs:
           bash packaging/emperor-updater/tree/usr/bin/emperor-updater --self-test
           bash packaging/emperor-config/tree/usr/libexec/agentic-os/apply-live-whiteouts --self-test
           bash build/lotb-probe --self-test
+          bash build/chroot-customize.sh --self-test

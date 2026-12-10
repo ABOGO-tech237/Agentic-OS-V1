@@ -256,6 +256,7 @@ else
   expect_lotb AGENTIC_OS_XFDESKTOP present
   expect_lotb AGENTIC_OS_FIXED_PASSWORD absent
   expect_lotb AGENTIC_OS_CMDLINE_CLEAN yes
+  expect_lotb AGENTIC_OS_HOLDS none
 fi
 
 if [[ -n "$PNG" ]]; then

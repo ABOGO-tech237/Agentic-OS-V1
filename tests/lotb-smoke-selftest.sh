@@ -49,6 +49,7 @@ AGENTIC_OS_XFCE_PANEL=present
 AGENTIC_OS_XFDESKTOP=present
 AGENTIC_OS_FIXED_PASSWORD=absent
 AGENTIC_OS_CMDLINE_CLEAN=yes
+AGENTIC_OS_HOLDS=none
 --- LOTB_END ---
 AGENTIC_OS_SESSION_MARKER
 EOF
@@ -103,4 +104,16 @@ if [[ "$status" -eq 0 ]]; then
   exit 1
 fi
 grep -q 'ECHEC AGENTIC_OS_CURSOR_CONDITION' "$tmp/cond.txt"
+
+sed 's/AGENTIC_OS_HOLDS=none/AGENTIC_OS_HOLDS=present/' \
+  "$tmp/serial-pass.log" >"$tmp/serial-holds.log"
+set +e
+AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-holds.log" "$tmp/holds.txt"
+status=$?
+set -e
+if [[ "$status" -eq 0 ]]; then
+  echo "le contrôle aurait dû échouer quand un paquet est en hold" >&2
+  exit 1
+fi
+grep -q 'ECHEC AGENTIC_OS_HOLDS' "$tmp/holds.txt"
 echo "lotb-smoke-selftest ok"

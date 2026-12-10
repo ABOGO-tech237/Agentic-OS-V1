@@ -6,6 +6,30 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=common.sh
 source "$SCRIPT_DIR/common.sh"
 
+holds_are_clear() {
+  local held=$1
+  [[ -z "${held//[[:space:]]/}" ]]
+}
+
+if [[ "${1:-}" == "--self-test" ]]; then
+  holds_are_clear "" || exit 1
+  holds_are_clear $'\n\t' || exit 1
+  if holds_are_clear "linux-image-7.0.0-30-generic"; then
+    echo "un hold de noyau aurait dû faire échouer le contrôle" >&2
+    exit 1
+  fi
+  if ! grep -F -q 'apt-mark unhold "${hold[@]}"' "$0"; then
+    echo "l'upgrade ne libère pas le hold" >&2
+    exit 1
+  fi
+  if ! grep -F -q 'apt-mark showhold' "$0"; then
+    echo "le chroot ne vérifie plus les holds" >&2
+    exit 1
+  fi
+  echo "chroot-customize autotest ok"
+  exit 0
+fi
+
 if [[ $# -ne 2 ]]; then
   echo "usage: $0 ROOTFS DEBS_DIR" >&2
   exit 1
@@ -196,6 +220,15 @@ fi
 apt-get upgrade -y \
   -o Dpkg::Options::=--force-confdef \
   -o Dpkg::Options::=--force-confold
+if [[ "${#hold[@]}" -gt 0 ]]; then
+  apt-mark unhold "${hold[@]}"
+fi
+held=$(apt-mark showhold || true)
+if [[ -n "${held//[[:space:]]/}" ]]; then
+  echo "des paquets restent en hold après l'upgrade :" >&2
+  printf '%s\n' "$held" >&2
+  exit 1
+fi
 EOS
 
 log "installation des paquets du lot B"

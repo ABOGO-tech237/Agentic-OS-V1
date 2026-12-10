@@ -195,4 +195,10 @@ for tok in 'mitigations=off' 'fsck.mode=skip' 'apparmor=0' 'security=none'; do
 done
 echo "AGENTIC_OS_CMDLINE_CLEAN=$clean"
 echo "AGENTIC_OS_CMDLINE=$cmdline"
+held=$(apt-mark showhold 2>/dev/null || true)
+if [ -z "$held" ]; then
+  echo "AGENTIC_OS_HOLDS=none"
+else
+  echo "AGENTIC_OS_HOLDS=present"
+fi
 echo "--- LOTB_END ---"
