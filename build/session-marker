@@ -84,6 +84,9 @@ ia_restart() {
       # sans attente est fait par release_assistant.
       runuser -u "$ia_user" -- env XDG_RUNTIME_DIR="/run/user/$ia_uid" \
         systemctl --user stop emperor-ia-server.service || true
+      # Le serveur reste arrêté : le relancer avant la capture rend
+      # le framebuffer VGA noir. /health a déjà prouvé la relance.
+      sleep 15
       emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=yes"
       return
     fi
@@ -93,8 +96,8 @@ ia_restart() {
   emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=unhealthy"
 }
 
-# La capture a besoin que le 4B lâche le CPU. On le coupe, on laisse
-# peindre, puis on le relance : il ne reste pas arrêté.
+# La capture a besoin que le 4B lâche le CPU. On le coupe, on prouve
+# /health, puis on le laisse arrêté le temps de la capture VGA.
 release_assistant() {
   stopped=0
   if command -v pgrep >/dev/null 2>&1 && pgrep -x llama-server >/dev/null 2>&1; then
@@ -104,14 +107,6 @@ release_assistant() {
   sleep 20
   if [ "$stopped" = 1 ]; then
     ia_restart
-    # Relance sans attendre /health : la capture a les 20 s du harnais
-    # pendant que le modèle se recharge, comme avant le contrôle /health.
-    ia_user=$(ps -eo user=,comm= | awk '$2=="xfce4-session" || $2=="xfce4-panel" {print $1; exit}')
-    if [ -n "$ia_user" ] && [ "$ia_user" != root ]; then
-      ia_uid=$(id -u "$ia_user")
-      runuser -u "$ia_user" -- env XDG_RUNTIME_DIR="/run/user/$ia_uid" \
-        systemctl --user start emperor-ia-server.service || true
-    fi
   else
     emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=not-stopped"
   fi
