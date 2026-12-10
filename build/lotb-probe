@@ -113,10 +113,20 @@ if [ -f /usr/lib/systemd/system/agentic-os-cursor-setup.service ] \
 else
   echo "AGENTIC_OS_CURSOR_UNIT=absent"
 fi
-timer_state=$(systemctl is-enabled agentic-os-cursor-setup.timer 2>/dev/null || echo disabled)
+timer_state=$(systemctl is-enabled agentic-os-cursor-setup.timer 2>/dev/null || true)
 case "$timer_state" in
-  enabled|static) echo "AGENTIC_OS_CURSOR_TIMER=enabled" ;;
-  *) echo "AGENTIC_OS_CURSOR_TIMER=disabled" ;;
+  enabled|static)
+    echo "AGENTIC_OS_CURSOR_TIMER=enabled"
+    ;;
+  *)
+    if [ -e /etc/systemd/system/timers.target.wants/agentic-os-cursor-setup.timer ] \
+      || [ -e /usr/lib/systemd/system/timers.target.wants/agentic-os-cursor-setup.timer ] \
+      || [ -e /lib/systemd/system/timers.target.wants/agentic-os-cursor-setup.timer ]; then
+      echo "AGENTIC_OS_CURSOR_TIMER=enabled"
+    else
+      echo "AGENTIC_OS_CURSOR_TIMER=disabled"
+    fi
+    ;;
 esac
 
 if pgrep -x xfce4-panel >/dev/null 2>&1; then

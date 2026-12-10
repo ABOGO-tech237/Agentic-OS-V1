@@ -40,4 +40,10 @@ enable_unit() {
 
 enable_unit ufw.service
 enable_unit apparmor.service
+
+if [[ -f /usr/lib/systemd/system/agentic-os-cursor-setup.timer ]]; then
+  mkdir -p /etc/systemd/system/timers.target.wants
+  ln -sfn /usr/lib/systemd/system/agentic-os-cursor-setup.timer \
+    /etc/systemd/system/timers.target.wants/agentic-os-cursor-setup.timer
+fi
 exit 0
