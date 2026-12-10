@@ -10,6 +10,12 @@
   /usr/libexec/emperor-ia/** r,
   /usr/share/emperor-ia/** r,
   @{HOME}/.local/share/emperor-ia/** r,
+  # setup --model-dir peut placer le GGUF hors du dossier par défaut
+  # (cache du banc). Lecture et mmap seulement.
+  /home/**/*.gguf r,
+  /home/**/*.gguf m,
+  /root/**/*.gguf r,
+  /root/**/*.gguf m,
   /proc/cpuinfo r,
   /proc/meminfo r,
   /proc/stat r,

@@ -100,6 +100,8 @@ exec "$server" \
   --threads-batch "$threads" \
   -c "$CTX" \
   -ngl 0 \
+  --parallel 1 \
+  --fit off \
   --reasoning off \
   --jinja \
   --metrics \

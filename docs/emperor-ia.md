@@ -23,7 +23,7 @@ Le serveur est le service utilisateur `emperor-ia-server.service`. Il écoute un
 
 ## Mémoire
 
-Machine visée : portable 8 Go, CPU seul. Le service pose `MemoryMax=6G` et `Nice=10`. Le nombre de threads est le nombre de cœurs physiques, pas le nombre de threads logiques. Le contexte est 4096 tokens, pour que le cache clé-valeur du modèle 4B reste dans cette enveloppe. Le banc échoue si le RSS du processus dépasse 7 Gio.
+Machine visée : portable 8 Go, CPU seul. Le service pose `MemoryMax=6G` et `Nice=10`. Le nombre de threads est le nombre de cœurs physiques, pas le nombre de threads logiques. Le contexte est 4096 tokens, un seul slot (`--parallel 1`), sans ajustement automatique de la mémoire (`--fit off`), pour que le cache clé-valeur du modèle 4B reste dans cette enveloppe. Le banc échoue si le RSS du processus dépasse 7 Gio.
 
 Le modèle 4B Q4_K_M pèse 2497281120 octets. Le 1.7B Q4_K_M pèse 1107409472 octets. Aucun des deux n'est dans l'ISO.
 
