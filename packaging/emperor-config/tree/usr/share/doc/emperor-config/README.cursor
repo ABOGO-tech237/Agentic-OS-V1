@@ -16,11 +16,19 @@ il tente le démarrage, la condition échoue, et
 
 Le bureau n'est pas ordonné après ce service.
 
-Réseau absent ou HTTP en échec : le script journalise, sort 0, et
-retente après 60 s, puis 120 s, 240 s, jusqu'à un plafond. Le
-minuteur de 15 min reste le rythme le plus court. Un fichier refusé
-(hôte, magie, taille, nom ou architecture) sort 1 et désactive le
-minuteur : il n'y a pas de nouvel essai, et pas de
+Le minuteur part 90 s après le boot (`OnBootSec=90`), puis 15 min
+après que le service soit devenu inactif (`OnUnitInactiveSec=15min`).
+Le script calcule en plus un délai de 60 s, 120 s, 240 s, 480 s,
+960 s, 1920 s, puis 3840 s. Tant que ce délai est plus court que
+l'intervalle du minuteur, c'est le minuteur qui espace les essais.
+À partir de 960 s, le script sort tout de suite si on le relance trop
+tôt.
+
+Réseau absent, HTTP en échec, ou hôte inattendu qui ne livre pas une
+archive debian (portail captif, redirection) : sortie 0, le minuteur
+reste actif. Une archive debian servie par un hôte hors liste, ou un
+fichier refusé venant d'un hôte autorisé (magie, taille, nom,
+architecture), sort 1 et désactive le minuteur. Pas de
 `Restart=on-failure`.
 
 Cursor ne publie pas de condensat stable pour l'URL `latest`. Épingler

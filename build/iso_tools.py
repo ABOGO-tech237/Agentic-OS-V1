@@ -169,6 +169,30 @@ def iso_level_from_args(args: list[str]) -> str:
     return "absent"
 
 
+def iso_level_from_assess(text: str) -> str:
+    """Niveau lu dans « xorriso -assess_indev_features plain ».
+
+    « -pvd_info » ne contient pas le niveau. assess_indev_features est
+    l'équivalent qui l'écrit : « Indev feature: iso_level=N ».
+    """
+    matches = re.findall(r"(?m)^Indev feature: iso_level=([0-9]+)\s*$", text)
+    if len(matches) != 1:
+        raise SystemExit(f"niveau ISO illisible ({len(matches)} lignes iso_level)")
+    return matches[0]
+
+
+def read_iso_level(iso: Path) -> str:
+    proc = subprocess.run(
+        ["xorriso", "-indev", str(iso), "-assess_indev_features", "plain"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        raise SystemExit(proc.stderr or "xorriso -assess_indev_features a échoué")
+    return iso_level_from_assess(proc.stdout)
+
+
 def cmd_pack(json_path: Path, output: Path, tree: Path) -> None:
     args = json.loads(json_path.read_text(encoding="utf-8"))
     if not isinstance(args, list) or not args:
@@ -182,9 +206,8 @@ def cmd_pack(json_path: Path, output: Path, tree: Path) -> None:
     print(f"iso9660_level={level}", flush=True)
     print("xorriso -as mkisofs rejoue le rapport El Torito de l'ISO source", flush=True)
     subprocess.run(cmd, check=True)
-    (output.parent / "iso9660-level.txt").write_text(
-        f"iso9660_level={level}\n", encoding="utf-8"
-    )
+    # Le niveau annoncé ici est celui des arguments. La preuve est relue
+    # sur l'ISO produite par la commande iso-level.
 
 
 def layerfs_from_initrd(initrd: Path) -> str:
@@ -316,6 +339,19 @@ def main() -> None:
         cmd_extract_boot(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]))
     elif cmd == "pack":
         cmd_pack(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]))
+    elif cmd == "iso-level":
+        print(read_iso_level(Path(sys.argv[2])))
+    elif cmd == "iso-level-self-test":
+        sample = "Indev feature: size=1\nIndev feature: iso_level=3\n"
+        if iso_level_from_assess(sample) != "3":
+            raise SystemExit("parseur de niveau ISO")
+        try:
+            iso_level_from_assess("Indev feature: iso_level=3\nIndev feature: iso_level=1\n")
+        except SystemExit:
+            pass
+        else:
+            raise SystemExit("deux niveaux ont été acceptés")
+        print("iso-level autotest ok")
     elif cmd == "layerfs":
         print(layerfs_from_initrd(Path(sys.argv[2])))
     elif cmd == "chain":

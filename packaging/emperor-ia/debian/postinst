@@ -1,6 +1,7 @@
 #!/bin/sh
-# Charge les profils AppArmor. N'active pas le service utilisateur :
-# il reste arrêté tant que emperor-ia setup n'a pas de modèle.
+# Charge les profils AppArmor. Active l'unité utilisateur pour
+# systemctl --global is-enabled, sans la démarrer. Masque l'unité
+# système llama-server du paquet Ubuntu.
 set -e
 
 if [ "$1" = "configure" ]; then
@@ -13,10 +14,20 @@ if [ "$1" = "configure" ]; then
   if [ -n "$parser" ]; then
     for profile in /etc/apparmor.d/usr.bin.llama-server /etc/apparmor.d/emperor-ia; do
       if [ -f "$profile" ]; then
+        # La syntaxe est exigée. Le chargement dans le noyau échoue
+        # dans un chroot sans securityfs : le service de boot le refait.
+        "$parser" -QTK "$profile"
         "$parser" -r -W "$profile" || true
       fi
     done
   fi
+  mkdir -p /etc/systemd/system /etc/systemd/user/default.target.wants
+  ln -sfn /dev/null /etc/systemd/system/llama-server.service
+  if [ -e /usr/lib/systemd/system/llama-server.socket ] || [ -e /lib/systemd/system/llama-server.socket ]; then
+    ln -sfn /dev/null /etc/systemd/system/llama-server.socket
+  fi
+  ln -sfn /usr/lib/systemd/user/emperor-ia-server.service \
+    /etc/systemd/user/default.target.wants/emperor-ia-server.service
 fi
 
 exit 0

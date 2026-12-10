@@ -11,6 +11,14 @@ holds_are_clear() {
   [[ -z "${held//[[:space:]]/}" ]]
 }
 
+upgrade_block() {
+  awk '
+    /^log "mise à jour des paquets déjà installés/ { capture = 1 }
+    capture { print }
+    capture && /^EOS$/ { exit }
+  ' "$1"
+}
+
 if [[ "${1:-}" == "--self-test" ]]; then
   holds_are_clear "" || exit 1
   holds_are_clear $'\n\t' || exit 1
@@ -18,12 +26,17 @@ if [[ "${1:-}" == "--self-test" ]]; then
     echo "un hold de noyau aurait dû faire échouer le contrôle" >&2
     exit 1
   fi
-  if ! grep -F -q 'apt-mark unhold "${hold[@]}"' "$0"; then
-    echo "l'upgrade ne libère pas le hold" >&2
+  block=$(upgrade_block "$0")
+  if [[ "$block" != *"apt-mark unhold"* || "$block" != *"apt-mark showhold"* ]]; then
+    echo "le bloc d'upgrade ne tient pas les paquets puis ne vérifie les holds" >&2
     exit 1
   fi
-  if ! grep -F -q 'apt-mark showhold' "$0"; then
-    echo "le chroot ne vérifie plus les holds" >&2
+  if [[ "$block" == *"showhold || true"* ]]; then
+    echo "apt-mark showhold masque encore son échec" >&2
+    exit 1
+  fi
+  if [[ "$block" == *"--self-test"* ]]; then
+    echo "l'autotest lit encore son propre texte" >&2
     exit 1
   fi
   echo "chroot-customize autotest ok"
@@ -223,7 +236,10 @@ apt-get upgrade -y \
 if [[ "${#hold[@]}" -gt 0 ]]; then
   apt-mark unhold "${hold[@]}"
 fi
-held=$(apt-mark showhold || true)
+if ! held=$(apt-mark showhold); then
+  echo "apt-mark showhold a échoué" >&2
+  exit 1
+fi
 if [[ -n "${held//[[:space:]]/}" ]]; then
   echo "des paquets restent en hold après l'upgrade :" >&2
   printf '%s\n' "$held" >&2

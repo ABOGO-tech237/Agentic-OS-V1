@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# Observation hors sonde CI. N'appelle ni lotb-probe ni lotc-probe,
+# et ne lance pas emperor-ia-server : il écrit seulement l'état.
+set -euo pipefail
+
+emit() {
+  if [[ "${AGENTIC_EMIT_STDOUT:-}" == 1 ]]; then
+    printf '%s\n' "$1"
+    return 0
+  fi
+  printf '%s\n' "$1" | python3 -c 'import os,sys; fd=os.open("/dev/ttyS0", os.O_WRONLY|os.O_APPEND|os.O_NOCTTY); os.write(fd, sys.stdin.buffer.read()); os.close(fd)'
+}
+
+ci_session_armed() {
+  local result
+  if [[ -n "${AGENTIC_AUTOSTART_CONDITION:-}" ]]; then
+    if [[ "$AGENTIC_AUTOSTART_CONDITION" == yes ]]; then
+      return 0
+    fi
+    return 1
+  fi
+  result=$(timeout 3 systemctl show agentic-os-session.service -p ConditionResult --value 2>/dev/null || true)
+  if [[ "$result" == yes ]]; then
+    return 0
+  fi
+  return 1
+}
+
+session_ready() {
+  local state
+  if [[ "${AGENTIC_AUTOSTART_READY:-}" == 1 ]]; then
+    return 0
+  fi
+  state=$(timeout 3 systemctl is-active lightdm 2>/dev/null || true)
+  if [[ "$state" != active ]]; then
+    state=$(timeout 3 systemctl is-active display-manager 2>/dev/null || true)
+  fi
+  [[ "$state" == active ]] || return 1
+  command -v pgrep >/dev/null 2>&1 || return 1
+  pgrep -x xfce4-panel >/dev/null 2>&1 || return 1
+  pgrep -x xfdesktop >/dev/null 2>&1 || return 1
+}
+
+service_state() {
+  local user uid got
+  if [[ -n "${AGENTIC_AUTOSTART_STATE:-}" ]]; then
+    printf '%s\n' "$AGENTIC_AUTOSTART_STATE"
+    return 0
+  fi
+  user=$(ps -eo user=,comm= | awk '$2=="xfce4-session" || $2=="xfce4-panel" {print $1; exit}')
+  if [[ -z "${user:-}" || "$user" == root ]]; then
+    printf '%s\n' inactive
+    return 0
+  fi
+  uid=$(id -u "$user")
+  got=$(runuser -u "$user" -- env XDG_RUNTIME_DIR="/run/user/$uid" \
+    systemctl --user is-active emperor-ia-server.service 2>/dev/null || true)
+  printf '%s\n' "${got:-inactive}"
+}
+
+if [[ "${1:-}" == "--self-test" ]]; then
+  if grep -E '^[^#]*systemctl' "$0" | grep -E '(^|[[:space:]])start([[:space:]]|$)'; then
+    echo "le journal lance un service" >&2
+    exit 1
+  fi
+  if grep -E '/usr/local/sbin/agentic-os-lot[bc]-probe' "$0"; then
+    echo "le journal appelle la sonde" >&2
+    exit 1
+  fi
+  unit=$(cd "$(dirname "$0")" && pwd)/agentic-os-autostart-journal.service
+  if [[ -f "$unit" ]] && grep -q '^ConditionCredential=' "$unit"; then
+    echo "le journal est soumis à la credential CI" >&2
+    exit 1
+  fi
+  out=$(AGENTIC_EMIT_STDOUT=1 AGENTIC_AUTOSTART_CONDITION=yes "$0")
+  if [[ -n "$out" ]]; then
+    echo "le journal a parlé alors que la sonde CI est armée : $out" >&2
+    exit 1
+  fi
+  out=$(AGENTIC_EMIT_STDOUT=1 AGENTIC_AUTOSTART_CONDITION=no \
+    AGENTIC_AUTOSTART_READY=1 AGENTIC_AUTOSTART_STATE=active "$0")
+  if ! printf '%s\n' "$out" | grep -qx 'AGENTIC_OS_CI_PROBE=skipped'; then
+    echo "marqueur de sonde absent : $out" >&2
+    exit 1
+  fi
+  if ! printf '%s\n' "$out" | grep -qx 'AGENTIC_OS_EMPEROR_IA_AUTOSTART=active'; then
+    echo "état du service absent : $out" >&2
+    exit 1
+  fi
+  if printf '%s\n' "$out" | grep -q 'LOTC_BEGIN\|LOTB_BEGIN'; then
+    echo "la sonde a été exécutée" >&2
+    exit 1
+  fi
+  echo "autostart-journal autotest ok"
+  exit 0
+fi
+
+if ci_session_armed; then
+  exit 0
+fi
+
+waited=0
+limit=1200
+while [[ "$waited" -lt "$limit" ]]; do
+  if session_ready; then
+    break
+  fi
+  sleep 5
+  waited=$((waited + 5))
+done
+if ! session_ready; then
+  emit "AGENTIC_OS_CI_PROBE=skipped"
+  emit "AGENTIC_OS_SESSION_ABSENT"
+  exit 1
+fi
+
+state=inactive
+polls=0
+while [[ "$polls" -lt 90 ]]; do
+  state=$(service_state)
+  if [[ "$state" == active || -n "${AGENTIC_AUTOSTART_STATE:-}" ]]; then
+    break
+  fi
+  sleep 2
+  polls=$((polls + 1))
+done
+
+emit "AGENTIC_OS_CI_PROBE=skipped"
+emit "AGENTIC_OS_LIGHTDM=active"
+emit "AGENTIC_OS_EMPEROR_IA_AUTOSTART=${state}"
+emit "AGENTIC_OS_SESSION_MARKER"
+exit 0

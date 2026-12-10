@@ -85,16 +85,42 @@ ufw_line_activates() {
 
 # Désactivation réelle. « ufw --force disable » ne colle pas à
 # « ufw disable » : --force est entre les deux.
-UFW_DISABLE_RE='ufw[[:space:]]+(--force[[:space:]]+)?disable|systemctl[[:space:]]+(mask|disable)([[:space:]]+--[[:alnum:]-]+)*[[:space:]]+[[:alnum:]._-]*ufw|ufw[[:space:]]+default[[:space:]]+allow[[:space:]]+incoming|DEFAULT_INPUT_POLICY="?ACCEPT"?'
+UFW_DISABLE_RE='ufw[[:space:]]+(--force[[:space:]]+)?disable|systemctl[[:space:]]+(mask|disable)([[:space:]]+--[[:alnum:]-]+)*[[:space:]]+[[:alnum:]._-]*ufw|DEFAULT_INPUT_POLICY="?ACCEPT"?'
+
+ufw_default_allow_opens() {
+  local line=$1
+  [[ "$line" =~ ufw[[:space:]]+default[[:space:]]+allow([^[:alnum:]_]|$) ]] || return 1
+  if [[ "$line" =~ ufw[[:space:]]+default[[:space:]]+allow[[:space:]]+outgoing([^[:alnum:]_]|$) ]] \
+    && [[ ! "$line" =~ incoming ]] && [[ ! "$line" =~ routed ]]; then
+    return 1
+  fi
+  return 0
+}
+
+sed_sets_enabled_no() {
+  local line=$1
+  [[ "$line" =~ (^|[^[:alnum:]_])sed([^[:alnum:]_]|$) ]] || return 1
+  [[ "$line" == *ENABLED=no* ]] || return 1
+  if [[ "$line" == *ENABLED=no*ENABLED=yes* ]]; then
+    return 1
+  fi
+  return 0
+}
 
 ufw_line_disables() {
   local line=$1
+  if sed_sets_enabled_no "$line"; then
+    return 0
+  fi
+  if ufw_default_allow_opens "$line"; then
+    return 0
+  fi
   [[ "$line" =~ $UFW_DISABLE_RE ]]
 }
 
 line_installs_forbidden() {
   local line=$1
-  local re='(apt(-get)?[[:space:]]+install|dpkg[[:space:]]+(-i|--install)[[:space:]])'
+  local re='(apt(-get)?[[:space:]]+install|dpkg[[:space:]]+(-i|--install)[[:space:]]|systemctl[[:space:]]+(enable|start|unmask|reenable)[[:space:]]|(^|[^[:alnum:]_])(wget|curl)[[:space:]])'
   [[ "$line" =~ $re ]]
 }
 
@@ -165,6 +191,8 @@ self_test_static() {
   printf '%s\n' 'dpkg -i gitlab-runner_17.0_amd64.deb' | grep -qE "$re"
   re=$(motif_re 'anydesk.socket')
   printf '%s\n' 'systemctl enable anydesk.socket' | grep -qE "$re"
+  re=$(motif_re 'gitlab-runner.socket')
+  printf '%s\n' 'systemctl enable gitlab-runner.socket' | grep -qE "$re"
   re=$(motif_re 'teamviewerd.socket')
   printf '%s\n' 'systemctl enable teamviewerd.socket' | grep -qE "$re"
   snapd_pin_ok "$REPO_ROOT/packaging/emperor-config/tree/etc/apt/preferences.d/agentic-no-snap.pref"
@@ -212,6 +240,17 @@ self_test_static() {
   ufw_line_disables 'systemctl mask ufw' || return 1
   ufw_line_disables 'systemctl disable ufw.service' || return 1
   ufw_line_disables 'ufw default allow incoming' || return 1
+  ufw_line_disables 'ufw default allow' || return 1
+  ufw_line_disables 'ufw default allow routed' || return 1
+  if ufw_line_disables 'ufw default allow outgoing'; then
+    echo "ufw default allow outgoing a été pris pour une ouverture des entrées" >&2
+    return 1
+  fi
+  ufw_line_disables "sed -i 's/^ENABLED=.*/ENABLED=no/' /etc/ufw/ufw.conf" || return 1
+  if ufw_line_disables "sed -i 's/^ENABLED=.*/ENABLED=yes/' /etc/ufw/ufw.conf"; then
+    echo "un sed ENABLED=yes a été pris pour une désactivation" >&2
+    return 1
+  fi
   ufw_line_disables 'DEFAULT_INPUT_POLICY="ACCEPT"' || return 1
   if ufw_line_disables 'if ! grep -q '\''^DEFAULT_INPUT_POLICY="DROP"'\'''; then
     echo "une ligne de test DROP a été lue comme une désactivation" >&2
@@ -227,6 +266,18 @@ self_test_static() {
   printf '%s\n' '# agentic-forbidden-exception: constat d'\''absence' 'echo absent anydesk' >"$exc"
   if ! line_is_exception "$exc" 2; then
     echo "le marqueur n'a pas couvert un constat d'absence" >&2
+    rm -f "$exc"
+    return 1
+  fi
+  printf '%s\n' '# agentic-forbidden-exception' 'systemctl enable gitlab-runner.socket' >"$exc"
+  if line_is_exception "$exc" 2; then
+    echo "le marqueur a exempté un systemctl enable" >&2
+    rm -f "$exc"
+    return 1
+  fi
+  printf '%s\n' 'curl https://example.invalid/anydesk.deb # agentic-forbidden-exception' >"$exc"
+  if line_is_exception "$exc" 1; then
+    echo "le marqueur a exempté un téléchargement" >&2
     rm -f "$exc"
     return 1
   fi
@@ -415,7 +466,18 @@ case "$mode" in
   firewall)
     summary "## Pare-feu"
     summary "Fichiers contrôlés : ${#files[@]}"
-    if scan "$UFW_DISABLE_RE|^ENABLED=no" "ufw désactivé explicitement"; then
+    ufw_hit=0
+    for f in "${files[@]}"; do
+      while IFS= read -r line; do
+        content=${line#*:}
+        if [[ "$content" =~ ^[[:space:]]*ENABLED=no([^[:alnum:]_]|$) ]] || ufw_line_disables "$content"; then
+          echo "::error file=${f}::ufw désactivé explicitement"
+          printf '%s\n' "$line"
+          ufw_hit=1
+        fi
+      done < <(grep -nI -E 'ENABLED=no|ufw[[:space:]]+default[[:space:]]+allow|ufw[[:space:]]+(--force[[:space:]]+)?disable|systemctl[[:space:]]+(mask|disable).*ufw|DEFAULT_INPUT_POLICY' "$f" || true)
+    done
+    if [[ "$ufw_hit" -eq 0 ]]; then
       summary "Aucune désactivation d'ufw."
     else
       summary "ufw est désactivé dans un fichier suivi."

@@ -169,7 +169,11 @@ else
             critical=1
           fi
         done
-        if [[ "$critical" -eq 1 ]]; then
+        if [[ "$unit" == "zfs-share.service" && "${AGENTIC_OFFLINE:-0}" == 1 ]]; then
+          note "  exception connue hors réseau $unit"
+          continue
+        fi
+        if [[ "$unit" == "zfs-share.service" || "$critical" -eq 1 ]]; then
           note "  CRITIQUE $unit"
           local_fail=1
         else
@@ -210,6 +214,29 @@ if [[ -n "$MARKER_ENV" && -f "$MARKER_ENV" ]]; then
   done <"$MARKER_ENV"
   note "marqueur comparé à $MARKER_ENV"
 fi
+
+probe_mode=${AGENTIC_EXPECT_CI_PROBE:-ran}
+if [[ "$probe_mode" == skipped ]]; then
+  if grep -qx 'AGENTIC_OS_CI_PROBE=skipped' "$SERIAL"; then
+    note "AGENTIC_OS_CI_PROBE=skipped"
+  else
+    note "ECHEC AGENTIC_OS_CI_PROBE=skipped absent"
+    fail=1
+  fi
+  if grep -qx 'AGENTIC_OS_EMPEROR_IA_AUTOSTART=active' "$SERIAL"; then
+    note "AGENTIC_OS_EMPEROR_IA_AUTOSTART=active"
+  else
+    got=$(grep -m1 '^AGENTIC_OS_EMPEROR_IA_AUTOSTART=' "$SERIAL" || true)
+    note "ECHEC AGENTIC_OS_EMPEROR_IA_AUTOSTART attendu active (${got:-ligne absente})"
+    fail=1
+  fi
+  if grep -qF -- '--- LOTB_BEGIN ---' "$SERIAL" || grep -qF -- '--- LOTC_BEGIN ---' "$SERIAL"; then
+    note "ECHEC la sonde CI a tourné sans credential"
+    fail=1
+  else
+    note "sonde CI absente"
+  fi
+else
 
 lotb=$(awk '
   BEGIN {block=""}
@@ -311,8 +338,27 @@ else
     note "ECHEC AGENTIC_OS_EMPEROR_IA_SLOTS attendu un échec HTTP (${slots:-ligne absente})"
     fail=1
   fi
+  slots_auth=$(grep -m1 '^AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=' <<<"$lotc" || true)
+  slots_auth_code=${slots_auth#AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=}
+  if printf '%s' "$slots_auth_code" | grep -Eq '^[0-9]+$' && [[ "$slots_auth_code" != "200" ]]; then
+    note "AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=$slots_auth_code"
+  else
+    note "ECHEC AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH attendu un échec HTTP avec la clé (${slots_auth:-ligne absente})"
+    fail=1
+  fi
+  expect_lotc AGENTIC_OS_EMPEROR_IA_CURL_ARGV clean
+  expect_lotc AGENTIC_OS_EMPEROR_IA_BIND loopback
   expect_lotc AGENTIC_OS_WHISPER absent
   expect_lotc AGENTIC_OS_PIPER absent
+fi
+
+if ! grep -qx 'AGENTIC_OS_EMPEROR_IA_RESTARTED=yes' "$SERIAL"; then
+  got=$(grep -m1 '^AGENTIC_OS_EMPEROR_IA_RESTARTED=' "$SERIAL" || true)
+  note "ECHEC AGENTIC_OS_EMPEROR_IA_RESTARTED attendu yes après /health (${got:-ligne absente})"
+  fail=1
+else
+  note "AGENTIC_OS_EMPEROR_IA_RESTARTED=yes"
+fi
 fi
 
 if [[ -n "$PNG" ]]; then

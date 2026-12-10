@@ -119,7 +119,7 @@ def _stable(path: str) -> bool:
 
 def qemu_argv(args: argparse.Namespace, slave_name: str, monitor: str) -> list[str]:
     accel = ["-accel", "kvm", "-cpu", "host"] if args.accel == "kvm" else ["-accel", "tcg", "-cpu", "max"]
-    vnc_port = {"bios": "0", "uefi": "1", "uefi-sb": "2", "offline": "3"}[args.firmware]
+    vnc_port = {"bios": "0", "uefi": "1", "uefi-sb": "2", "offline": "3", "noci": "4"}[args.firmware]
     common = [
         "qemu-system-x86_64",
         *accel,
@@ -141,12 +141,17 @@ def qemu_argv(args: argparse.Namespace, slave_name: str, monitor: str) -> list[s
         f"unix:{monitor},server,nowait",
         "-serial",
         slave_name,
-        # Credential systemd réservée à la CI. Sans elle, l'unité de
-        # session ne démarre pas et la sonde ne touche pas à l'assistant.
-        "-smbios",
-        "type=11,value=io.systemd.credential:agentic.ci=1",
     ]
-    if args.firmware in ("bios", "offline"):
+    # Credential systemd réservée aux quatre boots de CI. Le boot noci
+    # ne la passe pas : la sonde ne démarre pas.
+    if args.firmware != "noci":
+        common.extend(
+            [
+                "-smbios",
+                "type=11,value=io.systemd.credential:agentic.ci=1",
+            ]
+        )
+    if args.firmware in ("bios", "offline", "noci"):
         nic = ["-nic", "none"] if args.firmware == "offline" else []
         return common + ["-machine", "pc", "-boot", "d", "-cdrom", args.iso, *nic]
     code = args.ovmf_code
@@ -171,7 +176,7 @@ def qemu_argv(args: argparse.Namespace, slave_name: str, monitor: str) -> list[s
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--firmware", choices=("bios", "uefi", "uefi-sb", "offline"), required=True)
+    parser.add_argument("--firmware", choices=("bios", "uefi", "uefi-sb", "offline", "noci"), required=True)
     parser.add_argument("--iso", required=True)
     parser.add_argument("--results", required=True)
     parser.add_argument("--accel", choices=("kvm", "tcg"), required=True)

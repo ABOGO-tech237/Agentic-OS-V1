@@ -70,12 +70,22 @@ ia_restart() {
     return
   fi
   ia_uid=$(id -u "$ia_user")
-  if runuser -u "$ia_user" -- env XDG_RUNTIME_DIR="/run/user/$ia_uid" \
+  if ! runuser -u "$ia_user" -- env XDG_RUNTIME_DIR="/run/user/$ia_uid" \
     systemctl --user start emperor-ia-server.service; then
-    emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=yes"
-  else
     emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=failed"
+    return
   fi
+  # systemctl a réussi ne prouve pas que le serveur répond.
+  polls=0
+  while [ "$polls" -lt 90 ]; do
+    if curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8088/health; then
+      emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=yes"
+      return
+    fi
+    polls=$((polls + 1))
+    sleep 2
+  done
+  emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=unhealthy"
 }
 
 # La capture a besoin que le 4B lâche le CPU. On le coupe, on laisse
@@ -113,7 +123,7 @@ if [ "${1:-}" = "--self-test" ]; then
   if [ ! -f "$harness" ]; then
     harness=/usr/local/sbin/qemu_harness.py
   fi
-  python3 - "$harness" <<'PY'
+  python3 - "$harness" <<'PY' || exit 1
 import argparse
 import importlib.util
 import os
@@ -143,6 +153,19 @@ for firmware in ("bios", "offline", "uefi", "uefi-sb"):
     argv = mod.qemu_argv(ns, "/dev/null", os.path.join(tmp, "monitor.sock"))
     if needle not in argv:
         sys.exit(f"credential SMBIOS absente du mode {firmware}")
+ns = argparse.Namespace(
+    accel="tcg",
+    memory=7680,
+    smp=2,
+    firmware="noci",
+    iso="/nonexistent.iso",
+    results=tmp,
+    ovmf_code="/tmp/CODE.fd",
+    ovmf_vars=vars_path,
+)
+argv = mod.qemu_argv(ns, "/dev/null", os.path.join(tmp, "monitor.sock"))
+if needle in argv:
+    sys.exit("credential SMBIOS présente sur le boot noci")
 print("smbios_ci=ok")
 PY
   cred=$(mktemp -d)

@@ -833,6 +833,24 @@ def self_test() -> int:
     check(not read_confirmation(io.StringIO("oui\n")), "un tube a confirmé une écriture")
     check(not read_confirmation(io.StringIO("non\n")), "non accepté")
     check(not read_confirmation(io.StringIO("")), "entrée vide acceptée")
+    home = Path(os.environ.get("TMPDIR", "/tmp")) / f"emperor-ia-home-{os.getpid()}"
+    home.mkdir()
+    previous_home = os.environ.get("HOME")
+    previous_stdin = sys.stdin
+    os.environ["HOME"] = str(home)
+    sys.stdin = io.StringIO("")
+    try:
+        refused = dispatch("installer_paquet", {"nom": "hello"})
+        journal = (home / ".local/share/emperor-ia/actions.log").read_text(encoding="utf-8")
+    finally:
+        sys.stdin = previous_stdin
+        if previous_home is None:
+            os.environ.pop("HOME", None)
+        else:
+            os.environ["HOME"] = previous_home
+        shutil.rmtree(home, ignore_errors=True)
+    check(refused.startswith("action refusée"), "stdin vide a autorisé une écriture")
+    check("decision=non" in journal, "decision=non absent du journal")
     try:
         master, slave = pty.openpty()
     except OSError as exc:

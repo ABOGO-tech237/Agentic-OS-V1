@@ -1,0 +1,14 @@
+[Unit]
+Description=Journal d'autostart Emperor IA hors sonde CI
+DefaultDependencies=no
+After=display-manager.service
+After=agentic-os-session.service
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/agentic-os-autostart-journal
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=graphical.target

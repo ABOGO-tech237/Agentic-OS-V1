@@ -3,7 +3,9 @@
 # Idempotent, journalisé, sans mot de passe. Le bureau n'attend pas
 # ce service. En session live (/cdrom/casper) systemd ne le lance pas.
 # Une erreur réseau sort 0 et sera retentée avec un délai croissant.
-# Un fichier refusé sort 1 et coupe le minuteur : pas de nouvel essai.
+# Un fichier refusé venant d'un hôte autorisé, ou une archive debian
+# servie par un hôte hors liste, sort 1 et coupe le minuteur.
+# Un portail captif (hôte inattendu, pas une archive debian) sort 0.
 # GNU GPL v3.
 set -u
 
@@ -68,6 +70,18 @@ classify_download() {
   printf '%s\n' ok
 }
 
+# Un hôte inattendu qui n'a pas livré une archive debian est un portail
+# ou une redirection temporaire : on réessaie. Une archive debian servie
+# par cet hôte est refusée et le minuteur est coupé.
+bad_host_action() {
+  local file=${1:-}
+  if [[ -n "$file" && -f "$file" ]] && deb_magic_ok "$file"; then
+    printf '%s\n' reject
+    return
+  fi
+  printf '%s\n' retry
+}
+
 if [[ "${1:-}" == "--self-test" ]]; then
   final_host_ok "https://api2.cursor.sh/updates/download/golden/linux-x64-deb/cursor/latest" || exit 1
   final_host_ok "https://downloads.cursor.com/production/linux/x64/cursor.deb" || exit 1
@@ -86,6 +100,13 @@ if [[ "${1:-}" == "--self-test" ]]; then
   [[ "$(classify_download 22 '')" == network ]]
   [[ "$(classify_download 0 'https://evil.example/x')" == host ]]
   [[ "$(classify_download 0 'https://downloads.cursor.com/a')" == ok ]]
+  [[ "$(bad_host_action '')" == retry ]]
+  tmp_portal=$(mktemp)
+  printf 'portail\n' >"$tmp_portal"
+  [[ "$(bad_host_action "$tmp_portal")" == retry ]]
+  printf '!<arch>\n' >"$tmp_portal"
+  [[ "$(bad_host_action "$tmp_portal")" == reject ]]
+  rm -f "$tmp_portal"
   if backoff_blocks 0 1000 1030; then
     :
   else
@@ -188,7 +209,9 @@ case "$(classify_download "$probe_rc" "$probe")" in
     exit 0
     ;;
   host)
-    reject_file "hôte refusé (${probe:-vide})"
+    log "hôte inattendu au sondage (${probe:-vide}), nouvel essai plus tard"
+    record_backoff
+    exit 0
     ;;
 esac
 
@@ -206,7 +229,16 @@ case "$(classify_download "$final_rc" "$final")" in
     exit 0
     ;;
   host)
-    reject_file "hôte final refusé (${final:-vide})"
+    case "$(bad_host_action "$tmp")" in
+      reject)
+        reject_file "archive debian servie par un hôte refusé (${final:-vide})"
+        ;;
+      *)
+        log "hôte inattendu sans archive debian (${final:-vide}), nouvel essai plus tard"
+        record_backoff
+        exit 0
+        ;;
+    esac
     ;;
 esac
 

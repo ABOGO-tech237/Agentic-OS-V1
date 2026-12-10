@@ -11,7 +11,7 @@ MODE=$1
 ISO=$2
 RESULTS=$3
 case "$MODE" in
-  bios|uefi|uefi-sb|offline) ;;
+  bios|uefi|uefi-sb|offline|noci) ;;
   *) echo "mode inconnu : $MODE" >&2; exit 1 ;;
 esac
 
@@ -99,7 +99,7 @@ echo "harness_exit=$HARNESS"
 
 export AGENTIC_EXPECT_KERNEL="${AGENTIC_EXPECT_KERNEL:-7.0.0-30-generic}"
 case "$MODE" in
-  bios|offline)
+  bios|offline|noci)
     export AGENTIC_EXPECT_EFI=absent
     ;;
   uefi|uefi-sb)
@@ -110,6 +110,16 @@ if [[ "$MODE" == "uefi-sb" ]]; then
   export AGENTIC_REQUIRE_SECURE_BOOT=1
 else
   export AGENTIC_REQUIRE_SECURE_BOOT=0
+fi
+if [[ "$MODE" == "offline" ]]; then
+  export AGENTIC_OFFLINE=1
+else
+  export AGENTIC_OFFLINE=0
+fi
+if [[ "$MODE" == "noci" ]]; then
+  export AGENTIC_EXPECT_CI_PROBE=skipped
+else
+  export AGENTIC_EXPECT_CI_PROBE=ran
 fi
 set +e
 bash "$SCRIPT_DIR/smoke-check.sh" \

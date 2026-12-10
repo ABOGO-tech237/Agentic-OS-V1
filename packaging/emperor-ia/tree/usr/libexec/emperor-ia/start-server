@@ -29,6 +29,32 @@ physical_cores() {
   printf '%s\n' "$n"
 }
 
+clear_llama_env() {
+  local name
+  while IFS= read -r name; do
+    case "$name" in
+      LLAMA_ARG_*) unset "$name" ;;
+    esac
+  done < <(compgen -e || true)
+}
+
+# absent : pas de fichier de verrou, on continue.
+# acquired : verrou tenu sur le fd 8 jusqu'à la fin du processus.
+# busy : un autre serveur le tient déjà.
+acquire_server_lock() {
+  local path=$1
+  lock_result=absent
+  if [[ ! -r "$path" ]]; then
+    return 0
+  fi
+  exec 8<"$path"
+  if flock -n 8; then
+    lock_result=acquired
+    return 0
+  fi
+  lock_result=busy
+}
+
 require_pinned_sha() {
   local file=$1 pin=$2 digest
   if [[ ! -f "$file" || ! -f "$pin" ]]; then
@@ -87,6 +113,25 @@ if [[ "${1:-}" == "--self-test" ]]; then
     exit 1
   fi
   rm -rf "$tmp"
+  export LLAMA_ARG_TOOLS=1 LLAMA_ARG_HOST=0.0.0.0
+  clear_llama_env
+  if [[ -n "${LLAMA_ARG_TOOLS:-}${LLAMA_ARG_HOST:-}" ]]; then
+    echo "LLAMA_ARG_* est resté dans l'environnement" >&2
+    exit 1
+  fi
+  lock=$tmp/server.lock
+  mkdir -p "$tmp"
+  : >"$lock"
+  flock "$lock" sleep 30 &
+  holder=$!
+  sleep 0.2
+  acquire_server_lock "$lock"
+  kill "$holder" 2>/dev/null || true
+  wait "$holder" 2>/dev/null || true
+  if [[ "$lock_result" != busy ]]; then
+    echo "un second serveur a pris le verrou : $lock_result" >&2
+    exit 1
+  fi
   echo "start-server autotest ok cores=$n"
   exit 0
 fi
@@ -134,12 +179,18 @@ else
   model=$sysmodels/$fname
   echo "modèle système $want_id ($model)"
 fi
-if [[ "$model" != /* || ! -f "$model" ]]; then
-  echo "modèle absent : $model" >&2
+if [[ "$model" != /* || -L "$model" || ! -f "$model" ]]; then
+  echo "modèle absent ou lien symbolique : $model" >&2
   exit 1
 fi
+model_id_before=$(stat -c '%d:%i:%s' -- "$model")
 if ! require_pinned_sha "$model" "$pin"; then
   echo "SHA256 du modèle refusé. Le serveur ne démarre pas." >&2
+  exit 1
+fi
+model_id_after=$(stat -c '%d:%i:%s' -- "$model")
+if [[ "$model_id_before" != "$model_id_after" ]]; then
+  echo "le modèle a changé pendant le contrôle" >&2
   exit 1
 fi
 
@@ -167,6 +218,17 @@ if [[ ! -x "$server" ]]; then
 fi
 
 threads=$(physical_cores)
+clear_llama_env
+acquire_server_lock /run/emperor-ia/server.lock
+if [[ "$lock_result" == busy ]]; then
+  echo "un llama-server tient déjà le verrou" >&2
+  exit 0
+fi
+model_id_exec=$(stat -c '%d:%i:%s' -- "$model")
+if [[ "$model_id_exec" != "$model_id_after" || -L "$model" ]]; then
+  echo "le modèle a changé avant le démarrage" >&2
+  exit 1
+fi
 exec "$server" \
   --host "$HOST" \
   --port "$PORT" \
