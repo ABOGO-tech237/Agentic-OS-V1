@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Mettre à jour le système
+Name[fr]=Mettre à jour le système
+Comment=apt-get update puis apt-get upgrade
+Comment[fr]=apt-get update puis apt-get upgrade
+Exec=emperor-updater
+Icon=system-software-update
+Terminal=true
+Categories=System;X-AgenticOS;
+Keywords=apt;update;upgrade;

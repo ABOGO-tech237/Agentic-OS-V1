@@ -1,0 +1,75 @@
+/* Thème Agentic OS — GNU GPL v3. Couleurs d'origine, sans reprise
+   des thèmes tiers référencés par l'archive Emperor. */
+
+@define-color theme_fg_color #e8e6e3;
+@define-color theme_bg_color #1c2430;
+@define-color theme_base_color #151b24;
+@define-color theme_text_color #e8e6e3;
+@define-color theme_selected_bg_color #3d6b8c;
+@define-color theme_selected_fg_color #ffffff;
+@define-color theme_unfocused_fg_color #a0a4ab;
+@define-color theme_unfocused_bg_color #171d27;
+@define-color borders #3a4454;
+@define-color warning_color #b07a3e;
+@define-color error_color #c45c4a;
+@define-color success_color #6a8f62;
+
+* {
+  border-color: @borders;
+}
+
+window,
+.background {
+  color: @theme_fg_color;
+  background-color: @theme_bg_color;
+}
+
+entry,
+textview,
+textview text {
+  color: @theme_text_color;
+  background-color: @theme_base_color;
+}
+
+button {
+  color: @theme_fg_color;
+  background-image: none;
+  background-color: #2a3544;
+  border: 1px solid @borders;
+  border-radius: 3px;
+  padding: 4px 10px;
+}
+
+button:hover {
+  background-color: #354556;
+}
+
+button:active,
+button:checked {
+  background-color: @theme_selected_bg_color;
+  color: @theme_selected_fg_color;
+}
+
+selection,
+:selected {
+  background-color: @theme_selected_bg_color;
+  color: @theme_selected_fg_color;
+}
+
+headerbar,
+.titlebar {
+  background-color: #151b24;
+  color: @theme_fg_color;
+}
+
+notebook tab {
+  padding: 4px 8px;
+}
+
+progressbar trough {
+  background-color: #151b24;
+}
+
+progressbar progress {
+  background-color: @theme_selected_bg_color;
+}

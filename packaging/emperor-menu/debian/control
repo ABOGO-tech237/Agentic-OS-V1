@@ -1,0 +1,11 @@
+Package: emperor-menu
+Version: 0.2.0
+Section: x11
+Priority: optional
+Architecture: all
+Maintainer: Agentic OS <agentic-os@localhost>
+Homepage: https://github.com/ABOGO-tech237/Agentic-OS-V1
+Description: Menu XFCE d'Agentic OS
+ Menu écrit pour cette image. Il regroupe les outils libres livrés
+ avec le système. Le menu historique de l'archive Emperor n'est pas
+ recopié : cette archive ne publie pas de licence pour ces fichiers.

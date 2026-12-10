@@ -1,0 +1,11 @@
+[Unit]
+Description=Tentatives d'installation de Cursor
+
+[Timer]
+OnBootSec=90
+OnUnitInactiveSec=15min
+AccuracySec=1min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

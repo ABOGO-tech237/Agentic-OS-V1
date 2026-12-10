@@ -211,6 +211,51 @@ if [[ -n "$MARKER_ENV" && -f "$MARKER_ENV" ]]; then
   note "marqueur comparé à $MARKER_ENV"
 fi
 
+lotb=$(awk '
+  BEGIN {block=""}
+  $0=="--- LOTB_BEGIN ---" {buf=""; p=1; next}
+  $0=="--- LOTB_END ---" {p=0; block=buf; next}
+  p {buf=buf $0 "\n"}
+  END {printf "%s", block}
+' "$SERIAL" || true)
+expect_lotb() {
+  local key=$1 val=$2 got
+  if grep -qx "${key}=${val}" <<<"$lotb"; then
+    note "$key=$val"
+  else
+    got=$(grep -m1 "^${key}=" <<<"$lotb" || true)
+    note "ECHEC ${key} attendu ${val} (${got:-ligne absente})"
+    fail=1
+  fi
+}
+if [[ -z "$lotb" ]]; then
+  note "ECHEC section lot B absente"
+  fail=1
+else
+  expect_lotb AGENTIC_OS_SNAPD absent
+  expect_lotb AGENTIC_OS_FLATPAK absent
+  expect_lotb AGENTIC_OS_UFW active
+  expect_lotb AGENTIC_OS_UFW_INCOMING deny
+  expect_lotb AGENTIC_OS_APPARMOR active
+  expect_lotb AGENTIC_OS_SSHD absent
+  expect_lotb AGENTIC_OS_VNC absent
+  expect_lotb AGENTIC_OS_RDP absent
+  expect_lotb AGENTIC_OS_EMPEROR_MENU installed
+  expect_lotb AGENTIC_OS_EMPEROR_THEMES installed
+  expect_lotb AGENTIC_OS_EMPEROR_CONFIG installed
+  expect_lotb AGENTIC_OS_EMPEROR_UPDATER installed
+  expect_lotb AGENTIC_OS_CURSOR_UNIT present
+  expect_lotb AGENTIC_OS_CURSOR_TIMER enabled
+  expect_lotb AGENTIC_OS_XFCE4_TERMINAL installed
+  expect_lotb AGENTIC_OS_DOCKER installed
+  expect_lotb AGENTIC_OS_VLC installed
+  expect_lotb AGENTIC_OS_CALAMARES installed
+  expect_lotb AGENTIC_OS_XFCE_PANEL present
+  expect_lotb AGENTIC_OS_XFDESKTOP present
+  expect_lotb AGENTIC_OS_FIXED_PASSWORD absent
+  expect_lotb AGENTIC_OS_CMDLINE_CLEAN yes
+fi
+
 if [[ -n "$PNG" ]]; then
   if [[ ! -s "$PNG" ]]; then
     note "ECHEC capture absente : $PNG"

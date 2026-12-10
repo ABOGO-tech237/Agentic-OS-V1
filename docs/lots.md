@@ -67,15 +67,11 @@ Unités systemd en session live : elles sont toutes listées dans le compte-rend
 
 Artefacts conservés 14 jours : `build.log`, `df-steps.log`, `out/SHA256SUMS`, `out/iso-size.txt`, `out/layer-choice.txt`, `out/marker.env`, journaux série, captures, fumée et `boot-*.txt` pour BIOS, UEFI et UEFI Secure Boot, et le texte `results/signed-chain/`. Pas l'ISO. L'étape Preuves recopie dans le journal et le résumé le grep `SECURE_BOOT` (dont la ligne brute `AGENTIC_OS_SECURE_BOOT_EFIVAR`), `AGENTIC_OS_EFI`, `AGENTIC_OS_CMDLINE` et le résumé de signature.
 
-### Reporté
+### Reporté après le lot A
 
-- Lot B : retirer snapd (et les snaps listés ci-dessus). Ne pas le faire dans le lot A.
-- ADR-002 : installer Cursor au premier démarrage.
-- ADR-003 : ne plus avoir de Snap ; ne pas introduire Flatpak.
-- ADR-004 : retirer les outils propriétaires de la base (le pool contient encore `broadcom-sta`).
-- ADR-005 : xfce4-terminal, Docker, VLC, Calamares, ufw activé.
+Le lot B traite snapd, Cursor, Flatpak, les outils propriétaires listés, xfce4-terminal, Docker, VLC, Calamares, ufw et la couche Emperor. Reste reporté :
+
 - ADR-006 : llama.cpp, Qwen3-4B-Instruct-2507 Q4_K_M, secours Qwen3-1.7B.
-- Le contenu fonctionnel de la couche Emperor, au-delà du marqueur.
 
 Les chiffres de l'ISO produite, de `free -m` et l'issue éventuelle d'une limite du runner sont ceux du run CI, pas des estimations.
 
@@ -126,3 +122,65 @@ L'autotest `--self-test` rejoue l'intervalle `0s-15s` contre `0d-2047d` sur une 
 - ufw actif, AppArmor, et l'absence d'écouteurs TCP hors loopback ne font pas échouer le boot. L'activation d'ufw reste dans la liste reportée (ADR-005). CUPS est déjà démarré dans la session live.
 - `gitleaks/gitleaks-action@v2` n'est pas utilisé : l'action veut un jeton. Le binaire épinglé par empreinte le remplace.
 - Les déclencheurs `push` vers `main` et `develop`, et le `pull_request` sans branche, sont remplacés par `pull_request` vers `develop` et `workflow_dispatch`.
+
+## Lot B — couche Emperor et durcissement
+
+Branche `features/B-couche-emperor`. La construction du lot A est conservée. Les étapes de preuve Secure Boot du workflow ne sont pas réécrites : le lot B ajoute le téléchargement de la source Emperor, la construction des paquets dans le chroot, et un compte-rendu séparé.
+
+Le consentement écrit de Hossein Seilany pour le nom et l'image de marque « Emperor » reste à obtenir avant toute diffusion publique. Cela ne bloque pas ce lot. Les paquets s'appellent `emperor-*`. Les textes et les images livrés sont d'origine ; le logo et le fond d'écran de la marque ne sont pas dans l'archive, et ils ne sont pas inventés à sa place.
+
+### Source Emperor
+
+URL `https://seilany.ir/emperor-os/XFCE/source_code/source_code_xfce.zip`, SHA256 `c027abcd1b7157be6cdf4208ea9820b0cac6361f5ef8b168033716da4f14bf7b`. Le workflow la télécharge, vérifie le condensat, et la met en cache Actions sous la clé de ce SHA256. Si le téléchargement échoue et que le cache a le bon condensat, le cache est utilisé. Si les deux manquent, la construction s'arrête. L'alternative est de déposer cette archive, déjà vérifiée, dans `cache/emperor-source.zip`.
+
+L'archive n'est pas extraite dans l'ISO. L'inventaire est `docs/licences-emperor.md`.
+
+### Paquets
+
+`build/package-emperor.sh` lit `packaging/emperor-*/debian/` et produit quatre paquets `Architecture: all`, installés dans le chroot :
+
+- `emperor-menu` — entrée de menu XDG `X-AgenticOS`
+- `emperor-themes` — thème GTK 3 « Agentic », présent mais non sélectionné, pour ne pas remplacer la session Xubuntu
+- `emperor-updater` — `apt-get update` puis `apt-get upgrade`, via pkexec s'il le faut
+- `emperor-config` — terminal par défaut, ufw, épinglage apt, Calamares, hook Cursor
+
+### Image
+
+La vue fusionnée (couche live au-dessus de `minimal.squashfs`) reçoit :
+
+- xfce4-terminal, et l'alternative `x-terminal-emulator`
+- `docker.io` des archives Ubuntu, pas un dépôt Docker ni un snap
+- VLC
+- Calamares, qui extrait `minimal.squashfs` puis `minimal.live.squashfs` depuis `/cdrom/casper/`, puis applique `live-whiteouts.txt`
+- ufw activé (`ENABLED=yes`, entrées refusées, sorties autorisées), sans lancer iptables pendant la construction
+- AppArmor laissé actif, et `security=apparmor apparmor=1` ajoutés à la ligne de commande s'ils manquent
+- snapd purgé, graines `/snap` et `/var/lib/snapd` retirées, priorité apt −1 pour snapd et flatpak
+- les paquets propriétaires de la liste ADR-004 purgés s'ils sont installés, et leurs `.deb` retirés du `pool/`
+
+Aucun serveur OpenSSH, VNC ou RDP n'est installé par ce lot. S'il en restait un de la base, la construction s'arrête au lieu de le supprimer : ce retrait n'est pas dans un ADR. Aucun mot de passe n'est écrit. La ligne de commande est refusée si elle contient `mitigations=off`, `fsck.mode=skip`, `apparmor=0` ou `security=none`.
+
+Le hook Cursor est `agentic-os-cursor-setup.service`, oneshot, déclenché par un minuteur 90 s après le boot puis toutes les 15 min. Il télécharge le `.deb` officiel, vérifie le nom du paquet, et l'installe avec apt. Sans réseau il journalise et sort 0. Il ne précède pas le bureau. On le coupe avec `/etc/agentic-os/cursor-install.disabled` ou `systemctl disable --now agentic-os-cursor-setup.timer`.
+
+### Preuves
+
+Avant les trois démarrages, `tests/lotb-smoke-selftest.sh` contrôle le parseur. Dans chaque invité, `agentic-os-lotb-probe` écrit un bloc `LOTB` sur la série : snapd absent, flatpak absent, ufw actif, entrées refusées, AppArmor actif, pas de sshd ni de VNC ni de RDP, quatre paquets `emperor-*`, unité et minuteur Cursor, xfce4-terminal, Docker, VLC, Calamares, panneau et bureau XFCE, pas de fichier de mot de passe fixe, ligne de commande propre. La capture VGA et LightDM restent ceux du lot A.
+
+La construction remonte aussi la pile squashfs et vérifie la même absence de snapd avant de fabriquer l'ISO. Le compte-rendu Emperor est une étape de journal distincte de l'étape de preuve du lot A.
+
+### À valider par Emmanuel
+
+Retraits envisagés et non faits :
+
+- `linux-firmware`, microcodes `intel-microcode` et `amd64-microcode`, et les autres paquets restricted ou multiverse du pool qui ne sont pas dans la liste ADR-004 (le journal `pool-restricted-multiverse.txt` les nomme)
+- whoopsie et apport
+- un éventuel lanceur de l'installateur snap resté après la purge de snapd
+- le snap Firefox disparaît avec snapd ; le remplacer par un paquet deb n'est pas fait
+- le mot de passe ou l'autologin de l'utilisateur live hérité de Xubuntu, s'il existe : il n'est ni lu ni modifié ici
+- importer le menu Emperor historique, le thème Cairo-dock, Conky, ou les images de marque : licence absente ou marque non autorisée, voir `docs/licences-emperor.md`
+
+### Points ouverts
+
+- Consentement écrit de Hossein Seilany pour le nom et l'image de marque « Emperor », avant toute diffusion publique.
+- Calamares est configuré et présent ; le smoke test ne déroule pas une installation complète sur disque.
+- ADR-006 (llama.cpp et les poids) reste hors de ce lot.
+

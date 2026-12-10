@@ -1,0 +1,10 @@
+/etc/apt/preferences.d/agentic-no-snap.pref
+/etc/xdg/xfce4/helpers.rc
+/etc/skel/.config/xfce4/helpers.rc
+/etc/calamares/settings.conf
+/etc/calamares/modules/unpackfs.conf
+/etc/calamares/modules/users.conf
+/etc/calamares/modules/partition.conf
+/etc/calamares/modules/welcome.conf
+/etc/calamares/modules/displaymanager.conf
+/etc/calamares/modules/shellprocess_whiteouts.conf

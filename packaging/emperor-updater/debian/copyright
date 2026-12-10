@@ -1,0 +1,14 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: emperor-updater
+Upstream-Contact: Agentic OS <agentic-os@localhost>
+Source: https://github.com/ABOGO-tech237/Agentic-OS-V1
+
+Files: *
+Copyright: 2026 Agentic OS contributors
+License: GPL-3
+ This package is free software; you can redistribute it and/or modify
+ it under the terms of the GNU General Public License version 3 as
+ published by the Free Software Foundation.
+ .
+ On Debian systems, the complete text of the GNU General Public
+ License version 3 can be found in /usr/share/common-licenses/GPL-3.

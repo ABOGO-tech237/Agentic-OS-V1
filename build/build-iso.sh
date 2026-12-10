@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Remasterise l'ISO Xubuntu minimale : marqueur de lot A, console série, BIOS+UEFI.
+# Remasterise l'ISO Xubuntu minimale : couche Emperor, durcissement, BIOS+UEFI.
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -12,9 +12,10 @@ OUTPUT=""
 WORK=""
 SUMS=""
 SUMS_SIG=""
+EMPEROR_ZIP=""
 
 usage() {
-  echo "usage: $0 --source-iso ISO --output ISO --work DIR --sums SHA256SUMS --sums-sig SHA256SUMS.gpg [--git-sha SHA] [--df-log FICHIER]" >&2
+  echo "usage: $0 --source-iso ISO --output ISO --work DIR --sums SHA256SUMS --sums-sig SHA256SUMS.gpg --emperor-zip ZIP [--git-sha SHA] [--df-log FICHIER]" >&2
   exit 1
 }
 
@@ -27,14 +28,15 @@ while [[ $# -gt 0 ]]; do
     --sums-sig) SUMS_SIG=$2; shift 2 ;;
     --git-sha) AGENTIC_GIT_SHA=$2; shift 2 ;;
     --df-log) DF_LOG=$2; export DF_LOG; shift 2 ;;
+    --emperor-zip) EMPEROR_ZIP=$2; shift 2 ;;
     *) usage ;;
   esac
 done
 
-[[ -n "$SOURCE_ISO" && -n "$OUTPUT" && -n "$WORK" && -n "$SUMS" && -n "$SUMS_SIG" ]] || usage
+[[ -n "$SOURCE_ISO" && -n "$OUTPUT" && -n "$WORK" && -n "$SUMS" && -n "$SUMS_SIG" && -n "$EMPEROR_ZIP" ]] || usage
 
 require_root
-require_cmd xorriso unsquashfs mksquashfs python3 sha256sum awk findmnt mount umount
+require_cmd xorriso unsquashfs mksquashfs python3 sha256sum awk findmnt mount umount dpkg-deb dpkg-query
 
 mkdir -p "$WORK" "$(dirname "$OUTPUT")"
 WORK=$(cd "$WORK" && pwd)
@@ -42,6 +44,19 @@ SOURCE_ISO=$(readlink -f "$SOURCE_ISO")
 OUTPUT=$(readlink -f "$OUTPUT")
 SUMS=$(readlink -f "$SUMS")
 SUMS_SIG=$(readlink -f "$SUMS_SIG")
+EMPEROR_ZIP=$(readlink -f "$EMPEROR_ZIP")
+
+EMPEROR_PIN=$(tr -d '[:space:]' <"$SCRIPT_DIR/emperor-source.sha256")
+EMPEROR_ACTUAL=$(sha256sum "$EMPEROR_ZIP" | awk '{print $1}')
+if [[ "$EMPEROR_ACTUAL" != "$EMPEROR_PIN" ]]; then
+  log "source Emperor incorrecte"
+  log "attendu : $EMPEROR_PIN"
+  log "obtenu  : $EMPEROR_ACTUAL"
+  exit 1
+fi
+printf '%s\n' "$EMPEROR_ACTUAL" >"$WORK/emperor-sha256.txt"
+log "source Emperor conforme : $EMPEROR_ACTUAL"
+bash "$SCRIPT_DIR/package-emperor.sh" "$WORK/debs"
 
 EXTRACT="$WORK/extract"
 UPPER="$WORK/upper"
@@ -97,7 +112,7 @@ else
   log "impossible de déterminer le SHA git : définir AGENTIC_GIT_SHA"
   exit 1
 fi
-AGENTIC_VERSION="${AGENTIC_VERSION:-0.1.0-lotA}"
+AGENTIC_VERSION="${AGENTIC_VERSION:-0.2.0-lotB}"
 AGENTIC_BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 log "marqueur version=$AGENTIC_VERSION date=$AGENTIC_BUILD_DATE sha=$AGENTIC_GIT_SHA"
 
@@ -154,8 +169,10 @@ la couche du haut en premier lowerdir (prioritaire). Un fichier ajouté
 dans cette couche est visible dans la session live. Elle est aussi la plus
 petite, donc mksquashfs -comp zstd -Xcompression-level 19 reste dans le
 budget du runner. La base n'est pas recompressée : install-sources.yaml
-continue de désigner l'image installable. snapd, s'il est dans la base,
-n'est pas retiré au lot A.
+continue de désigner l'image installable. Le lot B purge snapd dans
+la vue fusionnée ; les whiteouts de la couche live masquent les
+fichiers de la base. Calamares extrait les deux squashfs puis
+applique la liste de ces whiteouts.
 EOF
   if [[ -d "$EXTRACT/isolinux" ]]; then
     echo "isolinux : présent, les entrées append/linux seront modifiées."
@@ -225,7 +242,7 @@ chmod 755 "$ROOTFS/usr/sbin/policy-rc.d"
 cat >"$ROOTFS/etc/agentic-os-build" <<EOF
 AGENTIC_OS_NAME=Agentic OS
 AGENTIC_OS_VERSION=$AGENTIC_VERSION
-AGENTIC_OS_LOT=A
+AGENTIC_OS_LOT=B
 AGENTIC_OS_DATE=$AGENTIC_BUILD_DATE
 AGENTIC_OS_GIT_SHA=$AGENTIC_GIT_SHA
 AGENTIC_OS_LAYER=$TOP
@@ -233,6 +250,7 @@ EOF
 chmod 644 "$ROOTFS/etc/agentic-os-build"
 install -D -m 0755 "$SCRIPT_DIR/serial-marker" "$ROOTFS/usr/local/sbin/agentic-os-serial-marker"
 install -D -m 0755 "$SCRIPT_DIR/session-marker" "$ROOTFS/usr/local/sbin/agentic-os-session-marker"
+install -D -m 0755 "$SCRIPT_DIR/lotb-probe" "$ROOTFS/usr/local/sbin/agentic-os-lotb-probe"
 install -D -m 0644 "$SCRIPT_DIR/agentic-os-marker.service" "$ROOTFS/etc/systemd/system/agentic-os-marker.service"
 install -D -m 0644 "$SCRIPT_DIR/agentic-os-session.service" "$ROOTFS/etc/systemd/system/agentic-os-session.service"
 mkdir -p "$ROOTFS/etc/systemd/system/multi-user.target.wants" \
@@ -241,6 +259,9 @@ ln -sfn /etc/systemd/system/agentic-os-marker.service \
   "$ROOTFS/etc/systemd/system/multi-user.target.wants/agentic-os-marker.service"
 ln -sfn /etc/systemd/system/agentic-os-session.service \
   "$ROOTFS/etc/systemd/system/graphical.target.wants/agentic-os-session.service"
+
+log "couche Emperor, paquets et durcissement"
+bash "$SCRIPT_DIR/chroot-customize.sh" "$ROOTFS" "$WORK/debs"
 
 log "nettoyage dans le chroot"
 chroot "$ROOTFS" /bin/bash -s <<'EOS'
@@ -257,14 +278,14 @@ mkdir -p /tmp /var/tmp
 find /tmp /var/tmp -mindepth 1 -maxdepth 1 -exec rm -rf {} +
 EOS
 
-# binary:Package conserve le suffixe :amd64 des paquets non « all »,
-# comme les manifestes .full de l'ISO source. Les lignes snap: ne viennent
-# pas de dpkg ; on les recopie pour ne pas les faire disparaître au lot A.
+# binary:Package conserve le suffixe :amd64 des paquets non « all ».
+# Les lignes snap: ne sont plus recopiées : snapd est purgé (ADR-003).
 # shellcheck disable=SC2016
 chroot "$ROOTFS" dpkg-query -W --showformat='${binary:Package}\t${Version}\n' \
   | LC_ALL=en_US.UTF-8 sort >"$EXTRACT/casper/filesystem.manifest"
-if [[ -f "$EXTRACT/casper/minimal.live.manifest.full" ]]; then
-  grep '^snap:' "$EXTRACT/casper/minimal.live.manifest.full" >>"$EXTRACT/casper/filesystem.manifest" || true
+if grep -q $'^snap:' "$EXTRACT/casper/filesystem.manifest"; then
+  log "le manifeste contient encore des lignes snap:"
+  exit 1
 fi
 if [[ -f "$EXTRACT/casper/minimal.live.manifest.full" ]]; then
   if cmp -s "$EXTRACT/casper/filesystem.manifest" "$EXTRACT/casper/minimal.live.manifest.full"; then
@@ -295,6 +316,28 @@ if [[ -f "$ROOTFS/etc/resolv.conf" ]] && cmp -s "$ROOTFS/etc/resolv.conf" /etc/r
   exit 1
 fi
 log "resolv.conf de l'hôte retiré"
+
+log "liste des whiteouts de la couche live"
+WHITEOUTS="$ROOTFS/usr/share/agentic-os/live-whiteouts.txt"
+mkdir -p "$(dirname "$WHITEOUTS")"
+: >"$WHITEOUTS"
+while IFS= read -r -d '' node; do
+  read -r maj min < <(stat -c '%t %T' "$node")
+  if [[ "$maj" == "0" && "$min" == "0" ]]; then
+    rel=${node#"$UPPER"/}
+    case "$rel" in
+      ""|/*|*..*) log "whiteout refusé : $rel"; exit 1 ;;
+    esac
+    printf '%s\n' "$rel" >>"$WHITEOUTS"
+  fi
+done < <(find "$UPPER" -type c -print0)
+sort -u -o "$WHITEOUTS" "$WHITEOUTS"
+WHITEOUT_COUNT=$(wc -l <"$WHITEOUTS" | tr -d ' ')
+log "whiteouts : $WHITEOUT_COUNT"
+if [[ "$WHITEOUT_COUNT" -lt 1 ]]; then
+  log "aucun whiteout : la purge de snapd n'a pas masqué la base"
+  exit 1
+fi
 
 log_df "avant démontage"
 umount "$ROOTFS/dev/pts"
@@ -334,6 +377,8 @@ test -f "$UPPER/etc/agentic-os-build"
 grep -q "AGENTIC_OS_GIT_SHA=$AGENTIC_GIT_SHA" "$UPPER/etc/agentic-os-build"
 test -x "$UPPER/usr/local/sbin/agentic-os-serial-marker"
 test -x "$UPPER/usr/local/sbin/agentic-os-session-marker"
+test -x "$UPPER/usr/local/sbin/agentic-os-lotb-probe"
+test -s "$UPPER/usr/share/agentic-os/live-whiteouts.txt"
 test -L "$UPPER/etc/systemd/system/multi-user.target.wants/agentic-os-marker.service"
 test -L "$UPPER/etc/systemd/system/graphical.target.wants/agentic-os-session.service"
 
@@ -349,6 +394,83 @@ mksquashfs "$UPPER" "$EXTRACT/casper/$TOP" \
   -processors "$(nproc)"
 log_df "après mksquashfs"
 stat -c 'squashfs_octets=%s' "$EXTRACT/casper/$TOP"
+
+log "vérification de la pile squashfs (snapd masqué, paquets emperor présents)"
+VROOT="$WORK/verify"
+rm -rf "$VROOT"
+mkdir -p "$VROOT/upper" "$VROOT/work" "$VROOT/merged"
+VLOWER=""
+for layer in "${CHAIN[@]}"; do
+  vmnt="$VROOT/mnt-$layer"
+  mkdir -p "$vmnt"
+  mount -o loop,ro "$EXTRACT/casper/$layer" "$vmnt"
+  if [[ -n "$VLOWER" ]]; then
+    VLOWER="$VLOWER:$vmnt"
+  else
+    VLOWER=$vmnt
+  fi
+done
+mount -t overlay overlay \
+  -o "lowerdir=$VLOWER,upperdir=$VROOT/upper,workdir=$VROOT/work" \
+  "$VROOT/merged"
+verify_pkg() {
+  local name=$1 status
+  status=$(dpkg-query --admindir="$VROOT/merged/var/lib/dpkg" -W -f='${Status}' "$name" 2>/dev/null || true)
+  if [[ "$status" != "install ok installed" ]]; then
+    log "vérification : $name n'est pas installé (${status:-absent})"
+    exit 1
+  fi
+  log "vérification : $name installé"
+}
+verify_pkg emperor-menu
+verify_pkg emperor-themes
+verify_pkg emperor-config
+verify_pkg emperor-updater
+verify_pkg xfce4-terminal
+verify_pkg docker.io
+verify_pkg vlc
+verify_pkg calamares
+verify_pkg ufw
+snap_status=$(dpkg-query --admindir="$VROOT/merged/var/lib/dpkg" -W -f='${Status}' snapd 2>/dev/null || true)
+if [[ "$snap_status" == "install ok installed" || -e "$VROOT/merged/usr/bin/snap" || -d "$VROOT/merged/snap" ]]; then
+  log "vérification : snapd encore visible (${snap_status:-fichier})"
+  exit 1
+fi
+log "vérification : snapd absent de la pile"
+if ! grep -q '^ENABLED=yes' "$VROOT/merged/etc/ufw/ufw.conf"; then
+  log "vérification : ufw non activé dans la configuration"
+  exit 1
+fi
+if ! grep -q '^DEFAULT_INPUT_POLICY="DROP"' "$VROOT/merged/etc/default/ufw"; then
+  log "vérification : politique entrante ufw inattendue"
+  exit 1
+fi
+test -f "$VROOT/merged/usr/lib/systemd/system/agentic-os-cursor-setup.service"
+test -f "$VROOT/merged/usr/lib/systemd/system/agentic-os-cursor-setup.timer"
+test -x "$VROOT/merged/usr/sbin/agentic-os-cursor-setup"
+test -x "$VROOT/merged/usr/bin/emperor-updater"
+test -f "$VROOT/merged/etc/calamares/settings.conf"
+test -f "$VROOT/merged/etc/apt/preferences.d/agentic-no-snap.pref"
+log "vérification de la pile réussie"
+{
+  echo "emperor_sha256=$EMPEROR_ACTUAL"
+  dpkg-query --admindir="$VROOT/merged/var/lib/dpkg" -W \
+    emperor-menu emperor-themes emperor-config emperor-updater \
+    xfce4-terminal docker.io vlc calamares ufw apparmor curl
+  echo "snapd_status=${snap_status:-absent}"
+  echo "whiteouts=$WHITEOUT_COUNT"
+} >"$WORK/lotb-verify.txt"
+umount "$VROOT/merged"
+for layer in "${CHAIN[@]}"; do
+  umount "$VROOT/mnt-$layer"
+done
+rm -rf "$VROOT"
+
+log "retrait des paquets propriétaires du pool (ADR-004)"
+bash "$SCRIPT_DIR/prune-proprietary-pool.sh" \
+  "$EXTRACT/pool" \
+  "$WORK/proprietary-removed.txt" \
+  "$WORK/pool-kept.txt"
 
 log "ajout de console=ttyS0,115200n8"
 python3 "$SCRIPT_DIR/iso_tools.py" patch-tree "$EXTRACT"
@@ -367,11 +489,11 @@ fi
 # grep renvoie 1 quand il n'y a aucune occurrence : c'est le succès.
 # Un autre code (répertoire illisible, erreur de grep) arrête le build.
 set +e
-forbidden=$(grep -R -n -E 'mitigations=off|fsck\.mode=skip' "${cmdline_dirs[@]}")
+forbidden=$(grep -R -n -E 'mitigations=off|fsck\.mode=skip|apparmor=0|security=none' "${cmdline_dirs[@]}")
 grep_rc=$?
 set -e
 if [[ "$grep_rc" -eq 0 ]]; then
-  log "cmdline interdite : (mitigations=off|fsck.mode=skip)"
+  log "cmdline interdite : mitigations=off, fsck.mode=skip, apparmor=0 ou security=none"
   printf '%s\n' "$forbidden" >&2
   exit 1
 fi
@@ -380,7 +502,7 @@ if [[ "$grep_rc" -ne 1 ]]; then
   printf '%s\n' "$forbidden" >&2
   exit 1
 fi
-log "cmdline sans (mitigations=off|fsck.mode=skip)"
+log "cmdline sans mitigations=off, fsck.mode=skip, apparmor=0 ni security=none"
 
 rm -f "$EXTRACT/boot.catalog" "$EXTRACT/md5sum.txt"
 log "régénération de md5sum.txt"
@@ -403,13 +525,26 @@ OUT_DIR=$(dirname "$OUTPUT")
 sha256sum "$OUTPUT" | tee "$OUT_DIR/SHA256SUMS"
 stat -c '%s' "$OUTPUT" | tee "$OUT_DIR/iso-size.txt"
 cp "$LAYER_NOTE" "$OUT_DIR/layer-choice.txt"
+cp "$WORK/emperor-sha256.txt" "$OUT_DIR/emperor-sha256.txt"
+cp "$WORK/lotb-verify.txt" "$OUT_DIR/lotb-verify.txt"
+cp "$WORK/proprietary-removed.txt" "$OUT_DIR/proprietary-removed.txt"
+# Le pool complet est long. On n'archive que les paquets restricted
+# et multiverse encore présents, pour la liste à valider.
+if [[ -d "$EXTRACT/pool" ]]; then
+  find "$EXTRACT/pool" \( -path '*/restricted/*' -o -path '*/multiverse/*' \) -name '*.deb' -printf '%P\n' \
+    | sort >"$OUT_DIR/pool-restricted-multiverse.txt" || true
+else
+  : >"$OUT_DIR/pool-restricted-multiverse.txt"
+fi
 cat >"$OUT_DIR/marker.env" <<EOF
 AGENTIC_OS_VERSION=$AGENTIC_VERSION
 AGENTIC_OS_DATE=$AGENTIC_BUILD_DATE
 AGENTIC_OS_GIT_SHA=$AGENTIC_GIT_SHA
 AGENTIC_OS_LAYER=$TOP
 EOF
-chmod a+r "$OUT_DIR/SHA256SUMS" "$OUT_DIR/iso-size.txt" "$OUT_DIR/layer-choice.txt" "$OUT_DIR/marker.env"
+chmod a+r "$OUT_DIR/SHA256SUMS" "$OUT_DIR/iso-size.txt" "$OUT_DIR/layer-choice.txt" \
+  "$OUT_DIR/marker.env" "$OUT_DIR/emperor-sha256.txt" "$OUT_DIR/lotb-verify.txt" \
+  "$OUT_DIR/proprietary-removed.txt" "$OUT_DIR/pool-restricted-multiverse.txt"
 
 ISO_BYTES=$(stat -c '%s' "$OUTPUT")
 log "ISO produite : $OUTPUT"

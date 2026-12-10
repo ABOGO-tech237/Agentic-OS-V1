@@ -1,0 +1,22 @@
+Installation de Cursor au premier démarrage
+============================================
+
+Le service oneshot `agentic-os-cursor-setup.service` est lancé par le
+minuteur `agentic-os-cursor-setup.timer` (90 s après le boot, puis
+toutes les 15 min tant que Cursor n'est pas installé). Il télécharge
+le paquet .deb officiel et l'installe avec apt. Il ne contient pas de
+mot de passe. Sans réseau, il journalise l'échec et sort 0 : le
+démarrage du bureau n'attend pas ce service.
+
+Désactiver :
+
+    sudo touch /etc/agentic-os/cursor-install.disabled
+
+ou :
+
+    sudo systemctl disable --now agentic-os-cursor-setup.timer
+
+Les deux sont indépendants. Le fichier rend le service inopérant même
+s'il est encore activé. Le journal est celui de systemd
+(`journalctl -u agentic-os-cursor-setup.service`) et le tag
+`agentic-os-cursor`.

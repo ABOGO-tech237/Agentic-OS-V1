@@ -1,0 +1,27 @@
+#!/bin/bash
+# Applique les suppressions de la couche live (whiteouts overlay)
+# après l'extraction des deux squashfs. GNU GPL v3.
+set -euo pipefail
+
+list=/usr/share/agentic-os/live-whiteouts.txt
+if [[ ! -f "$list" ]]; then
+  echo "agentic-os: liste de whiteouts absente, rien à appliquer" >&2
+  exit 0
+fi
+
+while IFS= read -r rel || [[ -n "${rel:-}" ]]; do
+  case "$rel" in
+    ""|"#"*) continue ;;
+  esac
+  case "$rel" in
+    /*|*..*|"."|"")
+      echo "agentic-os: chemin de whiteout refusé : $rel" >&2
+      exit 1
+      ;;
+  esac
+  target="/$rel"
+  if [[ -e "$target" || -L "$target" ]]; then
+    rm -rf -- "$target"
+  fi
+done <"$list"
+echo "agentic-os: whiteouts appliqués depuis $list"

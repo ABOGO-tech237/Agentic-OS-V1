@@ -39,6 +39,13 @@ while [ "$waited" -lt "$limit" ]; do
   if lightdm_active && session_visible; then
     say "AGENTIC_OS_LIGHTDM=active"
     say "AGENTIC_OS_SESSION_WAIT trouvee secondes=$waited"
+    if [ -x /usr/local/sbin/agentic-os-lotb-probe ]; then
+      /usr/local/sbin/agentic-os-lotb-probe | while IFS= read -r line; do
+        say "$line"
+      done
+    else
+      say "AGENTIC_OS_LOTB_PROBE=absent"
+    fi
     sleep 20
     say "AGENTIC_OS_SESSION_MARKER"
     exit 0
@@ -51,5 +58,10 @@ while [ "$waited" -lt "$limit" ]; do
   fi
 done
 say "AGENTIC_OS_LIGHTDM=$(lightdm_state)"
+if [ -x /usr/local/sbin/agentic-os-lotb-probe ]; then
+  /usr/local/sbin/agentic-os-lotb-probe | while IFS= read -r line; do
+    say "$line"
+  done
+fi
 say "AGENTIC_OS_SESSION_ABSENT"
 exit 1

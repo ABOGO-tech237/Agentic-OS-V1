@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Installer Agentic OS
+Name[fr]=Installer Agentic OS
+Comment=Installer le système sur le disque avec Calamares
+Comment[fr]=Installer le système sur le disque avec Calamares
+Exec=sudo -E calamares
+TryExec=calamares
+Icon=calamares
+Terminal=false
+Categories=System;X-AgenticOS;
+StartupNotify=true

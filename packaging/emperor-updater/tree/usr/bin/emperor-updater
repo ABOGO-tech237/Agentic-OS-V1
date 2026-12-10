@@ -1,0 +1,24 @@
+#!/bin/bash
+# Mises à jour du système par apt. GNU GPL v3.
+# Pas de mot de passe, pas de copie de sources, pas de script distant.
+set -euo pipefail
+
+log() {
+  printf '%s\n' "$*"
+  logger -t emperor-updater -- "$*" || true
+}
+
+if [[ "$(id -u)" -ne 0 ]]; then
+  if command -v pkexec >/dev/null 2>&1; then
+    exec pkexec --disable-internal-agent "$0" "$@"
+  fi
+  log "droits d'administration requis"
+  exit 1
+fi
+
+export DEBIAN_FRONTEND=noninteractive
+log "apt-get update"
+apt-get update
+log "apt-get upgrade -y"
+apt-get upgrade -y
+log "mises à jour apt terminées"
