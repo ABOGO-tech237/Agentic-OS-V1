@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=Agentic
+Comment=Thème XFCE écrit pour Agentic OS
+Encoding=UTF-8
+
+[X-GNOME-Metatheme]
+GtkTheme=Agentic
+MetacityTheme=Agentic
+IconTheme=elementary-xfce-dark
+CursorTheme=Adwaita
+CursorSize=24
+ButtonLayout=:minimize,maximize,close

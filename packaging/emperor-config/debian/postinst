@@ -1,0 +1,49 @@
+#!/bin/bash
+# Ne lance aucun pare-feu ici : dans un chroot, ufw modifierait
+# le netfilter de l'hôte. Les fichiers de configuration suffisent ;
+# le service s'applique au démarrage réel.
+set -euo pipefail
+
+conf=/etc/ufw/ufw.conf
+if [[ -f "$conf" ]]; then
+  if grep -q '^ENABLED=' "$conf"; then
+    sed -i 's/^ENABLED=.*/ENABLED=yes/' "$conf"
+  else
+    printf '\nENABLED=yes\n' >>"$conf"
+  fi
+fi
+
+def=/etc/default/ufw
+if [[ -f "$def" ]]; then
+  sed -i 's/^DEFAULT_INPUT_POLICY=.*/DEFAULT_INPUT_POLICY="DROP"/' "$def"
+  sed -i 's/^DEFAULT_FORWARD_POLICY=.*/DEFAULT_FORWARD_POLICY="DROP"/' "$def"
+  sed -i 's/^DEFAULT_OUTPUT_POLICY=.*/DEFAULT_OUTPUT_POLICY="ACCEPT"/' "$def"
+fi
+
+wrapper=/usr/bin/xfce4-terminal.wrapper
+if [[ -x "$wrapper" ]]; then
+  update-alternatives --set x-terminal-emulator "$wrapper" || true
+fi
+
+enable_unit() {
+  local unit=$1 cand src=""
+  for cand in "/usr/lib/systemd/system/$unit" "/lib/systemd/system/$unit"; do
+    if [[ -f "$cand" ]]; then
+      src=$cand
+      break
+    fi
+  done
+  [[ -n "$src" ]] || return 0
+  mkdir -p /etc/systemd/system/multi-user.target.wants
+  ln -sfn "$src" "/etc/systemd/system/multi-user.target.wants/$unit"
+}
+
+enable_unit ufw.service
+enable_unit apparmor.service
+
+if [[ -f /usr/lib/systemd/system/agentic-os-cursor-setup.timer ]]; then
+  mkdir -p /etc/systemd/system/timers.target.wants
+  ln -sfn /usr/lib/systemd/system/agentic-os-cursor-setup.timer \
+    /etc/systemd/system/timers.target.wants/agentic-os-cursor-setup.timer
+fi
+exit 0

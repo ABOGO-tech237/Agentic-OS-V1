@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Contrôle le parseur de fumée sans démarrer QEMU.
+set -euo pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+cat >"$tmp/serial-pass.log" <<'EOF'
+AGENTIC_OS_BOOT_MARKER
+AGENTIC_OS_EFI=absent
+AGENTIC_OS_CMDLINE=quiet splash console=ttyS0,115200n8 security=apparmor apparmor=1
+--- MARKER ---
+AGENTIC_OS_VERSION=0.2.0-lotB
+AGENTIC_OS_GIT_SHA=0123456789abcdef0123456789abcdef01234567
+--- KERNEL ---
+7.0.0-30-generic
+--- FAILED_UNITS_BEGIN ---
+--- FAILED_UNITS_OBSERVABLE ---
+--- FAILED_UNITS_END ---
+--- FREE_BEGIN ---
+Mem:            7000        1000        5000
+--- FREE_END ---
+AGENTIC_OS_SMOKE_DONE
+AGENTIC_OS_LIGHTDM=active
+--- LOTB_BEGIN ---
+AGENTIC_OS_SNAPD=absent
+AGENTIC_OS_FLATPAK=absent
+AGENTIC_OS_UFW=active
+AGENTIC_OS_UFW_INCOMING=deny
+AGENTIC_OS_APPARMOR=active
+AGENTIC_OS_SSHD=absent
+AGENTIC_OS_VNC=absent
+AGENTIC_OS_RDP=absent
+AGENTIC_OS_EMPEROR_MENU=installed
+AGENTIC_OS_EMPEROR_THEMES=installed
+AGENTIC_OS_EMPEROR_CONFIG=installed
+AGENTIC_OS_EMPEROR_UPDATER=installed
+AGENTIC_OS_CURSOR_UNIT=present
+AGENTIC_OS_CURSOR_TIMER=enabled
+AGENTIC_OS_XFCE4_TERMINAL=installed
+AGENTIC_OS_DOCKER=installed
+AGENTIC_OS_VLC=installed
+AGENTIC_OS_CALAMARES=installed
+AGENTIC_OS_XFCE_PANEL=present
+AGENTIC_OS_XFDESKTOP=present
+AGENTIC_OS_FIXED_PASSWORD=absent
+AGENTIC_OS_CMDLINE_CLEAN=yes
+--- LOTB_END ---
+AGENTIC_OS_SESSION_MARKER
+EOF
+
+AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-pass.log" "$tmp/pass.txt"
+grep -q '^resultat=PASS$' "$tmp/pass.txt"
+
+sed 's/AGENTIC_OS_SNAPD=absent/AGENTIC_OS_SNAPD=present/' \
+  "$tmp/serial-pass.log" >"$tmp/serial-fail.log"
+set +e
+AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-fail.log" "$tmp/fail.txt"
+status=$?
+set -e
+if [[ "$status" -eq 0 ]]; then
+  echo "le contrôle aurait dû échouer quand snapd est présent" >&2
+  exit 1
+fi
+grep -q 'ECHEC AGENTIC_OS_SNAPD' "$tmp/fail.txt"
+echo "lotb-smoke-selftest ok"

@@ -1,0 +1,83 @@
+#!/bin/bash
+# Installe le .deb officiel de Cursor au premier démarrage réseau.
+# Idempotent, journalisé, sans mot de passe. Sort toujours 0 pour
+# ne pas bloquer un démarrage hors ligne. GNU GPL v3.
+set -u
+
+log() {
+  printf '%s\n' "agentic-os-cursor: $*"
+  logger -t agentic-os-cursor -- "$*" || true
+}
+
+finish_ok() {
+  mkdir -p /var/lib/agentic-os
+  touch /var/lib/agentic-os/cursor-installed
+  systemctl disable --now agentic-os-cursor-setup.timer >/dev/null 2>&1 || true
+}
+
+if [[ -f /etc/agentic-os/cursor-install.disabled ]]; then
+  log "installation désactivée (/etc/agentic-os/cursor-install.disabled)"
+  exit 0
+fi
+
+if dpkg-query -W -f='${Status}' cursor 2>/dev/null | grep -q 'install ok installed'; then
+  log "paquet cursor déjà installé"
+  finish_ok
+  exit 0
+fi
+
+host_arch=$(dpkg --print-architecture 2>/dev/null || echo unknown)
+case "$host_arch" in
+  amd64) deb_arch=linux-x64-deb ;;
+  arm64) deb_arch=linux-arm64-deb ;;
+  *)
+    log "architecture non prise en charge : $host_arch"
+    exit 0
+    ;;
+esac
+
+url="https://api2.cursor.sh/updates/download/golden/${deb_arch}/cursor/latest"
+if ! command -v curl >/dev/null 2>&1; then
+  log "curl absent, nouvel essai plus tard"
+  exit 0
+fi
+if ! curl --proto '=https' --tlsv1.2 -fsI --max-time 20 --retry 0 -o /dev/null "$url"; then
+  log "réseau indisponible, nouvel essai plus tard"
+  exit 0
+fi
+
+tmp=$(mktemp /tmp/cursor.XXXXXX.deb)
+cleanup() { rm -f "$tmp"; }
+trap cleanup EXIT
+
+if ! curl --proto '=https' --tlsv1.2 -fL --max-time 180 --retry 2 --retry-delay 2 -o "$tmp" "$url"; then
+  log "téléchargement interrompu, nouvel essai plus tard"
+  exit 0
+fi
+
+size=$(stat -c '%s' "$tmp" 2>/dev/null || echo 0)
+if [[ "$size" -lt 1000000 || "$size" -gt 500000000 ]]; then
+  log "taille inattendue ($size octets), fichier ignoré"
+  exit 0
+fi
+
+pkg=$(dpkg-deb -f "$tmp" Package 2>/dev/null || true)
+deb_arch_field=$(dpkg-deb -f "$tmp" Architecture 2>/dev/null || true)
+if [[ "$pkg" != "cursor" ]]; then
+  log "paquet refusé (Package=${pkg:-vide})"
+  exit 0
+fi
+if [[ "$deb_arch_field" != "all" && "$deb_arch_field" != "$host_arch" ]]; then
+  log "architecture du paquet refusée ($deb_arch_field)"
+  exit 0
+fi
+
+export DEBIAN_FRONTEND=noninteractive
+if ! apt-get install -y "$tmp"; then
+  log "installation apt échouée, nouvel essai plus tard"
+  exit 0
+fi
+
+log "cursor installé ($(dpkg-query -W -f='${Version}' cursor 2>/dev/null || echo inconnue))"
+finish_ok
+exit 0

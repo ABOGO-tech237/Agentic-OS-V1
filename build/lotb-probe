@@ -1,0 +1,158 @@
+#!/bin/sh
+# Preuves du lot B, lues par tests/smoke-check.sh sur la console série.
+# Le script ne fait qu'observer. Il ne modifie pas le système.
+
+pkg_installed() {
+  dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'
+}
+
+pkg_line() {
+  key=$1
+  name=$2
+  if pkg_installed "$name"; then
+    echo "$key=installed"
+  else
+    echo "$key=absent"
+  fi
+}
+
+server_present() {
+  name=$1
+  shift
+  if pgrep -x "$name" >/dev/null 2>&1; then
+    return 0
+  fi
+  for unit in "$@"; do
+    state=$(systemctl is-active "$unit" 2>/dev/null || true)
+    if [ "$state" = "active" ] || [ "$state" = "activating" ]; then
+      return 0
+    fi
+  done
+  for pkg in "$@"; do
+    if pkg_installed "$pkg"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+echo "--- LOTB_BEGIN ---"
+
+if pkg_installed snapd || [ -x /usr/bin/snap ] || [ -d /snap ]; then
+  echo "AGENTIC_OS_SNAPD=present"
+else
+  echo "AGENTIC_OS_SNAPD=absent"
+fi
+
+if pkg_installed flatpak || command -v flatpak >/dev/null 2>&1; then
+  echo "AGENTIC_OS_FLATPAK=present"
+else
+  echo "AGENTIC_OS_FLATPAK=absent"
+fi
+
+ufw_state=$(systemctl is-active ufw 2>/dev/null || echo inactive)
+if [ "$ufw_state" = "active" ]; then
+  echo "AGENTIC_OS_UFW=active"
+else
+  echo "AGENTIC_OS_UFW=inactive"
+fi
+if timeout 10 ufw status verbose 2>/dev/null | grep -q 'Default: deny (incoming)'; then
+  echo "AGENTIC_OS_UFW_INCOMING=deny"
+elif [ -f /etc/default/ufw ] && grep -q '^DEFAULT_INPUT_POLICY="DROP"' /etc/default/ufw \
+  && [ -f /etc/ufw/ufw.conf ] && grep -q '^ENABLED=yes' /etc/ufw/ufw.conf; then
+  echo "AGENTIC_OS_UFW_INCOMING=deny"
+else
+  echo "AGENTIC_OS_UFW_INCOMING=other"
+fi
+
+apparmor=inactive
+if [ -r /sys/module/apparmor/parameters/enabled ]; then
+  val=$(awk '{print $1}' /sys/module/apparmor/parameters/enabled 2>/dev/null || true)
+  if [ "$val" = "Y" ]; then
+    apparmor=active
+  fi
+fi
+if [ "$apparmor" != "active" ]; then
+  aa_state=$(systemctl is-active apparmor 2>/dev/null || true)
+  if [ "$aa_state" = "active" ]; then
+    apparmor=active
+  fi
+fi
+echo "AGENTIC_OS_APPARMOR=$apparmor"
+
+if server_present sshd ssh sshd openssh-server; then
+  echo "AGENTIC_OS_SSHD=present"
+else
+  echo "AGENTIC_OS_SSHD=absent"
+fi
+# agentic-forbidden-exception: constat d'absence au smoke test
+if server_present Xvnc vino vino-server tigervnc-standalone-server tightvncserver x11vnc; then
+  echo "AGENTIC_OS_VNC=present"
+else
+  echo "AGENTIC_OS_VNC=absent"
+fi
+# agentic-forbidden-exception: constat d'absence au smoke test
+if server_present xrdp xrdp xorgxrdp; then
+  echo "AGENTIC_OS_RDP=present"
+else
+  echo "AGENTIC_OS_RDP=absent"
+fi
+
+pkg_line AGENTIC_OS_EMPEROR_MENU emperor-menu
+pkg_line AGENTIC_OS_EMPEROR_THEMES emperor-themes
+pkg_line AGENTIC_OS_EMPEROR_CONFIG emperor-config
+pkg_line AGENTIC_OS_EMPEROR_UPDATER emperor-updater
+pkg_line AGENTIC_OS_XFCE4_TERMINAL xfce4-terminal
+pkg_line AGENTIC_OS_DOCKER docker.io
+pkg_line AGENTIC_OS_VLC vlc
+pkg_line AGENTIC_OS_CALAMARES calamares
+
+if [ -f /usr/lib/systemd/system/agentic-os-cursor-setup.service ] \
+  || [ -f /lib/systemd/system/agentic-os-cursor-setup.service ]; then
+  echo "AGENTIC_OS_CURSOR_UNIT=present"
+else
+  echo "AGENTIC_OS_CURSOR_UNIT=absent"
+fi
+timer_state=$(systemctl is-enabled agentic-os-cursor-setup.timer 2>/dev/null || true)
+case "$timer_state" in
+  enabled|static)
+    echo "AGENTIC_OS_CURSOR_TIMER=enabled"
+    ;;
+  *)
+    if [ -e /etc/systemd/system/timers.target.wants/agentic-os-cursor-setup.timer ] \
+      || [ -e /usr/lib/systemd/system/timers.target.wants/agentic-os-cursor-setup.timer ] \
+      || [ -e /lib/systemd/system/timers.target.wants/agentic-os-cursor-setup.timer ]; then
+      echo "AGENTIC_OS_CURSOR_TIMER=enabled"
+    else
+      echo "AGENTIC_OS_CURSOR_TIMER=disabled"
+    fi
+    ;;
+esac
+
+if pgrep -x xfce4-panel >/dev/null 2>&1; then
+  echo "AGENTIC_OS_XFCE_PANEL=present"
+else
+  echo "AGENTIC_OS_XFCE_PANEL=absent"
+fi
+if pgrep -x xfdesktop >/dev/null 2>&1; then
+  echo "AGENTIC_OS_XFDESKTOP=present"
+else
+  echo "AGENTIC_OS_XFDESKTOP=absent"
+fi
+
+if [ -e /etc/agentic-os/fixed-password ] || grep -q '^agentic:' /etc/passwd 2>/dev/null; then
+  echo "AGENTIC_OS_FIXED_PASSWORD=present"
+else
+  echo "AGENTIC_OS_FIXED_PASSWORD=absent"
+fi
+
+cmdline=$(cat /proc/cmdline 2>/dev/null || true)
+clean=yes
+for tok in 'mitigations=off' 'fsck.mode=skip' 'apparmor=0' 'security=none'; do
+  case " $cmdline " in
+    *" $tok "*) clean=no ;;
+  esac
+done
+echo "AGENTIC_OS_CMDLINE_CLEAN=$clean"
+echo "AGENTIC_OS_CMDLINE=$cmdline"
+echo "--- LOTB_END ---"

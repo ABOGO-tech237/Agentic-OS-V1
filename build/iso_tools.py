@@ -30,6 +30,7 @@ INTERVAL_RE = re.compile(
 FEATURE_WITH_ARG = {"-iso-level", "-V", "-volid"}
 
 CONSOLE = "console=ttyS0,115200n8"
+APPARMOR_TOKENS = ("security=apparmor", "apparmor=1")
 
 
 def run_xorriso_report(iso: Path, mode: str) -> str:
@@ -200,14 +201,26 @@ def layer_chain(top_basename: str) -> list[str]:
     return names
 
 
+def _insert_token(body: str, token: str) -> str:
+    if re.search(rf"(^|\s){re.escape(token)}(\s|$)", body):
+        return body
+    if " ---" in body:
+        return body.replace(" ---", f" {token} ---", 1)
+    return body + " " + token
+
+
 def patch_kernel_line(body: str) -> str:
     if re.search(r"console=ttyS0(?:,\d+[nNeEoO]?\d*)?", body):
-        return re.sub(
+        body = re.sub(
             r"console=ttyS0(?:,\d+[nNeEoO]?\d*)?", CONSOLE, body, count=1
         )
-    if " ---" in body:
-        return body.replace(" ---", f" {CONSOLE} ---", 1)
-    return body + " " + CONSOLE
+    elif " ---" in body:
+        body = body.replace(" ---", f" {CONSOLE} ---", 1)
+    else:
+        body = body + " " + CONSOLE
+    for token in APPARMOR_TOKENS:
+        body = _insert_token(body, token)
+    return body
 
 
 def patch_text(text: str) -> tuple[str, int]:

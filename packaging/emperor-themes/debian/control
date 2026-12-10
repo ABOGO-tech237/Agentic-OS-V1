@@ -1,0 +1,11 @@
+Package: emperor-themes
+Version: 0.2.0
+Section: x11
+Priority: optional
+Architecture: all
+Maintainer: Agentic OS <agentic-os@localhost>
+Homepage: https://github.com/ABOGO-tech237/Agentic-OS-V1
+Description: Thème XFCE d'Agentic OS
+ Thème GTK 3 et décorations de fenêtres écrits pour cette image.
+ Il n'est pas activé d'office : la session Xubuntu reste celle de
+ la base, le temps que le thème soit complété.

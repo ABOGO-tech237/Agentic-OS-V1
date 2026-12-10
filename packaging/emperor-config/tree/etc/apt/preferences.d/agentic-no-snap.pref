@@ -1,0 +1,7 @@
+Package: snapd snapd-xdg-open gnome-software-plugin-snap
+Pin: version *
+Pin-Priority: -1
+
+Package: flatpak plasma-discover-backend-flatpak
+Pin: version *
+Pin-Priority: -1

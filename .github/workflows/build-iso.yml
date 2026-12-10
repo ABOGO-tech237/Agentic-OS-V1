@@ -90,6 +90,9 @@ jobs:
           path: /var/cache/apt/archives
           key: apt-lot-a-${{ runner.os }}-${{ hashFiles('.github/workflows/build-iso.yml') }}
 
+      - name: Contrôle du parseur de fumée
+        run: bash tests/lotb-smoke-selftest.sh
+
       - name: Résoudre l'ISO source
         run: |
           set -euo pipefail
@@ -122,6 +125,27 @@ jobs:
           path: cache/source.iso
           key: xubuntu-minimal-${{ steps.source.outputs.ISO_SHA256 }}
 
+      - name: Restaurer le cache de la source Emperor
+        id: emperor-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: cache/emperor-source.zip
+          key: emperor-xfce-source-c027abcd1b7157be6cdf4208ea9820b0cac6361f5ef8b168033716da4f14bf7b
+
+      - name: Télécharger ou revérifier la source Emperor
+        id: emperor-fetch
+        run: |
+          set -euo pipefail
+          bash build/fetch-emperor.sh "$PWD/cache/emperor-source.zip"
+          echo "status=$(cat source-meta/emperor.status)" >> "$GITHUB_OUTPUT"
+
+      - name: Enregistrer la source Emperor dans le cache
+        if: steps.emperor-cache.outputs.cache-hit != 'true' && steps.emperor-fetch.outputs.status != 'cache-fallback'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: cache/emperor-source.zip
+          key: emperor-xfce-source-c027abcd1b7157be6cdf4208ea9820b0cac6361f5ef8b168033716da4f14bf7b
+
       - name: Construire l'ISO
         run: |
           set -euo pipefail
@@ -138,6 +162,7 @@ jobs:
             --work "$PWD/work" \
             --sums "$SUMS_FILE" \
             --sums-sig "$SUMS_SIG" \
+            --emperor-zip "$PWD/cache/emperor-source.zip" \
             2>&1 | tee build.log
           sudo chown -R "$USER" out
 
@@ -215,6 +240,21 @@ jobs:
             results/boot-uefi-sb.txt
             results/signed-chain/
 
+      - name: Publier les preuves Emperor
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lot-b-emperor-${{ github.run_id }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            out/emperor-sha256.txt
+            out/lotb-verify.txt
+            out/proprietary-removed.txt
+            out/pool-restricted-multiverse.txt
+            source-meta/emperor-sha256.txt
+            source-meta/emperor.status
+
       - name: Preuves dans le journal
         if: always()
         run: |
@@ -278,4 +318,40 @@ jobs:
           cat results/smoke-uefi.txt 2>/dev/null || echo "(fumée UEFI absente)"
           echo "===== fumée UEFI Secure Boot ====="
           cat results/smoke-uefi-sb.txt 2>/dev/null || echo "(fumée UEFI Secure Boot absente)"
+          exit 0
+
+      - name: Preuves Emperor dans le journal
+        if: always()
+        run: |
+          set +e
+          {
+            echo "## Preuves Emperor"
+            echo
+            echo "### SHA256 de la source"
+            echo '```'
+            cat out/emperor-sha256.txt source-meta/emperor-sha256.txt 2>/dev/null || echo "(empreinte absente)"
+            echo '```'
+            echo "### Vérification de la pile"
+            echo '```'
+            cat out/lotb-verify.txt 2>/dev/null || echo "(vérification absente)"
+            echo '```'
+            echo "### Pool propriétaire retiré"
+            echo '```'
+            cat out/proprietary-removed.txt 2>/dev/null || echo "(liste absente)"
+            echo '```'
+            for fw in bios uefi uefi-sb; do
+              echo "### Lot B ${fw}"
+              echo '```'
+              awk '/--- LOTB_BEGIN ---/,/--- LOTB_END ---/' "results/serial-${fw}.log" 2>/dev/null || echo "(journal absent)"
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "===== SHA256 Emperor ====="
+          cat out/emperor-sha256.txt source-meta/emperor-sha256.txt 2>/dev/null || echo "(empreinte absente)"
+          echo "===== vérification pile ====="
+          cat out/lotb-verify.txt 2>/dev/null || echo "(vérification absente)"
+          for fw in bios uefi uefi-sb; do
+            echo "===== LOTB ${fw} ====="
+            awk '/--- LOTB_BEGIN ---/,/--- LOTB_END ---/' "results/serial-${fw}.log" 2>/dev/null || echo "(journal ${fw} absent)"
+          done
           exit 0
