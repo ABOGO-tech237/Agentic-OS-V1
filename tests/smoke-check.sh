@@ -213,7 +213,7 @@ fi
 
 probe_mode=${AGENTIC_EXPECT_CI_PROBE:-ran}
 if [[ "$probe_mode" == skipped ]]; then
-  if grep -qx 'AGENTIC_OS_CI_PROBE=skipped' "$SERIAL"; then
+  if grep -q 'AGENTIC_OS_CI_PROBE=skipped' "$SERIAL"; then
     note "AGENTIC_OS_CI_PROBE=skipped"
   else
     note "ECHEC AGENTIC_OS_CI_PROBE=skipped absent"

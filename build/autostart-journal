@@ -125,8 +125,14 @@ while [[ "$polls" -lt 90 ]]; do
   polls=$((polls + 1))
 done
 
+# La première écriture colle au prompt « xubuntu login: » encore affiché
+# sur ttyS0. Une ligne vide le termine.
+emit ""
 emit "AGENTIC_OS_CI_PROBE=skipped"
 emit "AGENTIC_OS_LIGHTDM=active"
 emit "AGENTIC_OS_EMPEROR_IA_AUTOSTART=${state}"
+if [[ "${AGENTIC_AUTOSTART_READY:-}" != 1 ]]; then
+  sleep 20
+fi
 emit "AGENTIC_OS_SESSION_MARKER"
 exit 0
