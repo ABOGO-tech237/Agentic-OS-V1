@@ -259,6 +259,41 @@ else
   expect_lotb AGENTIC_OS_HOLDS none
 fi
 
+lotc=$(awk '
+  BEGIN {block=""}
+  $0=="--- LOTC_BEGIN ---" {buf=""; p=1; next}
+  $0=="--- LOTC_END ---" {p=0; block=buf; next}
+  p {buf=buf $0 "\n"}
+  END {printf "%s", block}
+' "$SERIAL" || true)
+expect_lotc() {
+  local key=$1 val=$2 got
+  if grep -qx "${key}=${val}" <<<"$lotc"; then
+    note "$key=$val"
+  else
+    got=$(grep -m1 "^${key}=" <<<"$lotc" || true)
+    note "ECHEC ${key} attendu ${val} (${got:-ligne absente})"
+    fail=1
+  fi
+}
+if [[ -z "$lotc" ]]; then
+  note "ECHEC section lot C absente"
+  fail=1
+else
+  expect_lotc AGENTIC_OS_LLAMA_SERVER present
+  expect_lotc AGENTIC_OS_EMPEROR_IA installed
+  expect_lotc AGENTIC_OS_EMPEROR_IA_VERSION 0.3.0
+  expect_lotc AGENTIC_OS_EMPEROR_IA_UNIT installed
+  expect_lotc AGENTIC_OS_EMPEROR_IA_ENABLED no
+  expect_lotc AGENTIC_OS_EMPEROR_IA_ACTIVE inactive
+  expect_lotc AGENTIC_OS_EMPEROR_IA_MODEL absent
+  expect_lotc AGENTIC_OS_EMPEROR_IA_DESKTOP present
+  expect_lotc AGENTIC_OS_APPARMOR_LLAMA enforce
+  expect_lotc AGENTIC_OS_APPARMOR_IA enforce
+  expect_lotc AGENTIC_OS_WHISPER absent
+  expect_lotc AGENTIC_OS_PIPER absent
+fi
+
 if [[ -n "$PNG" ]]; then
   if [[ ! -s "$PNG" ]]; then
     note "ECHEC capture absente : $PNG"

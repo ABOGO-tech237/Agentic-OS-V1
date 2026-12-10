@@ -1,0 +1,61 @@
+#include <tunables/global>
+
+# Liste blanche d'exécution : pas de shell arbitraire. pkexec sort du
+# profil parce que l'aide /usr/libexec/emperor-ia/privileged vérifie
+# elle-même ses arguments. Mode enforce.
+profile emperor-ia {
+  #include <abstractions/base>
+  #include <abstractions/nameservice>
+  #include <abstractions/python>
+  #include <abstractions/ssl_certs>
+  #include <abstractions/openssl>
+  #include <abstractions/dbus>
+
+  /usr/bin/emperor-ia r,
+  /usr/libexec/emperor-ia/** r,
+  /usr/share/emperor-ia/** r,
+  /usr/share/applications/** r,
+  /usr/share/locale/** r,
+  /usr/lib/** mr,
+  /lib/** mr,
+  /etc/** r,
+  /proc/** r,
+  /sys/** r,
+  /dev/urandom r,
+  /dev/null rw,
+  /tmp/** rw,
+  owner @{HOME}/** rw,
+  /var/lib/dpkg/** r,
+  /var/lib/apt/lists/** r,
+  /var/log/journal/** r,
+  /run/log/journal/** r,
+  /run/systemd/system/** r,
+  /run/systemd/units/** r,
+  /run/dbus/system_bus_socket rw,
+  /var/run/dbus/system_bus_socket rw,
+
+  /usr/bin/python3 ix,
+  /usr/bin/python3.[0-9] ix,
+  /usr/bin/python3.[0-9][0-9] ix,
+  /usr/bin/true ix,
+  /usr/bin/df ix,
+  /usr/bin/find ix,
+  /bin/find ix,
+  /usr/bin/dpkg-query ix,
+  /usr/bin/systemctl ix,
+  /bin/systemctl ix,
+  /usr/bin/journalctl ix,
+  /bin/journalctl ix,
+  /usr/bin/logger ix,
+  /usr/bin/curl ix,
+  /usr/bin/gtk-launch ix,
+  /usr/bin/gio ix,
+  /usr/bin/pactl ix,
+  /usr/bin/wpctl ix,
+  /usr/bin/brightnessctl ix,
+  /usr/bin/pkexec ux,
+
+  network inet stream,
+  network inet dgram,
+  network unix stream,
+}

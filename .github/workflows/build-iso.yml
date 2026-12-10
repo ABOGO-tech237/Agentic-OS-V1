@@ -93,6 +93,9 @@ jobs:
       - name: Contrôle du parseur de fumée
         run: bash tests/lotb-smoke-selftest.sh
 
+      - name: Contrôle du parseur de la couche IA
+        run: bash tests/lotc-smoke-selftest.sh
+
       - name: Résoudre l'ISO source
         run: |
           set -euo pipefail
@@ -266,6 +269,16 @@ jobs:
             source-meta/emperor-sha256.txt
             source-meta/emperor.status
 
+      - name: Publier les preuves couche IA
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lot-c-ia-${{ github.run_id }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            out/lotc-verify.txt
+
       - name: Preuves dans le journal
         if: always()
         run: |
@@ -366,5 +379,29 @@ jobs:
           for fw in bios uefi uefi-sb offline; do
             echo "===== LOTB ${fw} ====="
             awk '/--- LOTB_BEGIN ---/,/--- LOTB_END ---/' "results/serial-${fw}.log" 2>/dev/null || echo "(journal ${fw} absent)"
+          done
+          exit 0
+
+      - name: Preuves couche IA dans le journal
+        if: always()
+        run: |
+          set +e
+          {
+            echo "## Preuves couche IA"
+            echo
+            echo '```'
+            cat out/lotc-verify.txt 2>/dev/null || echo "(vérification lot C absente)"
+            echo '```'
+            for fw in bios uefi uefi-sb offline; do
+              echo "### Lot C ${fw}"
+              echo '```'
+              awk '/--- LOTC_BEGIN ---/,/--- LOTC_END ---/' "results/serial-${fw}.log" 2>/dev/null || echo "(journal absent)"
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat out/lotc-verify.txt 2>/dev/null || echo "(vérification lot C absente)"
+          for fw in bios uefi uefi-sb offline; do
+            echo "===== LOTC ${fw} ====="
+            awk '/--- LOTC_BEGIN ---/,/--- LOTC_END ---/' "results/serial-${fw}.log" 2>/dev/null || echo "(journal ${fw} absent)"
           done
           exit 0

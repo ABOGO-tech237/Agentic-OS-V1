@@ -131,3 +131,8 @@ jobs:
           bash packaging/emperor-config/tree/usr/libexec/agentic-os/apply-live-whiteouts --self-test
           bash build/lotb-probe --self-test
           bash build/chroot-customize.sh --self-test
+      - name: Autotests lot C
+        run: |
+          set -euo pipefail
+          bash tests/lotc-smoke-selftest.sh
+          bash tests/emperor-ia-selftest.sh

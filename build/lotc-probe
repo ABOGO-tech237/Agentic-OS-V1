@@ -1,0 +1,88 @@
+#!/bin/sh
+# Preuves du lot C, lues par tests/smoke-check.sh. Le script observe.
+
+pkg_installed() {
+  dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'
+}
+
+profile_mode() {
+  file=$1
+  if [ ! -f "$file" ]; then
+    echo absent
+    return
+  fi
+  if grep -q 'flags=(complain)' "$file"; then
+    echo complain
+  else
+    echo enforce
+  fi
+}
+
+echo "--- LOTC_BEGIN ---"
+
+if [ -x /usr/bin/llama-server ]; then
+  echo "AGENTIC_OS_LLAMA_SERVER=present"
+else
+  echo "AGENTIC_OS_LLAMA_SERVER=absent"
+fi
+
+if [ -x /usr/bin/emperor-ia ]; then
+  echo "AGENTIC_OS_EMPEROR_IA=installed"
+else
+  echo "AGENTIC_OS_EMPEROR_IA=absent"
+fi
+
+ver=$(/usr/bin/emperor-ia --version 2>/dev/null | awk '{print $2}')
+if [ -n "$ver" ]; then
+  echo "AGENTIC_OS_EMPEROR_IA_VERSION=$ver"
+else
+  echo "AGENTIC_OS_EMPEROR_IA_VERSION=absent"
+fi
+
+if [ -f /usr/lib/systemd/user/emperor-ia-server.service ]; then
+  echo "AGENTIC_OS_EMPEROR_IA_UNIT=installed"
+else
+  echo "AGENTIC_OS_EMPEROR_IA_UNIT=absent"
+fi
+
+if [ -e /usr/lib/systemd/user/default.target.wants/emperor-ia-server.service ] \
+  || [ -e /etc/systemd/user/default.target.wants/emperor-ia-server.service ]; then
+  echo "AGENTIC_OS_EMPEROR_IA_ENABLED=yes"
+else
+  echo "AGENTIC_OS_EMPEROR_IA_ENABLED=no"
+fi
+
+if command -v pgrep >/dev/null 2>&1 && pgrep -x llama-server >/dev/null 2>&1; then
+  echo "AGENTIC_OS_EMPEROR_IA_ACTIVE=active"
+else
+  echo "AGENTIC_OS_EMPEROR_IA_ACTIVE=inactive"
+fi
+
+if find /home /root /var/lib/emperor-ia /etc/skel -name '*.gguf' -print 2>/dev/null | grep -q .; then
+  echo "AGENTIC_OS_EMPEROR_IA_MODEL=present"
+else
+  echo "AGENTIC_OS_EMPEROR_IA_MODEL=absent"
+fi
+
+if [ -f /usr/share/applications/emperor-ia.desktop ] \
+  && grep -q 'Assistant Emperor' /usr/share/applications/emperor-ia.desktop; then
+  echo "AGENTIC_OS_EMPEROR_IA_DESKTOP=present"
+else
+  echo "AGENTIC_OS_EMPEROR_IA_DESKTOP=absent"
+fi
+
+echo "AGENTIC_OS_APPARMOR_LLAMA=$(profile_mode /etc/apparmor.d/usr.bin.llama-server)"
+echo "AGENTIC_OS_APPARMOR_IA=$(profile_mode /etc/apparmor.d/emperor-ia)"
+
+if pkg_installed whisper || pkg_installed openai-whisper || command -v whisper >/dev/null 2>&1; then
+  echo "AGENTIC_OS_WHISPER=present"
+else
+  echo "AGENTIC_OS_WHISPER=absent"
+fi
+if pkg_installed piper || pkg_installed piper-tts || command -v piper >/dev/null 2>&1; then
+  echo "AGENTIC_OS_PIPER=present"
+else
+  echo "AGENTIC_OS_PIPER=absent"
+fi
+
+echo "--- LOTC_END ---"

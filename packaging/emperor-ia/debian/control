@@ -1,0 +1,14 @@
+Package: emperor-ia
+Version: 0.3.0
+Section: admin
+Priority: optional
+Architecture: all
+Maintainer: Agentic OS <agentic-os@localhost>
+Homepage: https://github.com/ABOGO-tech237/Agentic-OS-V1
+Depends: python3, curl, ca-certificates, llama.cpp-tools (>= 8681) | llama-cpp-agentic (>= 8681)
+Recommends: xfce4-terminal, pkexec, polkitd, brightnessctl, apparmor
+Description: Assistant IA local Agentic OS
+ Client et outils système pour llama-server, en écoute sur 127.0.0.1
+ uniquement. Les poids ne sont pas dans ce paquet : emperor-ia setup
+ les télécharge, vérifie leur SHA256, puis active le service utilisateur.
+ Whisper et Piper ne sont pas installés.

@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Contrôle le parseur de fumée du lot C sans démarrer QEMU.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+cat >"$tmp/serial-pass.log" <<'EOF'
+AGENTIC_OS_BOOT_MARKER
+AGENTIC_OS_EFI=absent
+AGENTIC_OS_CMDLINE=quiet splash console=ttyS0,115200n8 security=apparmor apparmor=1
+--- MARKER ---
+AGENTIC_OS_VERSION=0.3.0-lotC
+AGENTIC_OS_GIT_SHA=0123456789abcdef0123456789abcdef01234567
+--- KERNEL ---
+7.0.0-30-generic
+--- FAILED_UNITS_BEGIN ---
+--- FAILED_UNITS_OBSERVABLE ---
+--- FAILED_UNITS_END ---
+--- FREE_BEGIN ---
+Mem:            7000        1000        5000
+--- FREE_END ---
+AGENTIC_OS_SMOKE_DONE
+AGENTIC_OS_LIGHTDM=active
+--- LOTB_BEGIN ---
+AGENTIC_OS_SNAPD=absent
+AGENTIC_OS_FLATPAK=absent
+AGENTIC_OS_UFW=active
+AGENTIC_OS_UFW_INCOMING=deny
+AGENTIC_OS_APPARMOR=active
+AGENTIC_OS_SSHD=absent
+AGENTIC_OS_VNC=absent
+AGENTIC_OS_RDP=absent
+AGENTIC_OS_EMPEROR_MENU=installed
+AGENTIC_OS_EMPEROR_THEMES=installed
+AGENTIC_OS_EMPEROR_CONFIG=installed
+AGENTIC_OS_EMPEROR_UPDATER=installed
+AGENTIC_OS_CURSOR_UNIT=present
+AGENTIC_OS_CURSOR_TIMER=enabled
+AGENTIC_OS_CURSOR_LIVE=skipped
+AGENTIC_OS_CURSOR_CONDITION=no
+AGENTIC_OS_XFCE4_TERMINAL=installed
+AGENTIC_OS_DOCKER=installed
+AGENTIC_OS_VLC=installed
+AGENTIC_OS_CALAMARES=installed
+AGENTIC_OS_XFCE_PANEL=present
+AGENTIC_OS_XFDESKTOP=present
+AGENTIC_OS_FIXED_PASSWORD=absent
+AGENTIC_OS_CMDLINE_CLEAN=yes
+AGENTIC_OS_HOLDS=none
+--- LOTB_END ---
+--- LOTC_BEGIN ---
+AGENTIC_OS_LLAMA_SERVER=present
+AGENTIC_OS_EMPEROR_IA=installed
+AGENTIC_OS_EMPEROR_IA_VERSION=0.3.0
+AGENTIC_OS_EMPEROR_IA_UNIT=installed
+AGENTIC_OS_EMPEROR_IA_ENABLED=no
+AGENTIC_OS_EMPEROR_IA_ACTIVE=inactive
+AGENTIC_OS_EMPEROR_IA_MODEL=absent
+AGENTIC_OS_EMPEROR_IA_DESKTOP=present
+AGENTIC_OS_APPARMOR_LLAMA=enforce
+AGENTIC_OS_APPARMOR_IA=enforce
+AGENTIC_OS_WHISPER=absent
+AGENTIC_OS_PIPER=absent
+--- LOTC_END ---
+AGENTIC_OS_SESSION_MARKER
+EOF
+
+AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-pass.log" "$tmp/pass.txt"
+grep -q '^resultat=PASS$' "$tmp/pass.txt"
+
+sed 's/AGENTIC_OS_EMPEROR_IA_ACTIVE=inactive/AGENTIC_OS_EMPEROR_IA_ACTIVE=active/' \
+  "$tmp/serial-pass.log" >"$tmp/serial-active.log"
+set +e
+AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-active.log" "$tmp/active.txt"
+status=$?
+set -e
+if [[ "$status" -eq 0 ]]; then
+  echo "le contrôle aurait dû échouer quand llama-server tourne sans modèle" >&2
+  exit 1
+fi
+grep -q 'ECHEC AGENTIC_OS_EMPEROR_IA_ACTIVE' "$tmp/active.txt"
+
+sed 's/AGENTIC_OS_EMPEROR_IA_MODEL=absent/AGENTIC_OS_EMPEROR_IA_MODEL=present/' \
+  "$tmp/serial-pass.log" >"$tmp/serial-model.log"
+set +e
+AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-model.log" "$tmp/model.txt"
+status=$?
+set -e
+if [[ "$status" -eq 0 ]]; then
+  echo "le contrôle aurait dû échouer quand un modèle est dans l'image" >&2
+  exit 1
+fi
+grep -q 'ECHEC AGENTIC_OS_EMPEROR_IA_MODEL' "$tmp/model.txt"
+echo "lotc-smoke-selftest ok"

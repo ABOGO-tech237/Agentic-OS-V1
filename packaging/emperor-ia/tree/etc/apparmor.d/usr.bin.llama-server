@@ -1,0 +1,25 @@
+#include <tunables/global>
+
+/usr/bin/llama-server {
+  #include <abstractions/base>
+  #include <abstractions/nameservice>
+
+  /usr/bin/llama-server mr,
+  /usr/lib/** mr,
+  /lib/** mr,
+  /usr/libexec/emperor-ia/** r,
+  /usr/share/emperor-ia/** r,
+  @{HOME}/.local/share/emperor-ia/** r,
+  /proc/cpuinfo r,
+  /proc/meminfo r,
+  /proc/stat r,
+  /sys/devices/system/cpu/** r,
+  /sys/devices/system/node/** r,
+  /dev/shm/** rwm,
+  /dev/urandom r,
+  /tmp/** rw,
+
+  network inet stream,
+  network inet dgram,
+  network unix stream,
+}

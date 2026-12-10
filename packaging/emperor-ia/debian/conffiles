@@ -1,0 +1,4 @@
+/usr/share/emperor-ia/models.pin
+/usr/share/emperor-ia/server.conf
+/etc/apparmor.d/usr.bin.llama-server
+/etc/apparmor.d/emperor-ia

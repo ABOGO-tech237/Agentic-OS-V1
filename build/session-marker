@@ -46,6 +46,13 @@ while [ "$waited" -lt "$limit" ]; do
     else
       say "AGENTIC_OS_LOTB_PROBE=absent"
     fi
+    if [ -x /usr/local/sbin/agentic-os-lotc-probe ]; then
+      /usr/local/sbin/agentic-os-lotc-probe | while IFS= read -r line; do
+        say "$line"
+      done
+    else
+      say "AGENTIC_OS_LOTC_PROBE=absent"
+    fi
     sleep 20
     say "AGENTIC_OS_SESSION_MARKER"
     exit 0
@@ -60,6 +67,11 @@ done
 say "AGENTIC_OS_LIGHTDM=$(lightdm_state)"
 if [ -x /usr/local/sbin/agentic-os-lotb-probe ]; then
   /usr/local/sbin/agentic-os-lotb-probe | while IFS= read -r line; do
+    say "$line"
+  done
+fi
+if [ -x /usr/local/sbin/agentic-os-lotc-probe ]; then
+  /usr/local/sbin/agentic-os-lotc-probe | while IFS= read -r line; do
     say "$line"
   done
 fi

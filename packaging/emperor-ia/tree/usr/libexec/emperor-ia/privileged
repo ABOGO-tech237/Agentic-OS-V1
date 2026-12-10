@@ -1,0 +1,75 @@
+#!/bin/bash
+# Actions d'écriture root, après confirmation dans la CLI. GNU GPL v3.
+# Pas de shell : apt-get et brightnessctl sont exécutés avec des arguments
+# déjà filtrés.
+set -euo pipefail
+
+valid_pkg() {
+  [[ "$1" =~ ^[a-z0-9][a-z0-9+.-]{0,63}$ ]]
+}
+
+valid_percent() {
+  [[ "$1" =~ ^[0-9]+$ ]] && [[ "$1" -ge 0 && "$1" -le 100 ]]
+}
+
+if [[ "${1:-}" == "--self-test" ]]; then
+  valid_pkg vim
+  if valid_pkg 'vim;rm'; then
+    echo "un nom de paquet avec un métacaractère a été accepté" >&2
+    exit 1
+  fi
+  if valid_pkg '../vim'; then
+    echo "un chemin a été accepté comme nom de paquet" >&2
+    exit 1
+  fi
+  valid_percent 0
+  valid_percent 100
+  if valid_percent 101; then
+    echo "101 a été accepté comme pourcentage" >&2
+    exit 1
+  fi
+  echo "privileged autotest ok"
+  exit 0
+fi
+
+if [[ "$(id -u)" -ne 0 ]]; then
+  echo "droits d'administration requis" >&2
+  exit 1
+fi
+
+cmd=${1:-}
+case "$cmd" in
+  install)
+    pkg=${2:-}
+    if ! valid_pkg "$pkg"; then
+      echo "nom de paquet refusé" >&2
+      exit 2
+    fi
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get install -y --no-install-recommends -- "$pkg"
+    logger -t emperor-ia -- "privileged install $pkg"
+    ;;
+  upgrade)
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get upgrade -y
+    logger -t emperor-ia -- "privileged upgrade"
+    ;;
+  brightness)
+    pct=${2:-}
+    if ! valid_percent "$pct"; then
+      echo "pourcentage refusé" >&2
+      exit 2
+    fi
+    if ! command -v brightnessctl >/dev/null 2>&1; then
+      echo "brightnessctl n'est pas installé" >&2
+      exit 1
+    fi
+    brightnessctl set "${pct}%"
+    logger -t emperor-ia -- "privileged brightness $pct"
+    ;;
+  *)
+    echo "commande refusée" >&2
+    exit 2
+    ;;
+esac

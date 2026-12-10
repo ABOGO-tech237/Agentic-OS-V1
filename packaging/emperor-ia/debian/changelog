@@ -1,0 +1,5 @@
+emperor-ia (0.3.0) resolute; urgency=medium
+
+  * Assistant local llama-server, outils en liste blanche, modèles hors ISO.
+
+ -- Agentic OS <agentic-os@localhost>  Thu, 10 Dec 2026 12:00:00 +0000

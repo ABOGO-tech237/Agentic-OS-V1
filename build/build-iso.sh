@@ -57,6 +57,7 @@ fi
 printf '%s\n' "$EMPEROR_ACTUAL" >"$WORK/emperor-sha256.txt"
 log "source Emperor conforme : $EMPEROR_ACTUAL"
 bash "$SCRIPT_DIR/package-emperor.sh" "$WORK/debs"
+bash "$SCRIPT_DIR/package-emperor-ia.sh" "$WORK/debs-ia"
 
 EXTRACT="$WORK/extract"
 UPPER="$WORK/upper"
@@ -112,7 +113,7 @@ else
   log "impossible de déterminer le SHA git : définir AGENTIC_GIT_SHA"
   exit 1
 fi
-AGENTIC_VERSION="${AGENTIC_VERSION:-0.2.0-lotB}"
+AGENTIC_VERSION="${AGENTIC_VERSION:-0.3.0-lotC}"
 AGENTIC_BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 log "marqueur version=$AGENTIC_VERSION date=$AGENTIC_BUILD_DATE sha=$AGENTIC_GIT_SHA"
 
@@ -242,7 +243,7 @@ chmod 755 "$ROOTFS/usr/sbin/policy-rc.d"
 cat >"$ROOTFS/etc/agentic-os-build" <<EOF
 AGENTIC_OS_NAME=Agentic OS
 AGENTIC_OS_VERSION=$AGENTIC_VERSION
-AGENTIC_OS_LOT=B
+AGENTIC_OS_LOT=C
 AGENTIC_OS_DATE=$AGENTIC_BUILD_DATE
 AGENTIC_OS_GIT_SHA=$AGENTIC_GIT_SHA
 AGENTIC_OS_LAYER=$TOP
@@ -251,6 +252,7 @@ chmod 644 "$ROOTFS/etc/agentic-os-build"
 install -D -m 0755 "$SCRIPT_DIR/serial-marker" "$ROOTFS/usr/local/sbin/agentic-os-serial-marker"
 install -D -m 0755 "$SCRIPT_DIR/session-marker" "$ROOTFS/usr/local/sbin/agentic-os-session-marker"
 install -D -m 0755 "$SCRIPT_DIR/lotb-probe" "$ROOTFS/usr/local/sbin/agentic-os-lotb-probe"
+install -D -m 0755 "$SCRIPT_DIR/lotc-probe" "$ROOTFS/usr/local/sbin/agentic-os-lotc-probe"
 install -D -m 0644 "$SCRIPT_DIR/agentic-os-marker.service" "$ROOTFS/etc/systemd/system/agentic-os-marker.service"
 install -D -m 0644 "$SCRIPT_DIR/agentic-os-session.service" "$ROOTFS/etc/systemd/system/agentic-os-session.service"
 mkdir -p "$ROOTFS/etc/systemd/system/multi-user.target.wants" \
@@ -262,6 +264,7 @@ ln -sfn /etc/systemd/system/agentic-os-session.service \
 
 log "couche Emperor, paquets et durcissement"
 bash "$SCRIPT_DIR/chroot-customize.sh" "$ROOTFS" "$WORK/debs"
+bash "$SCRIPT_DIR/install-lotc.sh" "$ROOTFS" "$WORK/debs-ia/emperor-ia_0.3.0_all.deb"
 
 log "nettoyage dans le chroot"
 chroot "$ROOTFS" /bin/bash -s <<'EOS'
@@ -378,6 +381,7 @@ grep -q "AGENTIC_OS_GIT_SHA=$AGENTIC_GIT_SHA" "$UPPER/etc/agentic-os-build"
 test -x "$UPPER/usr/local/sbin/agentic-os-serial-marker"
 test -x "$UPPER/usr/local/sbin/agentic-os-session-marker"
 test -x "$UPPER/usr/local/sbin/agentic-os-lotb-probe"
+test -x "$UPPER/usr/local/sbin/agentic-os-lotc-probe"
 test -s "$UPPER/usr/share/agentic-os/live-whiteouts.txt"
 test -L "$UPPER/etc/systemd/system/multi-user.target.wants/agentic-os-marker.service"
 test -L "$UPPER/etc/systemd/system/graphical.target.wants/agentic-os-session.service"
@@ -431,6 +435,8 @@ verify_pkg docker.io
 verify_pkg vlc
 verify_pkg calamares
 verify_pkg ufw
+verify_pkg emperor-ia
+verify_pkg llama.cpp-tools
 snap_status=$(dpkg-query --admindir="$VROOT/merged/var/lib/dpkg" -W -f='${Status}' snapd 2>/dev/null || true)
 if [[ "$snap_status" == "install ok installed" || -e "$VROOT/merged/usr/bin/snap" || -d "$VROOT/merged/snap" ]]; then
   log "vérification : snapd encore visible (${snap_status:-fichier})"
@@ -451,6 +457,17 @@ test -x "$VROOT/merged/usr/sbin/agentic-os-cursor-setup"
 test -x "$VROOT/merged/usr/bin/emperor-updater"
 test -f "$VROOT/merged/etc/calamares/settings.conf"
 test -f "$VROOT/merged/etc/apt/preferences.d/agentic-no-snap.pref"
+test -x "$VROOT/merged/usr/bin/llama-server"
+test -x "$VROOT/merged/usr/bin/emperor-ia"
+test -f "$VROOT/merged/usr/lib/systemd/user/emperor-ia-server.service"
+test ! -e "$VROOT/merged/usr/lib/systemd/user/default.target.wants/emperor-ia-server.service"
+test -f "$VROOT/merged/usr/share/applications/emperor-ia.desktop"
+test -f "$VROOT/merged/etc/apparmor.d/usr.bin.llama-server"
+test -f "$VROOT/merged/etc/apparmor.d/emperor-ia"
+if find "$VROOT/merged/usr" "$VROOT/merged/var" "$VROOT/merged/home" -name '*.gguf' -print | grep -q .; then
+  log "modèle GGUF dans la pile"
+  exit 1
+fi
 log "vérification de la pile réussie"
 {
   echo "emperor_sha256=$EMPEROR_ACTUAL"
@@ -460,6 +477,12 @@ log "vérification de la pile réussie"
   echo "snapd_status=${snap_status:-absent}"
   echo "whiteouts=$WHITEOUT_COUNT"
 } >"$WORK/lotb-verify.txt"
+{
+  echo "lot=C"
+  dpkg-query --admindir="$VROOT/merged/var/lib/dpkg" -W emperor-ia llama.cpp-tools
+  echo "modele=absent"
+  echo "service=inactive"
+} >"$WORK/lotc-verify.txt"
 umount "$VROOT/merged"
 for layer in "${CHAIN[@]}"; do
   umount "$VROOT/mnt-$layer"
@@ -527,6 +550,7 @@ stat -c '%s' "$OUTPUT" | tee "$OUT_DIR/iso-size.txt"
 cp "$LAYER_NOTE" "$OUT_DIR/layer-choice.txt"
 cp "$WORK/emperor-sha256.txt" "$OUT_DIR/emperor-sha256.txt"
 cp "$WORK/lotb-verify.txt" "$OUT_DIR/lotb-verify.txt"
+cp "$WORK/lotc-verify.txt" "$OUT_DIR/lotc-verify.txt"
 cp "$WORK/proprietary-removed.txt" "$OUT_DIR/proprietary-removed.txt"
 # Le pool complet est long. On n'archive que les paquets restricted
 # et multiverse encore présents, pour la liste à valider.
@@ -544,7 +568,8 @@ AGENTIC_OS_LAYER=$TOP
 EOF
 chmod a+r "$OUT_DIR/SHA256SUMS" "$OUT_DIR/iso-size.txt" "$OUT_DIR/layer-choice.txt" \
   "$OUT_DIR/marker.env" "$OUT_DIR/emperor-sha256.txt" "$OUT_DIR/lotb-verify.txt" \
-  "$OUT_DIR/proprietary-removed.txt" "$OUT_DIR/pool-restricted-multiverse.txt"
+  "$OUT_DIR/proprietary-removed.txt" "$OUT_DIR/pool-restricted-multiverse.txt" \
+  "$OUT_DIR/lotc-verify.txt"
 
 ISO_BYTES=$(stat -c '%s' "$OUTPUT")
 log "ISO produite : $OUTPUT"

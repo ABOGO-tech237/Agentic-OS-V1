@@ -1,0 +1,106 @@
+#!/bin/bash
+# Démarre llama-server sur la boucle locale. GNU GPL v3.
+# Les threads sont bornés au nombre de cœurs physiques.
+set -euo pipefail
+
+physical_cores() {
+  local n
+  n=$(awk -F: '
+    /^physical id/ {
+      id = $2
+      gsub(/^[ \t]+/, "", id)
+      p = id
+    }
+    /^core id/ {
+      cid = $2
+      gsub(/^[ \t]+/, "", cid)
+      if (p == "") {
+        p = "0"
+      }
+      if (cid != "") {
+        print p ":" cid
+      }
+    }
+  ' /proc/cpuinfo | sort -u | wc -l)
+  n=${n//[[:space:]]/}
+  if ! printf '%s' "$n" | grep -Eq '^[1-9][0-9]*$'; then
+    n=1
+  fi
+  printf '%s\n' "$n"
+}
+
+if [[ "${1:-}" == "--self-test" ]]; then
+  n=$(physical_cores)
+  case "$n" in
+    ''|*[!0-9]*)
+      echo "nombre de cœurs invalide" >&2
+      exit 1
+      ;;
+  esac
+  if [[ "$n" -lt 1 ]]; then
+    echo "nombre de cœurs nul" >&2
+    exit 1
+  fi
+  max=$(nproc)
+  if [[ "$n" -gt "$max" ]]; then
+    echo "cœurs physiques ($n) supérieurs à nproc ($max)" >&2
+    exit 1
+  fi
+  echo "start-server autotest ok cores=$n"
+  exit 0
+fi
+
+HOST=127.0.0.1
+PORT=8088
+CTX=4096
+conf=/usr/share/emperor-ia/server.conf
+if [[ -f "$conf" ]]; then
+  while IFS='=' read -r key value; do
+    case "$key" in
+      \#*|"") ;;
+      HOST) HOST=$value ;;
+      PORT) PORT=$value ;;
+      CTX) CTX=$value ;;
+    esac
+  done <"$conf"
+fi
+
+if [[ "$HOST" != "127.0.0.1" ]]; then
+  echo "hôte refusé (seul 127.0.0.1 est admis) : $HOST" >&2
+  exit 1
+fi
+if ! printf '%s' "$PORT" | grep -Eq '^[0-9]+$' || [[ "$PORT" -lt 1 || "$PORT" -gt 65535 ]]; then
+  echo "port refusé : $PORT" >&2
+  exit 1
+fi
+if ! printf '%s' "$CTX" | grep -Eq '^[0-9]+$' || [[ "$CTX" -lt 512 || "$CTX" -gt 8192 ]]; then
+  echo "contexte refusé : $CTX" >&2
+  exit 1
+fi
+
+model=${EMPEROR_IA_MODEL:-"$HOME/.local/share/emperor-ia/models/active.gguf"}
+if [[ "$model" != /* || ! -f "$model" ]]; then
+  echo "modèle absent : $model" >&2
+  echo "Lancez emperor-ia setup, ou posez le lien active.gguf." >&2
+  exit 1
+fi
+
+server=/usr/bin/llama-server
+if [[ ! -x "$server" ]]; then
+  echo "llama-server introuvable" >&2
+  exit 1
+fi
+
+threads=$(physical_cores)
+exec "$server" \
+  --host "$HOST" \
+  --port "$PORT" \
+  -m "$model" \
+  -t "$threads" \
+  --threads-batch "$threads" \
+  -c "$CTX" \
+  -ngl 0 \
+  --reasoning off \
+  --jinja \
+  --metrics \
+  --no-warmup

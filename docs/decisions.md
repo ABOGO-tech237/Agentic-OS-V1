@@ -75,3 +75,17 @@ Conséquence : une contribution doit pouvoir être distribuée sous GPL v3. Les 
 Les contrôles statiques (cmdline, comptes, paquets, pare-feu, références non signées, secrets, shellcheck) sont un workflow séparé. La vérification cryptographique du shim, de GRUB et du noyau lit l'ISO déjà produite, dans le même job que les trois démarrages. Les actions sont épinglées par empreinte SHA. Les workflows n'ont que `contents: read`, ne citent aucun secret, et ne partent pas sur un push.
 
 Conséquence : il n'y a pas de second build, pas d'artefact ISO, pas de quatrième boot QEMU. La chaîne UEFI est vérifiée par `sbverify --cert` sur des certificats publics épinglés (Microsoft UEFI CA 2011 pour le shim, Canonical Secure Boot Signing 2022 v1 pour GRUB et le noyau) ; un code de retour non nul arrête le job. Le certificat Microsoft UEFI CA 2011 est expiré depuis le 2026-06-27. Cette date n'est pas un échec pour ce seul certificat épinglé : le firmware UEFI ne contrôle pas `notAfter` d'une autorité déjà enrollée, la révocation passe par `dbx`. La feuille Canonical 2022 v1 est vérifiée contre la CA maître Canonical ; `sbverify --cert` continue d'utiliser la feuille, qui est le signataire de GRUB et du noyau. Le boot Secure Boot reste la preuve que le firmware accepte cette chaîne. L'activation d'ufw est exigée dans les fichiers de construction et dans l'invité. Le détail est dans la section Lot A2 de `docs/lots.md`.
+
+## ADR-009 — Moteur llama.cpp, modèles hors ISO, outils confirmés
+
+- Statut : accepté
+- Date : 2026-12-10
+
+Le lot C met en œuvre ADR-006. Ubuntu 26.04 publie `llama.cpp-tools` `8681+dfsg-1` (tag amont `b8681`, commit `506200cf8b5c8419ce97d16dc8c50f4634e21ebe`). Ce build contient `llama-server`, l'API OpenAI et les outils Jinja, et il est postérieur à Qwen3. Le paquet `ggml` associé est construit avec `GGML_NATIVE=OFF` et `GGML_CPU_ALL_VARIANTS=ON` : baseline générique, AVX2 et au-delà chargés à l'exécution. L'ISO installe ce paquet. Le banc, s'il ne tourne pas sur resolute, reconstruit le même tag en `.deb` `llama-cpp-agentic` avec `-march=x86-64-v2`, `GGML_NATIVE=OFF` et `GGML_CPU_ALL_VARIANTS=ON`.
+
+Les poids restent hors du dépôt et hors de l'ISO. `Qwen/Qwen3-4B-Instruct-2507-GGUF` répond HTTP 401 sans jeton, et aucun secret n'est utilisé. `Qwen/Qwen3-1.7B-GGUF` ne publie pas de Q4_K_M. Les fichiers épinglés sont les GGUF de référence Unsloth, quantification Q4_K_M des poids officiels :
+
+- Qwen3-4B-Instruct-2507 Q4_K_M, SHA256 `3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597`, 2497281120 octets
+- Qwen3-1.7B Q4_K_M, SHA256 `b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897`, 1107409472 octets
+
+`llama-server` n'écoute que sur `127.0.0.1:8088`. Le contexte est borné à 4096 tokens pour rester dans 8 Go. Le service utilisateur a `MemoryMax=6G`, `Nice=10`, et un nombre de threads égal aux cœurs physiques. Il n'est pas activé tant que `active.gguf` est absent. Toute écriture (paquet, mise à jour, application, volume, luminosité) attend le mot `oui` dans la CLI et est journalisée. Whisper et Piper ne sont pas installés. Les profils AppArmor de `llama-server` et de l'assistant sont en enforce.

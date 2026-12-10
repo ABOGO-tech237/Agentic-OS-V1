@@ -226,3 +226,40 @@ Branche `cursor/lot-b2-correctifs-18b3`. La revue de `f77acbe` est un NO-GO. Ce 
 - L. Le tri `en_US.UTF-8` de `build-iso.sh` et les autres points P3-L d'`avis-pr3.md` restent à Emmanuel.
 - Le successeur Microsoft UEFI CA 2023 n'est pas une ancre tant que le shim n'est pas resigné.
 
+## Lot C — couche agent IA locale
+
+Branche `features/C-couche-agent`. ADR-006 et ADR-009. La construction du lot B et les preuves du lot B2 (holds, condition Cursor, boot hors réseau) sont conservées. Ce lot ajoute l'assistant, il ne retire pas ces contrôles.
+
+### Moteur
+
+L'ISO installe `llama.cpp-tools` des archives Ubuntu 26.04, version au moins `8681+dfsg-1`, qui fournit `/usr/bin/llama-server`. Le paquet est récent au sens d'ADR-009 : Qwen3, API OpenAI, outils Jinja, CPU générique avec variantes. Si le runner du banc n'a pas ce paquet, `build/ensure-llama.sh` construit le tag `b8681` (commit `506200cf8b5c8419ce97d16dc8c50f4634e21ebe`) en `.deb` `llama-cpp-agentic`, avec `-march=x86-64-v2`, `GGML_NATIVE=OFF`, `BUILD_SHARED_LIBS=ON` et `GGML_CPU_ALL_VARIANTS=ON`.
+
+### Paquet emperor-ia
+
+`emperor-ia` `0.3.0`, Architecture all, GPL-3. Il ne contient pas de poids.
+
+- Service utilisateur `emperor-ia-server.service`. `llama-server` écoute sur `127.0.0.1:8088` seulement. `ConditionPathExists` sur `%h/.local/share/emperor-ia/models/active.gguf`. Pas de lien `default.target.wants` dans le paquet : le service reste inactif sans modèle. `MemoryMax=6G`, `Nice=10`, threads bornés aux cœurs physiques, contexte 4096, `-ngl 0`, raisonnement coupé.
+- `emperor-ia setup` télécharge le GGUF de référence, reprend un fichier partiel, vérifie le SHA256 épinglé dans `/usr/share/emperor-ia/models.pin`. Le défaut est Qwen3-4B-Instruct-2507 Q4_K_M. Le repli est Qwen3-1.7B Q4_K_M, choisi seul si `MemTotal` est sous 7 Gio. Hors ligne : message explicite, code 2, pas de trace, aucun fichier incomplet n'est activé. Un fichier déjà vérifié est réutilisé sans réseau.
+- `emperor-ia ask "…"` et `emperor-ia chat` parlent à l'API OpenAI de llama-server.
+- Outils en liste blanche, sans shell. Lecture : mémoire, disque, batterie, réseau, services, journaux, paquets, recherche dans `$HOME`. Écriture : installer un paquet ou mettre à jour via `pkexec` et `/usr/libexec/emperor-ia/privileged`, ouvrir une application `.desktop`, volume, luminosité. Chaque écriture exige `oui` et une ligne dans `~/.local/share/emperor-ia/actions.log` ainsi que syslog.
+- Entrée de menu « Assistant Emperor », catégorie `X-AgenticOS`, qui ouvre `emperor-ia chat` dans xfce4-terminal.
+- Profils AppArmor enforce : `/etc/apparmor.d/usr.bin.llama-server` et `/etc/apparmor.d/emperor-ia`. `apparmor_parser -QTK` doit les accepter pendant la construction.
+
+Whisper et Piper ne sont pas des dépendances et ne sont pas installés.
+
+### Image et fumée
+
+`build/install-lotc.sh` installe le `.deb` dans le chroot, donc `llama.cpp-tools`, sans aucun `.gguf`. Les trois démarrages du lot A et le démarrage hors réseau du lot B2 exécutent `agentic-os-lotc-probe`. La fumée exige les binaires, `emperor-ia 0.3.0`, l'unité utilisateur installée, désactivée et inactive, l'absence de modèle, le menu, les profils enforce, et l'absence de Whisper et de Piper.
+
+### Banc
+
+`.github/workflows/ai-bench.yml` part sur une pull request vers `develop` et sur `workflow_dispatch`. Il construit `emperor-ia`, obtient `llama-server`, télécharge les deux GGUF avec vérification SHA256 (cache Actions sur l'empreinte du fichier `models.pin`), mesure pour chacun les tokens/s d'invite et de génération, le délai jusqu'au premier token et le RSS max. Un RSS au-dessus de 7 Gio arrête le job. Cinq questions en lecture seule doivent appeler l'outil attendu, dont « Combien de RAM libre ? » vers `memoire_systeme`. Les chiffres sont ceux du journal et du step summary.
+
+### Points ouverts
+
+- La confirmation `oui` avant chaque écriture est la décision par défaut du COO, en attendant Emmanuel.
+- Whisper et Piper restent hors de l'image, en attendant Emmanuel.
+- Le dépôt officiel `Qwen/Qwen3-4B-Instruct-2507-GGUF` n'est pas téléchargeable sans jeton. Les SHA256 épinglés sont ceux des GGUF Unsloth.
+- Le contexte 4096 est un plafond pour 8 Go. L'élargir se décide avec la mesure de RSS du banc.
+- Le banc d'outils interroge le modèle 4B. Un échec d'appel d'outil se corrige dans le client, pas en élargissant la liste blanche.
+

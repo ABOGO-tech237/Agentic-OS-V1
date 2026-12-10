@@ -110,6 +110,10 @@ build_one() {
 
 for src in "$REPO_ROOT"/packaging/emperor-*; do
   [[ -d "$src/debian" ]] || continue
+  # emperor-ia est le lot C, version 0.3.0, construit par package-emperor-ia.sh.
+  if [[ "$(basename "$src")" == "emperor-ia" ]]; then
+    continue
+  fi
   build_one "$src"
 done
 
