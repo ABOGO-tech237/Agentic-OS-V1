@@ -29,6 +29,19 @@ physical_cores() {
   printf '%s\n' "$n"
 }
 
+require_pinned_sha() {
+  local file=$1 pin=$2 digest
+  if [[ ! -f "$file" || ! -f "$pin" ]]; then
+    return 1
+  fi
+  digest=$(sha256sum -- "$file" | awk '{print $1}')
+  awk -F '\t' -v want="$digest" '
+    $0 ~ /^#/ || NF < 3 { next }
+    $3 == want { found = 1 }
+    END { exit found ? 0 : 1 }
+  ' "$pin"
+}
+
 if [[ "${1:-}" == "--self-test" ]]; then
   n=$(physical_cores)
   case "$n" in
@@ -46,6 +59,28 @@ if [[ "${1:-}" == "--self-test" ]]; then
     echo "cœurs physiques ($n) supérieurs à nproc ($max)" >&2
     exit 1
   fi
+  if ! grep -q -- '--api-key-file' "$0" \
+    || ! grep -q -- '--no-webui' "$0" \
+    || ! grep -q -- '--no-slots' "$0"; then
+    echo "options de verrouillage absentes du lanceur" >&2
+    exit 1
+  fi
+  tmp=$(mktemp -d)
+  printf 'abc' >"$tmp/model"
+  good=$(sha256sum -- "$tmp/model" | awk '{print $1}')
+  printf '4b\thttps://example.invalid/m\t%s\t3\tm.gguf\n' "$good" >"$tmp/pin"
+  if ! require_pinned_sha "$tmp/model" "$tmp/pin"; then
+    echo "un SHA correct a été refusé" >&2
+    rm -rf "$tmp"
+    exit 1
+  fi
+  printf 'zz' >"$tmp/bad"
+  if require_pinned_sha "$tmp/bad" "$tmp/pin"; then
+    echo "un SHA incorrect a été accepté" >&2
+    rm -rf "$tmp"
+    exit 1
+  fi
+  rm -rf "$tmp"
   echo "start-server autotest ok cores=$n"
   exit 0
 fi
@@ -84,6 +119,23 @@ if [[ "$model" != /* || ! -f "$model" ]]; then
   echo "Lancez emperor-ia setup, ou posez le lien active.gguf." >&2
   exit 1
 fi
+pin=/usr/share/emperor-ia/models.pin
+if ! require_pinned_sha "$model" "$pin"; then
+  echo "SHA256 du modèle refusé. Le serveur ne démarre pas." >&2
+  exit 1
+fi
+
+keyfile=$HOME/.local/share/emperor-ia/api-key
+if [[ ! -f "$keyfile" ]]; then
+  echo "clé API absente : $keyfile" >&2
+  echo "Lancez emperor-ia setup." >&2
+  exit 1
+fi
+keymode=$(stat -c '%a' "$keyfile")
+if [[ "$keymode" != "600" ]]; then
+  echo "mode de la clé refusé : $keymode" >&2
+  exit 1
+fi
 
 server=/usr/bin/llama-server
 if [[ ! -x "$server" ]]; then
@@ -96,6 +148,9 @@ exec "$server" \
   --host "$HOST" \
   --port "$PORT" \
   -m "$model" \
+  --api-key-file "$keyfile" \
+  --no-webui \
+  --no-slots \
   -t "$threads" \
   --threads-batch "$threads" \
   -c "$CTX" \
@@ -104,5 +159,4 @@ exec "$server" \
   --fit off \
   --reasoning off \
   --jinja \
-  --metrics \
   --no-warmup

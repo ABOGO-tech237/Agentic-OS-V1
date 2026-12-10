@@ -238,8 +238,8 @@ L'ISO installe `llama.cpp-tools` des archives Ubuntu 26.04, version au moins `86
 
 `emperor-ia` `0.3.0`, Architecture all, GPL-3. Il ne contient pas de poids.
 
-- Service utilisateur `emperor-ia-server.service`. `llama-server` écoute sur `127.0.0.1:8088` seulement. `ConditionPathExists` sur `%h/.local/share/emperor-ia/models/active.gguf`. Pas de lien `default.target.wants` dans le paquet : le service reste inactif sans modèle. `MemoryMax=6G`, `Nice=10`, threads bornés aux cœurs physiques, contexte 4096, `-ngl 0`, raisonnement coupé.
-- `emperor-ia setup` télécharge le GGUF de référence, reprend un fichier partiel, vérifie le SHA256 épinglé dans `/usr/share/emperor-ia/models.pin`. Le défaut est Qwen3-4B-Instruct-2507 Q4_K_M. Le repli est Qwen3-1.7B Q4_K_M, choisi seul si `MemTotal` est sous 7 Gio. Hors ligne : message explicite, code 2, pas de trace, aucun fichier incomplet n'est activé. Un fichier déjà vérifié est réutilisé sans réseau.
+- Service utilisateur `emperor-ia-server.service`. `llama-server` écoute sur `127.0.0.1:8088` seulement, avec `--api-key-file`, `--no-webui` et `--no-slots`. La clé est `~/.local/share/emperor-ia/api-key`, mode 0600, créée par `setup`. Le service refuse de démarrer si le SHA256 du GGUF n'est pas dans `models.pin`. `ConditionPathExists` sur `%h/.local/share/emperor-ia/models/active.gguf`. Pas de lien `default.target.wants` dans le paquet : le service reste inactif sans modèle. `MemoryMax=6G`, `Nice=10`, threads bornés aux cœurs physiques, contexte 4096, `-ngl 0`, raisonnement coupé.
+- `emperor-ia setup` télécharge le GGUF de référence Unsloth à une révision Git fixe (pas `resolve/main`), reprend un fichier partiel, vérifie le SHA256 épinglé dans `/usr/share/emperor-ia/models.pin`. Le défaut est Qwen3-4B-Instruct-2507 Q4_K_M. Le repli est Qwen3-1.7B Q4_K_M, choisi seul si `MemTotal` est sous 7 Gio. Les poids sont sous Apache-2.0 ; le code reste GPL v3. Hors ligne : message explicite, code 2, pas de trace, aucun fichier incomplet n'est activé. Un fichier déjà vérifié est réutilisé sans réseau.
 - `emperor-ia ask "…"` et `emperor-ia chat` parlent à l'API OpenAI de llama-server.
 - Outils en liste blanche, sans shell. Lecture : mémoire, disque, batterie, réseau, services, journaux, paquets, recherche dans `$HOME`. Écriture : installer un paquet ou mettre à jour via `pkexec` et `/usr/libexec/emperor-ia/privileged`, ouvrir une application `.desktop`, volume, luminosité. Chaque écriture exige `oui` et une ligne dans `~/.local/share/emperor-ia/actions.log` ainsi que syslog.
 - Entrée de menu « Assistant Emperor », catégorie `X-AgenticOS`, qui ouvre `emperor-ia chat` dans xfce4-terminal.
@@ -249,7 +249,7 @@ Whisper et Piper ne sont pas des dépendances et ne sont pas installés.
 
 ### Image et fumée
 
-`build/install-lotc.sh` installe le `.deb` dans le chroot, donc `llama.cpp-tools`, sans aucun `.gguf`. Les trois démarrages du lot A et le démarrage hors réseau du lot B2 exécutent `agentic-os-lotc-probe`. La fumée exige les binaires, `emperor-ia 0.3.0`, l'unité utilisateur installée, désactivée et inactive, l'absence de modèle, le menu, les profils enforce, et l'absence de Whisper et de Piper.
+`build/install-lotc.sh` installe le `.deb` dans le chroot, donc `llama.cpp-tools`, sans aucun `.gguf`. Les trois démarrages du lot A et le démarrage hors réseau du lot B2 exécutent `agentic-os-lotc-probe`. La fumée exige les binaires, `emperor-ia 0.3.0`, l'unité utilisateur installée, désactivée et inactive, l'absence de modèle, le menu, les lignes noyau `/usr/bin/llama-server (enforce)` et `emperor-ia (enforce)`, et l'absence de Whisper et de Piper. Un profil en complain, unconfined, ou absent du noyau fait échouer le parseur.
 
 ### Banc
 

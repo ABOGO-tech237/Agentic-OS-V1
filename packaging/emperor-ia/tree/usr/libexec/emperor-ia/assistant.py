@@ -10,7 +10,9 @@ import hashlib
 import io
 import json
 import os
+import pty
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -149,6 +151,10 @@ def curl_download(url: str, partial: Path) -> int:
         "--retry-all-errors",
         "--connect-timeout",
         "30",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
         "-A",
         f"emperor-ia/{VERSION}",
         "-o",
@@ -190,7 +196,35 @@ def enable_user_service() -> None:
     print("Dans une session graphique : systemctl --user enable --now emperor-ia-server.service")
 
 
+def api_key_path() -> Path:
+    return Path.home() / ".local/share/emperor-ia/api-key"
+
+
+def ensure_api_key(path: Path | None = None) -> Path:
+    path = path or api_key_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            os.write(fd, (secrets.token_hex(32) + "\n").encode("ascii"))
+        finally:
+            os.close(fd)
+    os.chmod(path, 0o600)
+    return path
+
+
+def load_api_key() -> str:
+    path = api_key_path()
+    if not path.is_file():
+        raise CliError("clé API absente. Lancez emperor-ia setup.")
+    lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not lines:
+        raise CliError("clé API vide. Lancez emperor-ia setup.")
+    return lines[0]
+
+
 def setup_model(model_id: str, model_dir: Path, enable_service: bool) -> int:
+    ensure_api_key()
     pins = load_pins()
     total = mem_total_kib()
     if model_id == "auto":
@@ -256,6 +290,9 @@ def valid_percent(value: object) -> bool:
 
 
 def read_confirmation(stdin: io.TextIOBase) -> bool:
+    if not stdin.isatty():
+        print("Confirmation refusée : le terminal n'est pas interactif.", file=sys.stderr)
+        return False
     line = stdin.readline()
     return line.strip().lower() == "oui"
 
@@ -580,7 +617,7 @@ def dispatch(name: str, args: dict[str, object]) -> str:
         encoded = json.dumps(args, ensure_ascii=False, sort_keys=True)
         if not accepted:
             log_write(name, encoded, decision, "refus")
-            return "action refusée : confirmation absente"
+            return "action refusée : confirmation absente ou terminal non interactif"
         try:
             result = str(TOOLS[name](args))
         except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
@@ -656,7 +693,10 @@ def server_chat(messages: list[dict[str, object]], tools: list[dict[str, object]
     request = urllib.request.Request(
         f"http://{host}:{port}/v1/chat/completions",
         data=data,
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + load_api_key(),
+        },
     )
     try:
         with urllib.request.urlopen(request, timeout=600) as response:
@@ -731,8 +771,14 @@ def command_status() -> int:
     print(f"contexte={ctx}")
     print(f"modele={'present' if model.is_file() else 'absent'}")
     url = f"http://{host}:{port}/health"
+    headers = {}
     try:
-        with urllib.request.urlopen(url, timeout=2) as response:
+        headers["Authorization"] = "Bearer " + load_api_key()
+    except CliError:
+        headers = {}
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=2) as response:
             print(f"serveur={response.status}")
     except (urllib.error.URLError, TimeoutError, OSError):
         print("serveur=arrete")
@@ -755,9 +801,17 @@ def self_test() -> int:
     check(valid_find("*.txt"), "motif simple refusé")
     check(not valid_find("../passwd"), "traversée acceptée")
     check(not valid_find("/etc/passwd"), "chemin absolu accepté")
-    check(read_confirmation(io.StringIO("oui\n")), "oui refusé")
+    check(not read_confirmation(io.StringIO("oui\n")), "un tube a confirmé une écriture")
     check(not read_confirmation(io.StringIO("non\n")), "non accepté")
     check(not read_confirmation(io.StringIO("")), "entrée vide acceptée")
+    master, slave = pty.openpty()
+    os.write(master, b"oui\n")
+    tty = os.fdopen(slave, "r", buffering=1)
+    try:
+        check(tty.isatty() and read_confirmation(tty), "oui sur un terminal refusé")
+    finally:
+        tty.close()
+        os.close(master)
     check("Hors ligne" in OFFLINE_MSG, "message hors ligne absent")
     check("emperor-ia setup" in OFFLINE_MSG, "la commande de reprise n'est pas citée")
     pins = load_pins()
@@ -765,7 +819,15 @@ def self_test() -> int:
     for spec in pins.values():
         check(re.fullmatch(r"[0-9a-f]{64}", str(spec["sha256"])) is not None, "sha256 mal formé")
         check(str(spec["url"]).startswith("https://huggingface.co/"), "url inattendue")
+        check("/resolve/main/" not in str(spec["url"]), "url encore sur resolve/main")
+        check(re.search(r"/resolve/[0-9a-f]{40}/", str(spec["url"])) is not None, "révision non épinglée")
         check(int(spec["bytes"]) > 0, "taille nulle")
+    key_file = ensure_api_key(Path(os.environ.get("TMPDIR", "/tmp")) / f"emperor-ia-key-test-{os.getpid()}")
+    try:
+        check((key_file.stat().st_mode & 0o777) == 0o600, "la clé n'est pas en mode 0600")
+        check(len(key_file.read_text(encoding="utf-8").strip()) >= 32, "clé trop courte")
+    finally:
+        key_file.unlink(missing_ok=True)
     host, port, ctx = load_server()
     check(host == "127.0.0.1" and port == 8088 and ctx == 4096, "serveur mal configuré")
     check(precheck_write("installer_paquet", {"nom": "vim;rm"}) == "nom de paquet refusé", "precheck paquet")

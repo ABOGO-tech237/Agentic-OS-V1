@@ -288,8 +288,11 @@ else
   expect_lotc AGENTIC_OS_EMPEROR_IA_ACTIVE inactive
   expect_lotc AGENTIC_OS_EMPEROR_IA_MODEL absent
   expect_lotc AGENTIC_OS_EMPEROR_IA_DESKTOP present
+  expect_lotc AGENTIC_OS_APPARMOR_LLAMA_KERNEL "/usr/bin/llama-server (enforce)"
+  expect_lotc AGENTIC_OS_APPARMOR_IA_KERNEL "emperor-ia (enforce)"
   expect_lotc AGENTIC_OS_APPARMOR_LLAMA enforce
   expect_lotc AGENTIC_OS_APPARMOR_IA enforce
+  expect_lotc AGENTIC_OS_EMPEROR_IA_API_FLAGS present
   expect_lotc AGENTIC_OS_WHISPER absent
   expect_lotc AGENTIC_OS_PIPER absent
 fi

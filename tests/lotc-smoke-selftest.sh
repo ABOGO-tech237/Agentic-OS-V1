@@ -59,8 +59,11 @@ AGENTIC_OS_EMPEROR_IA_ENABLED=no
 AGENTIC_OS_EMPEROR_IA_ACTIVE=inactive
 AGENTIC_OS_EMPEROR_IA_MODEL=absent
 AGENTIC_OS_EMPEROR_IA_DESKTOP=present
+AGENTIC_OS_APPARMOR_LLAMA_KERNEL=/usr/bin/llama-server (enforce)
+AGENTIC_OS_APPARMOR_IA_KERNEL=emperor-ia (enforce)
 AGENTIC_OS_APPARMOR_LLAMA=enforce
 AGENTIC_OS_APPARMOR_IA=enforce
+AGENTIC_OS_EMPEROR_IA_API_FLAGS=present
 AGENTIC_OS_WHISPER=absent
 AGENTIC_OS_PIPER=absent
 --- LOTC_END ---
@@ -93,4 +96,42 @@ if [[ "$status" -eq 0 ]]; then
   exit 1
 fi
 grep -q 'ECHEC AGENTIC_OS_EMPEROR_IA_MODEL' "$tmp/model.txt"
+
+sed 's#/usr/bin/llama-server (enforce)#/usr/bin/llama-server (complain)#' \
+  "$tmp/serial-pass.log" >"$tmp/serial-complain.log"
+set +e
+AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-complain.log" "$tmp/complain.txt"
+status=$?
+set -e
+if [[ "$status" -eq 0 ]]; then
+  echo "le contrôle aurait dû échouer quand le profil llama-server est en complain" >&2
+  exit 1
+fi
+grep -q 'ECHEC AGENTIC_OS_APPARMOR_LLAMA_KERNEL' "$tmp/complain.txt"
+
+sed 's/emperor-ia (enforce)/emperor-ia (unconfined)/' \
+  "$tmp/serial-pass.log" >"$tmp/serial-unconfined.log"
+set +e
+AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-unconfined.log" "$tmp/unconfined.txt"
+status=$?
+set -e
+if [[ "$status" -eq 0 ]]; then
+  echo "le contrôle aurait dû échouer quand le profil emperor-ia est unconfined" >&2
+  exit 1
+fi
+grep -q 'ECHEC AGENTIC_OS_APPARMOR_IA_KERNEL' "$tmp/unconfined.txt"
+
+sed '/AGENTIC_OS_APPARMOR_IA_KERNEL=/d' \
+  "$tmp/serial-pass.log" >"$tmp/serial-unloaded.log"
+set +e
+AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-unloaded.log" "$tmp/unloaded.txt"
+status=$?
+set -e
+if [[ "$status" -eq 0 ]]; then
+  echo "le contrôle aurait dû échouer quand le profil n'est pas chargé" >&2
+  exit 1
+fi
+grep -q 'ECHEC AGENTIC_OS_APPARMOR_IA_KERNEL' "$tmp/unloaded.txt"
+
+bash "$ROOT/build/lotc-probe" --self-test
 echo "lotc-smoke-selftest ok"

@@ -81,7 +81,61 @@ def wait_health(port: int, proc: subprocess.Popen[bytes], log_path: Path) -> Non
     raise SystemExit("llama-server n'a pas répondu sur /health")
 
 
-def stream_bench(port: int) -> dict[str, float]:
+def api_key() -> str:
+    path = Path.home() / ".local/share/emperor-ia/api-key"
+    if not path.is_file():
+        raise SystemExit(f"clé API absente : {path}")
+    mode = path.stat().st_mode & 0o777
+    if mode != 0o600:
+        raise SystemExit(f"mode de la clé refusé : {oct(mode)}")
+    key = path.read_text(encoding="utf-8").strip()
+    if not key:
+        raise SystemExit("clé API vide")
+    return key
+
+
+def chat_status(port: int, key: str | None) -> int:
+    payload = json.dumps(
+        {
+            "model": "emperor-ia",
+            "messages": [{"role": "user", "content": "Réponds par ok."}],
+            "max_tokens": 1,
+            "temperature": 0,
+        }
+    ).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+    if key is not None:
+        headers["Authorization"] = "Bearer " + key
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}/v1/chat/completions",
+        data=payload,
+        headers=headers,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=180) as response:
+            return response.status
+    except urllib.error.HTTPError as exc:
+        return exc.code
+
+
+def check_api_key(port: int) -> list[str]:
+    key = api_key()
+    absent = chat_status(port, None)
+    wrong = chat_status(port, "cle-incorrecte")
+    valid = chat_status(port, key)
+    lines = [
+        f"cle_absente={absent}",
+        f"cle_fausse={wrong}",
+        f"cle_valide={valid}",
+    ]
+    for line in lines:
+        print(line)
+    if absent != 401 or wrong != 401 or valid != 200:
+        raise SystemExit("test de clé API en échec : " + " ".join(lines))
+    return lines
+
+
+def stream_bench(port: int, key: str) -> dict[str, float]:
     payload = {
         "model": "emperor-ia",
         "messages": [{"role": "user", "content": PROMPT}],
@@ -92,7 +146,10 @@ def stream_bench(port: int) -> dict[str, float]:
     request = urllib.request.Request(
         f"http://127.0.0.1:{port}/v1/chat/completions",
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + key,
+        },
     )
     started = time.perf_counter()
     ttft = None
@@ -173,7 +230,8 @@ def run_model(
     sampler.start()
     try:
         wait_health(port, proc, log_path)
-        metrics = stream_bench(port)
+        check_api_key(port)
+        metrics = stream_bench(port, api_key())
         current = max(peak[0], status_kb(proc.pid, "VmRSS:"), status_kb(proc.pid, "VmHWM:"))
         peak[0] = current
         metrics["rss_kib"] = float(current)

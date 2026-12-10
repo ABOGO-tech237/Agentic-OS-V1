@@ -5,18 +5,71 @@ pkg_installed() {
   dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'
 }
 
-profile_mode() {
-  file=$1
-  if [ ! -f "$file" ]; then
+# Mode réel lu dans le noyau. Le texte du fichier /etc/apparmor.d ne suffit pas :
+# un profil non chargé, ou chargé en complain, ne doit pas être annoncé enforce.
+kernel_line() {
+  name=$1
+  file=$2
+  if [ ! -r "$file" ]; then
     echo absent
     return
   fi
-  if grep -q 'flags=(complain)' "$file"; then
-    echo complain
-  else
-    echo enforce
-  fi
+  awk -v name="$name" '
+    {
+      mode = $NF
+      prof = $0
+      sub(/[[:space:]]+\([^)]+\)$/, "", prof)
+      if (prof == name) {
+        print prof " " mode
+        found = 1
+        exit
+      }
+    }
+    END { if (!found) print "absent" }
+  ' "$file"
 }
+
+kernel_mode() {
+  line=$1
+  case "$line" in
+    absent) echo absent ;;
+    *" (enforce)") echo enforce ;;
+    *" (complain)") echo complain ;;
+    *" (unconfined)") echo unconfined ;;
+    *) echo other ;;
+  esac
+}
+
+if [ "${1:-}" = "--self-test" ]; then
+  tmp=$(mktemp)
+  printf '%s\n' '/usr/bin/llama-server (enforce)' 'emperor-ia (enforce)' >"$tmp"
+  got=$(kernel_line /usr/bin/llama-server "$tmp")
+  if [ "$got" != "/usr/bin/llama-server (enforce)" ]; then
+    echo "ligne enforce non lue : $got" >&2
+    rm -f "$tmp"
+    exit 1
+  fi
+  printf '%s\n' 'emperor-ia (complain)' >"$tmp"
+  if [ "$(kernel_mode "$(kernel_line emperor-ia "$tmp")")" != complain ]; then
+    echo "complain non reconnu" >&2
+    rm -f "$tmp"
+    exit 1
+  fi
+  printf '%s\n' 'emperor-ia (unconfined)' >"$tmp"
+  if [ "$(kernel_mode "$(kernel_line emperor-ia "$tmp")")" != unconfined ]; then
+    echo "unconfined non reconnu" >&2
+    rm -f "$tmp"
+    exit 1
+  fi
+  if [ "$(kernel_line emperor-ia /nonexistent)" != absent ]; then
+    echo "un profil non chargé n'est pas absent" >&2
+    rm -f "$tmp"
+    exit 1
+  fi
+  rm -f "$tmp"
+  echo "lotc-probe autotest ok"
+  exit 0
+fi
 
 echo "--- LOTC_BEGIN ---"
 
@@ -71,8 +124,23 @@ else
   echo "AGENTIC_OS_EMPEROR_IA_DESKTOP=absent"
 fi
 
-echo "AGENTIC_OS_APPARMOR_LLAMA=$(profile_mode /etc/apparmor.d/usr.bin.llama-server)"
-echo "AGENTIC_OS_APPARMOR_IA=$(profile_mode /etc/apparmor.d/emperor-ia)"
+kernel_profiles=/sys/kernel/security/apparmor/profiles
+llama_kernel=$(kernel_line /usr/bin/llama-server "$kernel_profiles")
+ia_kernel=$(kernel_line emperor-ia "$kernel_profiles")
+echo "AGENTIC_OS_APPARMOR_LLAMA_KERNEL=$llama_kernel"
+echo "AGENTIC_OS_APPARMOR_IA_KERNEL=$ia_kernel"
+echo "AGENTIC_OS_APPARMOR_LLAMA=$(kernel_mode "$llama_kernel")"
+echo "AGENTIC_OS_APPARMOR_IA=$(kernel_mode "$ia_kernel")"
+
+script=/usr/libexec/emperor-ia/start-server
+if [ -f "$script" ] \
+  && grep -q -- '--api-key-file' "$script" \
+  && grep -q -- '--no-webui' "$script" \
+  && grep -q -- '--no-slots' "$script"; then
+  echo "AGENTIC_OS_EMPEROR_IA_API_FLAGS=present"
+else
+  echo "AGENTIC_OS_EMPEROR_IA_API_FLAGS=absent"
+fi
 
 if pkg_installed whisper || pkg_installed openai-whisper || command -v whisper >/dev/null 2>&1; then
   echo "AGENTIC_OS_WHISPER=present"

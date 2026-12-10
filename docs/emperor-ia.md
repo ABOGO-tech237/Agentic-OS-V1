@@ -19,7 +19,7 @@ emperor-ia status
 
 Le menu XFCE « Assistant Emperor » ouvre `emperor-ia chat` dans xfce4-terminal.
 
-Le serveur est le service utilisateur `emperor-ia-server.service`. Il écoute uniquement sur `127.0.0.1:8088`. On l'arrête avec `systemctl --user disable --now emperor-ia-server.service`.
+Le serveur est le service utilisateur `emperor-ia-server.service`. Il écoute uniquement sur `127.0.0.1:8088`, sans interface web et sans endpoint `/slots`. `setup` crée `~/.local/share/emperor-ia/api-key` en mode 0600. Le client envoie cette clé en `Authorization: Bearer`. Une complétion sans la clé reçoit 401. Au démarrage, le service recalcule le SHA256 du modèle et s'arrête si ce n'est pas un condensat de `models.pin`. On arrête le service avec `systemctl --user disable --now emperor-ia-server.service`.
 
 ## Mémoire
 
@@ -33,10 +33,10 @@ Les outils que le modèle peut demander sont une liste blanche. Il n'y a pas de 
 
 Lecture, sans confirmation : mémoire, disque, batterie, réseau, services systemd, journaux récents, paquets installés, recherche de fichiers sous `$HOME`.
 
-Écriture, après avoir tapé `oui` : installer un paquet, mettre à jour (`apt-get upgrade`, pas `full-upgrade`), ouvrir une application dont le fichier `.desktop` existe, régler le volume, régler la luminosité. L'installation et la luminosité passent par `pkexec` et `/usr/libexec/emperor-ia/privileged`, qui refuse un nom de paquet mal formé. Chaque demande d'écriture, acceptée ou refusée, est ajoutée à `~/.local/share/emperor-ia/actions.log` et au journal syslog, étiquette `emperor-ia`.
+Écriture, après avoir tapé `oui` sur un terminal interactif : installer un paquet, mettre à jour (`apt-get upgrade`, pas `full-upgrade`), ouvrir une application dont le fichier `.desktop` existe, régler le volume, régler la luminosité. Un tube, une redirection ou un fichier à la place du terminal est un refus, même si le texte est `oui`. L'installation et la luminosité passent par `pkexec` et `/usr/libexec/emperor-ia/privileged`, qui refuse un nom de paquet mal formé. Chaque demande d'écriture, acceptée ou refusée, est ajoutée à `~/.local/share/emperor-ia/actions.log` et au journal syslog, étiquette `emperor-ia`.
 
-`llama-server` et l'assistant ont un profil AppArmor en enforce. Le serveur ne peut pas écouter ailleurs que sur la boucle locale : l'unité systemd refuse toute adresse autre que localhost, et le script de lancement refuse un hôte autre que `127.0.0.1`.
+La preuve que les profils sont en enforce est lue dans le noyau, `/sys/kernel/security/apparmor/profiles` : les lignes `/usr/bin/llama-server (enforce)` et `emperor-ia (enforce)`. Le script de lancement refuse un hôte autre que `127.0.0.1`.
 
 Whisper et Piper ne sont pas installés. La voix attend une décision d'Emmanuel.
 
-Les poids ne sont pas sous GPL. Ce dépôt ne les redistribue pas. Les URL et les condensats sont dans `models.pin`.
+Les poids Qwen3, y compris les GGUF Unsloth, sont sous Apache-2.0 (https://www.apache.org/licenses/LICENSE-2.0). Le code de ce dépôt reste GNU GPL v3. L'ISO ne redistribue pas les poids. Les URL sont épinglées sur une révision Git, et les condensats sont dans `models.pin`.
