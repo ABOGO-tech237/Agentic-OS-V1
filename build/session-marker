@@ -3,22 +3,25 @@
 # L'unité est After=display-manager.service et ne précède pas LightDM.
 exec >>/dev/ttyS0 2>&1
 
+lightdm_state() {
+  timeout 3 systemctl is-active lightdm 2>/dev/null || echo absent
+}
+
 lightdm_active() {
-  state=$(systemctl is-active lightdm 2>/dev/null || true)
+  state=$(lightdm_state)
   if [ "$state" = "active" ]; then
     return 0
   fi
-  state=$(systemctl is-active display-manager 2>/dev/null || true)
+  state=$(timeout 3 systemctl is-active display-manager 2>/dev/null || echo absent)
   [ "$state" = "active" ]
 }
 
 session_visible() {
-  # xfce4-session existe avant que le fond et le panneau soient dessinés
-  # (écran noir, seul le curseur). On attend les deux processus qui peignent.
+  # xfce4-session apparaît avec le curseur, avant le panneau et le fond.
   command -v pgrep >/dev/null 2>&1 || return 1
   pgrep -x xfce4-panel >/dev/null 2>&1 || return 1
   pgrep -x xfdesktop >/dev/null 2>&1 && return 0
-  pgrep -x xfdesktop4 >/dev/null 2>&1 && return 0
+  pgrep -x xfwm4 >/dev/null 2>&1 && return 0
   return 1
 }
 
@@ -29,16 +32,17 @@ while [ "$waited" -lt "$limit" ]; do
   if lightdm_active && session_visible; then
     echo "AGENTIC_OS_LIGHTDM=active"
     echo "AGENTIC_OS_SESSION_WAIT trouvee secondes=$waited"
-    sleep 20
+    sleep 30
     echo AGENTIC_OS_SESSION_MARKER
     exit 0
   fi
   sleep 5
   waited=$((waited + 5))
   if [ $((waited % 30)) -eq 0 ]; then
-    echo "AGENTIC_OS_SESSION_WAIT secondes=$waited lightdm=$(systemctl is-active lightdm 2>/dev/null || echo absent)"
+    procs=$(ps -eo comm= 2>/dev/null | grep -E 'xfce|lightdm|Xorg|xfdesktop|xfwm' | tr '\n' ' ' || true)
+    echo "AGENTIC_OS_SESSION_WAIT secondes=$waited lightdm=$(lightdm_state) procs=${procs:-aucun}"
   fi
 done
-echo "AGENTIC_OS_LIGHTDM=$(systemctl is-active lightdm 2>/dev/null || echo absent)"
+echo "AGENTIC_OS_LIGHTDM=$(lightdm_state)"
 echo AGENTIC_OS_SESSION_ABSENT
 exit 1
