@@ -162,15 +162,29 @@ def ensure_iso_level_3(args: list[str]) -> list[str]:
     return out
 
 
+def iso_level_from_args(args: list[str]) -> str:
+    for index, token in enumerate(args):
+        if token == "-iso-level" and index + 1 < len(args):
+            return args[index + 1]
+    return "absent"
+
+
 def cmd_pack(json_path: Path, output: Path, tree: Path) -> None:
     args = json.loads(json_path.read_text(encoding="utf-8"))
     if not isinstance(args, list) or not args:
         raise SystemExit("fichier d'arguments mkisofs vide")
     args = ensure_iso_level_3([str(item) for item in args])
+    level = iso_level_from_args(args)
+    if level != "3":
+        raise SystemExit(f"niveau ISO 9660 effectif refusé : {level}")
     output.parent.mkdir(parents=True, exist_ok=True)
     cmd = ["xorriso", "-as", "mkisofs", *args, "-o", str(output), str(tree)]
+    print(f"iso9660_level={level}", flush=True)
     print("xorriso -as mkisofs rejoue le rapport El Torito de l'ISO source", flush=True)
     subprocess.run(cmd, check=True)
+    (output.parent / "iso9660-level.txt").write_text(
+        f"iso9660_level={level}\n", encoding="utf-8"
+    )
 
 
 def layerfs_from_initrd(initrd: Path) -> str:

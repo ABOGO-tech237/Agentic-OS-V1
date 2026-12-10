@@ -295,6 +295,22 @@ else
   expect_lotc AGENTIC_OS_APPARMOR_LLAMA enforce
   expect_lotc AGENTIC_OS_APPARMOR_IA enforce
   expect_lotc AGENTIC_OS_EMPEROR_IA_API_FLAGS present
+  expect_lotc AGENTIC_OS_EMPEROR_IA_CMDLINE_KEY absent
+  guest_mem=$(grep -m1 '^AGENTIC_OS_EMPEROR_IA_GUEST_MEM=' <<<"$lotc" || true)
+  if printf '%s\n' "$guest_mem" | grep -Eq '^AGENTIC_OS_EMPEROR_IA_GUEST_MEM=MemAvailable_KiB=[0-9]+ rss_kio=[0-9]+$'; then
+    note "$guest_mem"
+  else
+    note "ECHEC AGENTIC_OS_EMPEROR_IA_GUEST_MEM attendu MemAvailable_KiB et rss_kio (${guest_mem:-ligne absente})"
+    fail=1
+  fi
+  slots=$(grep -m1 '^AGENTIC_OS_EMPEROR_IA_SLOTS=' <<<"$lotc" || true)
+  slots_code=${slots#AGENTIC_OS_EMPEROR_IA_SLOTS=}
+  if printf '%s' "$slots_code" | grep -Eq '^[0-9]+$' && [[ "$slots_code" != "200" ]]; then
+    note "AGENTIC_OS_EMPEROR_IA_SLOTS=$slots_code"
+  else
+    note "ECHEC AGENTIC_OS_EMPEROR_IA_SLOTS attendu un échec HTTP (${slots:-ligne absente})"
+    fail=1
+  fi
   expect_lotc AGENTIC_OS_WHISPER absent
   expect_lotc AGENTIC_OS_PIPER absent
 fi

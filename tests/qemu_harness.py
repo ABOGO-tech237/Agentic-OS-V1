@@ -141,6 +141,10 @@ def qemu_argv(args: argparse.Namespace, slave_name: str, monitor: str) -> list[s
         f"unix:{monitor},server,nowait",
         "-serial",
         slave_name,
+        # Credential systemd réservée à la CI. Sans elle, l'unité de
+        # session ne démarre pas et la sonde ne touche pas à l'assistant.
+        "-smbios",
+        "type=11,value=io.systemd.credential:agentic.ci=1",
     ]
     if args.firmware in ("bios", "offline"):
         nic = ["-nic", "none"] if args.firmware == "offline" else []

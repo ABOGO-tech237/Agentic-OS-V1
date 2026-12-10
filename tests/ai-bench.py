@@ -118,6 +118,20 @@ def chat_status(port: int, key: str | None) -> int:
         return exc.code
 
 
+def check_slots_disabled(port: int) -> None:
+    request = urllib.request.Request(f"http://127.0.0.1:{port}/slots")
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            code = response.status
+    except urllib.error.HTTPError as exc:
+        code = exc.code
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise SystemExit(f"GET /slots injoignable : {exc}") from exc
+    print(f"slots={code}")
+    if code == 200:
+        raise SystemExit("GET /slots a répondu 200 alors que --no-slots est exigé")
+
+
 def check_api_key(port: int) -> list[str]:
     key = api_key()
     absent = chat_status(port, None)
@@ -230,6 +244,7 @@ def run_model(
     sampler.start()
     try:
         wait_health(port, proc, log_path)
+        check_slots_disabled(port)
         check_api_key(port)
         metrics = stream_bench(port, api_key())
         current = max(peak[0], status_kb(proc.pid, "VmRSS:"), status_kb(proc.pid, "VmHWM:"))

@@ -72,6 +72,10 @@ if [[ ! -L "$ROOTFS/usr/lib/systemd/user/default.target.wants/emperor-ia-server.
   log "le service utilisateur n'est pas activé"
   exit 1
 fi
+if [[ ! -L "$ROOTFS/usr/lib/systemd/system/multi-user.target.wants/emperor-ia-apparmor.service" ]]; then
+  log "le chargement AppArmor n'est pas activé"
+  exit 1
+fi
 if [[ ! -f "$ROOTFS/usr/share/applications/emperor-ia.desktop" ]]; then
   log "entrée de menu absente"
   exit 1

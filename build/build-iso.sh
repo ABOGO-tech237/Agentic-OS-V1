@@ -393,6 +393,7 @@ test -x "$UPPER/usr/local/sbin/agentic-os-lotc-probe"
 test -s "$UPPER/usr/share/agentic-os/live-whiteouts.txt"
 test -L "$UPPER/etc/systemd/system/multi-user.target.wants/agentic-os-marker.service"
 test -L "$UPPER/etc/systemd/system/graphical.target.wants/agentic-os-session.service"
+grep -q '^ConditionCredential=agentic.ci$' "$UPPER/etc/systemd/system/agentic-os-session.service"
 
 LAYER_SIZE=$(du -sx --block-size=1 "$UPPER" | awk '{print $1}')
 STEM=${TOP%.squashfs}
@@ -474,31 +475,7 @@ test -L "$VROOT/merged/usr/lib/systemd/user/default.target.wants/emperor-ia-serv
 test -f "$VROOT/merged/usr/share/applications/emperor-ia.desktop"
 test -f "$VROOT/merged/etc/apparmor.d/usr.bin.llama-server"
 test -f "$VROOT/merged/etc/apparmor.d/emperor-ia"
-model_pin="$VROOT/merged/usr/share/emperor-ia/models.pin"
-model_dir="$VROOT/merged/usr/share/emperor-ia/models"
-model_seen=0
-model_tab=$(printf '\t')
-while IFS="$model_tab" read -r model_id _model_url model_digest model_size model_file; do
-  case "$model_id" in
-    ""|\#*) continue ;;
-  esac
-  model_seen=$((model_seen + 1))
-  if [[ ! -f "$model_dir/$model_file" ]]; then
-    log "GGUF absent de la pile : $model_file"
-    exit 1
-  fi
-  model_got=$(sha256sum -- "$model_dir/$model_file" | awk '{print $1}')
-  model_actual=$(wc -c <"$model_dir/$model_file" | tr -d ' ')
-  if [[ "$model_got" != "$model_digest" || "$model_actual" != "$model_size" ]]; then
-    log "SHA256 GGUF refusé dans la pile : $model_file"
-    exit 1
-  fi
-  log "vérification : $model_file SHA256 OK"
-done <"$model_pin"
-if [[ "$model_seen" -ne 2 ]]; then
-  log "deux GGUF attendus dans la pile, $model_seen trouvés"
-  exit 1
-fi
+model_report=$(bash "$SCRIPT_DIR/verify-installed-models.sh" "$VROOT/merged")
 log "vérification de la pile réussie"
 {
   echo "emperor_sha256=$EMPEROR_ACTUAL"
@@ -511,8 +488,7 @@ log "vérification de la pile réussie"
 {
   echo "lot=C"
   dpkg-query --admindir="$VROOT/merged/var/lib/dpkg" -W emperor-ia llama.cpp-tools
-  echo "modele=absent"
-  echo "service=inactive"
+  printf '%s\n' "$model_report"
 } >"$WORK/lotc-verify.txt"
 umount "$VROOT/merged"
 for layer in "${CHAIN[@]}"; do
@@ -571,11 +547,31 @@ log_df "après md5sum"
 
 log "reconstruction de l'ISO (options El Torito lues sur la source)"
 log_df "avant xorriso"
+# Alerte si un fichier approche la limite de 4 Gio d'un ISO niveau 1.
+iso_limit=$((4 * 1024 * 1024 * 1024))
+iso_warn=$((iso_limit - 200 * 1024 * 1024))
+while read -r iso_bytes iso_path; do
+  if [[ "$iso_bytes" -ge "$iso_warn" ]]; then
+    iso_marge=$((iso_limit - iso_bytes))
+    log "iso_fichier_proche_4gio=${iso_path#"$EXTRACT"/} octets=$iso_bytes marge_octets=$iso_marge"
+  fi
+done < <(find "$EXTRACT" -type f -printf '%s %p\n')
 python3 "$SCRIPT_DIR/iso_tools.py" pack "$WORK/mkisofs.json" "$OUTPUT" "$EXTRACT"
 chmod a+r "$OUTPUT"
 log_df "après xorriso"
-
 OUT_DIR=$(dirname "$OUTPUT")
+if [[ ! -f "$OUT_DIR/iso9660-level.txt" ]]; then
+  log "niveau ISO 9660 non écrit"
+  exit 1
+fi
+if ! grep -qx 'iso9660_level=3' "$OUT_DIR/iso9660-level.txt"; then
+  log "niveau ISO 9660 inattendu : $(cat "$OUT_DIR/iso9660-level.txt")"
+  exit 1
+fi
+log "niveau ISO 9660 effectif : $(tr -d '\n' <"$OUT_DIR/iso9660-level.txt")"
+xorriso -indev "$OUTPUT" -report_el_torito plain >"$OUT_DIR/xorriso-report.txt"
+log "rapport xorriso : $OUT_DIR/xorriso-report.txt"
+
 sha256sum "$OUTPUT" | tee "$OUT_DIR/SHA256SUMS"
 stat -c '%s' "$OUTPUT" | tee "$OUT_DIR/iso-size.txt"
 cp "$LAYER_NOTE" "$OUT_DIR/layer-choice.txt"
@@ -600,7 +596,7 @@ EOF
 chmod a+r "$OUT_DIR/SHA256SUMS" "$OUT_DIR/iso-size.txt" "$OUT_DIR/layer-choice.txt" \
   "$OUT_DIR/marker.env" "$OUT_DIR/emperor-sha256.txt" "$OUT_DIR/lotb-verify.txt" \
   "$OUT_DIR/proprietary-removed.txt" "$OUT_DIR/pool-restricted-multiverse.txt" \
-  "$OUT_DIR/lotc-verify.txt"
+  "$OUT_DIR/lotc-verify.txt" "$OUT_DIR/iso9660-level.txt" "$OUT_DIR/xorriso-report.txt"
 
 ISO_BYTES=$(stat -c '%s' "$OUTPUT")
 log "ISO produite : $OUTPUT"

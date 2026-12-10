@@ -297,6 +297,7 @@ jobs:
           if-no-files-found: warn
           path: |
             out/lotc-verify.txt
+            out/iso9660-level.txt
 
       - name: Preuves dans le journal
         if: always()
@@ -419,8 +420,12 @@ jobs:
             done
           } >> "$GITHUB_STEP_SUMMARY"
           cat out/lotc-verify.txt 2>/dev/null || echo "(vérification lot C absente)"
+          echo "===== niveau ISO 9660 ====="
+          cat out/iso9660-level.txt 2>/dev/null || echo "(niveau ISO absent)"
           for fw in bios uefi uefi-sb offline; do
             echo "===== LOTC ${fw} ====="
             awk '/--- LOTC_BEGIN ---/,/--- LOTC_END ---/' "results/serial-${fw}.log" 2>/dev/null || echo "(journal ${fw} absent)"
+            echo "===== mémoire et relance ${fw} ====="
+            grep -E 'AGENTIC_OS_EMPEROR_IA_GUEST_MEM|AGENTIC_OS_EMPEROR_IA_RESTARTED|AGENTIC_OS_EMPEROR_IA_SLOTS|AGENTIC_OS_CI_PROBE' "results/serial-${fw}.log" 2>/dev/null || echo "(lignes absentes ${fw})"
           done
           exit 0

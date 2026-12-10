@@ -59,12 +59,18 @@ if [[ "${1:-}" == "--self-test" ]]; then
     echo "cœurs physiques ($n) supérieurs à nproc ($max)" >&2
     exit 1
   fi
-  if ! grep -q -- '--api-key-file' "$0" \
-    || ! grep -q -- '--no-webui' "$0" \
-    || ! grep -q -- '--no-slots' "$0"; then
-    echo "options de verrouillage absentes du lanceur" >&2
-    exit 1
-  fi
+  # Seulement le bloc exec, pas la ligne qui cherche ces options.
+  exec_block=$(awk '
+    /^exec "\$server" \\$/ { capture = 1 }
+    capture { print }
+    capture && $0 !~ /\\$/ { exit }
+  ' "$0")
+  for flag in --api-key-file --no-webui --no-slots; do
+    if ! printf '%s\n' "$exec_block" | grep -q -F -- "$flag"; then
+      echo "option absente du bloc exec : $flag" >&2
+      exit 1
+    fi
+  done
   tmp=$(mktemp -d)
   printf 'abc' >"$tmp/model"
   good=$(sha256sum -- "$tmp/model" | awk '{print $1}')
