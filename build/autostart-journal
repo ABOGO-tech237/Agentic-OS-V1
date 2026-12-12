@@ -171,8 +171,20 @@ emit "AGENTIC_OS_LIGHTDM=active"
 emit "AGENTIC_OS_EMPEROR_IA_AUTOSTART=${state}"
 if [[ "${AGENTIC_AUTOSTART_READY:-}" != 1 ]]; then
   sleep 60
+  health=$(health_with_key)
+  polls=0
+  # is-active devient active avant que le modèle soit chargé.
+  # /health vaut 503 pendant ce chargement. On attend 200,
+  # au moins 60 s après la première lecture.
+  while [[ "$polls" -lt 120 && "$health" != 200 ]]; do
+    sleep 2
+    polls=$((polls + 1))
+    health=$(health_with_key)
+  done
+else
+  health=$(health_with_key)
 fi
 emit "AGENTIC_OS_EMPEROR_IA_AUTOSTART_T60=$(service_state)"
-emit "AGENTIC_OS_EMPEROR_IA_HEALTH_T60=$(health_with_key)"
+emit "AGENTIC_OS_EMPEROR_IA_HEALTH_T60=${health}"
 emit "AGENTIC_OS_SESSION_MARKER"
 exit 0
