@@ -72,6 +72,16 @@ if [[ ! -L "$ROOTFS/usr/lib/systemd/user/default.target.wants/emperor-ia-server.
   log "le service utilisateur n'est pas activé"
   exit 1
 fi
+enabled=$(systemctl --root="$ROOTFS" --global is-enabled emperor-ia-server.service 2>/dev/null || true)
+if [[ "$enabled" != enabled ]]; then
+  log "systemctl is-enabled emperor-ia-server : ${enabled:-vide}"
+  exit 1
+fi
+masked=$(systemctl --root="$ROOTFS" is-enabled llama-server.service 2>/dev/null || true)
+if [[ "$masked" != masked ]]; then
+  log "llama-server.service n'est pas masqué : ${masked:-vide}"
+  exit 1
+fi
 if [[ ! -L "$ROOTFS/usr/lib/systemd/system/multi-user.target.wants/emperor-ia-apparmor.service" ]]; then
   log "le chargement AppArmor n'est pas activé"
   exit 1

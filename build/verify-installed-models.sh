@@ -12,7 +12,7 @@ fi
 root=$1
 pin=$root/usr/share/emperor-ia/models.pin
 model_dir=$root/usr/share/emperor-ia/models
-link=$root/usr/lib/systemd/user/default.target.wants/emperor-ia-server.service
+link=$root/etc/systemd/user/default.target.wants/emperor-ia-server.service
 
 if [[ ! -f "$pin" ]]; then
   echo "modele=absent" >&2
@@ -48,6 +48,15 @@ fi
 
 if [[ ! -L "$link" ]]; then
   echo "service=inactive" >&2
+  exit 1
+fi
+if ! command -v systemctl >/dev/null 2>&1; then
+  echo "systemctl absent" >&2
+  exit 1
+fi
+enabled=$(systemctl --root="$root" --global is-enabled emperor-ia-server.service 2>/dev/null || true)
+if [[ "$enabled" != enabled ]]; then
+  echo "service=${enabled:-inactive}" >&2
   exit 1
 fi
 

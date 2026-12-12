@@ -40,6 +40,69 @@ kernel_mode() {
   esac
 }
 
+# Lit /proc/pid/cmdline du processus réellement lancé.
+# argv_state=leak si la clé y figure, ou si l'argv n'a pas pu être lu.
+observe_child() {
+  secret=$1
+  shift
+  out=$(mktemp)
+  "$@" >"$out" 2>/dev/null &
+  cpid=$!
+  observed=0
+  n=0
+  while [ "$n" -lt 5000 ]; do
+    if [ -r "/proc/$cpid/cmdline" ]; then
+      blob=$(tr '\0' '\n' <"/proc/$cpid/cmdline" 2>/dev/null || true)
+      if [ -n "$blob" ]; then
+        observed=1
+        if printf '%s\n' "$blob" | grep -F -q -- "$secret"; then
+          argv_state=leak
+        fi
+        break
+      fi
+    fi
+    n=$((n + 1))
+  done
+  if [ "$observed" -ne 1 ]; then
+    argv_state=leak
+  fi
+  wait "$cpid" || true
+  tr -d '\n' <"$out" 2>/dev/null || true
+  rm -f "$out"
+}
+
+# Port 8088 (0x1F98) en écoute. loopback, exposed ou absent.
+listen_scope() {
+  file=$1
+  if [ ! -r "$file" ]; then
+    echo absent
+    return
+  fi
+  awk '
+    NR == 1 { next }
+    {
+      split($2, addr, ":")
+      if (toupper(addr[2]) != "1F98" || $4 != "0A") {
+        next
+      }
+      if (toupper(addr[1]) == "0100007F") {
+        loop = 1
+      } else {
+        other = 1
+      }
+    }
+    END {
+      if (other) {
+        print "exposed"
+      } else if (loop) {
+        print "loopback"
+      } else {
+        print "absent"
+      }
+    }
+  ' "$file"
+}
+
 if [ "${1:-}" = "--self-test" ]; then
   tmp=$(mktemp)
   printf '%s\n' '/usr/bin/llama-server (enforce)' 'emperor-ia (enforce)' >"$tmp"
@@ -63,6 +126,33 @@ if [ "${1:-}" = "--self-test" ]; then
   fi
   if [ "$(kernel_line emperor-ia /nonexistent)" != absent ]; then
     echo "un profil non chargé n'est pas absent" >&2
+    rm -f "$tmp"
+    exit 1
+  fi
+  rm -f "$tmp"
+  argv_state=clean
+  observe_child "SECRET-TOKEN" sleep 1 >/dev/null
+  if [ "$argv_state" != clean ]; then
+    echo "un argv réel sans clé a été jugé fuyant : $argv_state" >&2
+    exit 1
+  fi
+  argv_state=clean
+  observe_child "SECRET-TOKEN" sleep 1 SECRET-TOKEN >/dev/null
+  if [ "$argv_state" != leak ]; then
+    echo "une clé dans l'argv réel n'a pas été vue" >&2
+    exit 1
+  fi
+  printf '%s\n' '  sl  local_address rem_address   st' \
+    '   0: 0100007F:1F98 00000000:0000 0A' >"$tmp"
+  if [ "$(listen_scope "$tmp")" != loopback ]; then
+    echo "l'écoute loopback n'est pas reconnue" >&2
+    rm -f "$tmp"
+    exit 1
+  fi
+  printf '%s\n' '  sl  local_address rem_address   st' \
+    '   0: 00000000:1F98 00000000:0000 0A' >"$tmp"
+  if [ "$(listen_scope "$tmp")" != exposed ]; then
+    echo "une écoute hors loopback a été acceptée" >&2
     rm -f "$tmp"
     exit 1
   fi
@@ -187,19 +277,29 @@ done
 echo "AGENTIC_OS_EMPEROR_IA_ACTIVE=$active"
 
 reply=absent
+argv_state=clean
+key_value=
+hdr=
 if [ "$active" = active ]; then
   keyfile=$(find /home /root -path '*/emperor-ia/api-key' -type f 2>/dev/null | head -n 1)
   if [ -n "$keyfile" ]; then
     # La clé reste dans un fichier 0600. curl ne la reçoit pas dans argv.
+    key_value=$(cat "$keyfile")
     hdr=$(mktemp /tmp/emperor-ia-auth.XXXXXX)
     chmod 600 "$hdr"
-    printf 'Authorization: Bearer %s\n' "$(cat "$keyfile")" >"$hdr"
-    reply=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 180 \
+    printf 'Authorization: Bearer %s\n' "$key_value" >"$hdr"
+    reply=$(observe_child "$key_value" \
+      curl -sS --limit-rate 50 -o /dev/null -w '%{http_code}' --max-time 180 \
       -H "@$hdr" \
       -H 'Content-Type: application/json' \
       -d '{"model":"emperor-ia","messages":[{"role":"user","content":"Dis ok."}],"max_tokens":1,"temperature":0}' \
-      http://127.0.0.1:8088/v1/chat/completions || printf '%s' '000')
-    rm -f "$hdr"
+      http://127.0.0.1:8088/v1/chat/completions || true)
+    if [ "$argv_state" = leak ]; then
+      reply=leak
+    fi
+    if [ -z "$reply" ]; then
+      reply=000
+    fi
   else
     reply=nokey
   fi
@@ -234,8 +334,29 @@ if [ "$active" = active ]; then
   slots=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 \
     http://127.0.0.1:8088/slots || printf '%s' '000')
   echo "AGENTIC_OS_EMPEROR_IA_SLOTS=$slots"
+  if [ -n "$hdr" ]; then
+    slots_auth=$(observe_child "$key_value" \
+      curl -sS --limit-rate 50 -o /dev/null -w '%{http_code}' --max-time 15 \
+      -H "@$hdr" http://127.0.0.1:8088/slots || true)
+    if [ "$argv_state" = leak ]; then
+      slots_auth=leak
+    fi
+    if [ -z "$slots_auth" ]; then
+      slots_auth=000
+    fi
+    echo "AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=$slots_auth"
+  else
+    echo "AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=nokey"
+  fi
+  echo "AGENTIC_OS_EMPEROR_IA_BIND=$(listen_scope /proc/net/tcp)"
 else
   echo "AGENTIC_OS_EMPEROR_IA_SLOTS=absent"
+  echo "AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=absent"
+  echo "AGENTIC_OS_EMPEROR_IA_BIND=absent"
+fi
+echo "AGENTIC_OS_EMPEROR_IA_CURL_ARGV=$argv_state"
+if [ -n "$hdr" ]; then
+  rm -f "$hdr"
 fi
 
 echo "--- LOTC_END ---"

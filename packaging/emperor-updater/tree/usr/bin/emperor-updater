@@ -10,6 +10,17 @@ set -euo pipefail
 LOG=/var/log/emperor-updater.log
 UPDATER=/usr/bin/emperor-updater
 
+apt_locks_free() {
+  local f
+  for f in "$@"; do
+    [[ -e "$f" ]] || continue
+    if ! flock -n "$f" true; then
+      return 1
+    fi
+  done
+  return 0
+}
+
 if [[ "${1:-}" == "--self-test" ]]; then
   if grep -q 'exec pkexec --disable-internal-agent "\$0"' "$0"; then
     echo "pkexec utilise encore \$0" >&2
@@ -17,12 +28,36 @@ if [[ "${1:-}" == "--self-test" ]]; then
   fi
   grep -q 'exec pkexec --disable-internal-agent /usr/bin/emperor-updater' "$0"
   grep -q 'install -m 640 /dev/null' "$0"
-  grep -q 'flock -n 9' "$0"
   if grep -E '^[[:space:]]*apt-get[[:space:]]+full-upgrade' "$0"; then
     echo "full-upgrade est exécuté" >&2
     exit 1
   fi
   grep -q 'full-upgrade' "$0"
+  body=$(awk '/^mkdir -p \/run\/lock$/ {capture=1} capture' "$0")
+  if [[ "$body" == *'exec 9>/var/lib/dpkg/lock-frontend'* ]]; then
+    echo "le verrou apt est tenu pendant apt-get" >&2
+    exit 1
+  fi
+  probe=$(mktemp)
+  : >"$probe"
+  if ! apt_locks_free "$probe"; then
+    echo "un verrou libre a été vu occupé" >&2
+    rm -f "$probe"
+    exit 1
+  fi
+  flock "$probe" sleep 30 &
+  holder=$!
+  sleep 0.2
+  if apt_locks_free "$probe"; then
+    echo "un verrou apt occupé n'a pas été vu" >&2
+    kill "$holder" 2>/dev/null || true
+    wait "$holder" 2>/dev/null || true
+    rm -f "$probe"
+    exit 1
+  fi
+  kill "$holder" 2>/dev/null || true
+  wait "$holder" 2>/dev/null || true
+  rm -f "$probe"
   echo "emperor-updater autotest ok"
   exit 0
 fi
@@ -50,8 +85,19 @@ record() {
   logger -t emperor-updater -- "$*" || true
 }
 
-exec 9>/var/lib/dpkg/lock-frontend
+mkdir -p /run/lock
+exec 9<>/run/lock/emperor-updater.lock
 if ! flock -n 9; then
+  record "emperor-updater déjà en cours"
+  say "une mise à jour est déjà en cours"
+  exit 1
+fi
+if ! apt_locks_free \
+  /var/lib/dpkg/lock-frontend \
+  /var/lib/dpkg/lock \
+  /var/cache/apt/archives/lock \
+  /var/lib/apt/lists/lock
+then
   record "verrou apt déjà pris"
   say "une autre opération apt est en cours"
   exit 1

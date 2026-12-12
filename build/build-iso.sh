@@ -255,16 +255,21 @@ EOF
 chmod 644 "$ROOTFS/etc/agentic-os-build"
 install -D -m 0755 "$SCRIPT_DIR/serial-marker" "$ROOTFS/usr/local/sbin/agentic-os-serial-marker"
 install -D -m 0755 "$SCRIPT_DIR/session-marker" "$ROOTFS/usr/local/sbin/agentic-os-session-marker"
+install -D -m 0755 "$SCRIPT_DIR/autostart-journal" "$ROOTFS/usr/local/sbin/agentic-os-autostart-journal"
 install -D -m 0755 "$SCRIPT_DIR/lotb-probe" "$ROOTFS/usr/local/sbin/agentic-os-lotb-probe"
 install -D -m 0755 "$SCRIPT_DIR/lotc-probe" "$ROOTFS/usr/local/sbin/agentic-os-lotc-probe"
 install -D -m 0644 "$SCRIPT_DIR/agentic-os-marker.service" "$ROOTFS/etc/systemd/system/agentic-os-marker.service"
 install -D -m 0644 "$SCRIPT_DIR/agentic-os-session.service" "$ROOTFS/etc/systemd/system/agentic-os-session.service"
+install -D -m 0644 "$SCRIPT_DIR/agentic-os-autostart-journal.service" \
+  "$ROOTFS/etc/systemd/system/agentic-os-autostart-journal.service"
 mkdir -p "$ROOTFS/etc/systemd/system/multi-user.target.wants" \
   "$ROOTFS/etc/systemd/system/graphical.target.wants"
 ln -sfn /etc/systemd/system/agentic-os-marker.service \
   "$ROOTFS/etc/systemd/system/multi-user.target.wants/agentic-os-marker.service"
 ln -sfn /etc/systemd/system/agentic-os-session.service \
   "$ROOTFS/etc/systemd/system/graphical.target.wants/agentic-os-session.service"
+ln -sfn /etc/systemd/system/agentic-os-autostart-journal.service \
+  "$ROOTFS/etc/systemd/system/graphical.target.wants/agentic-os-autostart-journal.service"
 
 log "couche Emperor, paquets et durcissement"
 bash "$SCRIPT_DIR/chroot-customize.sh" "$ROOTFS" "$WORK/debs"
@@ -388,12 +393,20 @@ test -f "$UPPER/etc/agentic-os-build"
 grep -q "AGENTIC_OS_GIT_SHA=$AGENTIC_GIT_SHA" "$UPPER/etc/agentic-os-build"
 test -x "$UPPER/usr/local/sbin/agentic-os-serial-marker"
 test -x "$UPPER/usr/local/sbin/agentic-os-session-marker"
+test -x "$UPPER/usr/local/sbin/agentic-os-autostart-journal"
 test -x "$UPPER/usr/local/sbin/agentic-os-lotb-probe"
 test -x "$UPPER/usr/local/sbin/agentic-os-lotc-probe"
 test -s "$UPPER/usr/share/agentic-os/live-whiteouts.txt"
 test -L "$UPPER/etc/systemd/system/multi-user.target.wants/agentic-os-marker.service"
 test -L "$UPPER/etc/systemd/system/graphical.target.wants/agentic-os-session.service"
+test -L "$UPPER/etc/systemd/system/graphical.target.wants/agentic-os-autostart-journal.service"
 grep -q '^ConditionCredential=agentic.ci$' "$UPPER/etc/systemd/system/agentic-os-session.service"
+grep -q '^ConditionCredential=agentic.noci$' "$UPPER/etc/systemd/system/agentic-os-autostart-journal.service"
+grep -q '^ImportCredential=agentic.noci$' "$UPPER/etc/systemd/system/agentic-os-autostart-journal.service"
+if grep -q 'agentic.ci' "$UPPER/etc/systemd/system/agentic-os-autostart-journal.service"; then
+  log "le journal d'autostart ne doit pas dépendre de la credential CI"
+  exit 1
+fi
 
 LAYER_SIZE=$(du -sx --block-size=1 "$UPPER" | awk '{print $1}')
 STEM=${TOP%.squashfs}
@@ -560,15 +573,25 @@ python3 "$SCRIPT_DIR/iso_tools.py" pack "$WORK/mkisofs.json" "$OUTPUT" "$EXTRACT
 chmod a+r "$OUTPUT"
 log_df "après xorriso"
 OUT_DIR=$(dirname "$OUTPUT")
-if [[ ! -f "$OUT_DIR/iso9660-level.txt" ]]; then
-  log "niveau ISO 9660 non écrit"
+iso_level=$(python3 "$SCRIPT_DIR/iso_tools.py" iso-level "$OUTPUT")
+{
+  printf 'iso9660_level=%s\n' "$iso_level"
+  printf '%s\n' "iso9660_level_source=xorriso -indev -assess_indev_features plain"
+} >"$OUT_DIR/iso9660-level.txt"
+xorriso -indev "$OUTPUT" -pvd_info >"$OUT_DIR/pvd-info.txt"
+if [[ ! "$iso_level" =~ ^[123]$ ]]; then
+  log "niveau ISO 9660 illisible : ${iso_level:-vide}"
   exit 1
 fi
-if ! grep -qx 'iso9660_level=3' "$OUT_DIR/iso9660-level.txt"; then
-  log "niveau ISO 9660 inattendu : $(cat "$OUT_DIR/iso9660-level.txt")"
-  exit 1
-fi
-log "niveau ISO 9660 effectif : $(tr -d '\n' <"$OUT_DIR/iso9660-level.txt")"
+# Un fichier d'au moins 4 Gio n'existe dans l'image que si le niveau lu est 3.
+iso_limit=$((4 * 1024 * 1024 * 1024))
+while read -r iso_bytes _; do
+  if [[ "$iso_bytes" -ge "$iso_limit" && "$iso_level" != 3 ]]; then
+    log "fichier >= 4 Gio alors que le niveau lu est $iso_level"
+    exit 1
+  fi
+done < <(find "$EXTRACT" -type f -printf '%s %p\n')
+log "niveau ISO 9660 lu sur l'image : $iso_level"
 xorriso -indev "$OUTPUT" -report_el_torito plain >"$OUT_DIR/xorriso-report.txt"
 log "rapport xorriso : $OUT_DIR/xorriso-report.txt"
 
@@ -596,7 +619,8 @@ EOF
 chmod a+r "$OUT_DIR/SHA256SUMS" "$OUT_DIR/iso-size.txt" "$OUT_DIR/layer-choice.txt" \
   "$OUT_DIR/marker.env" "$OUT_DIR/emperor-sha256.txt" "$OUT_DIR/lotb-verify.txt" \
   "$OUT_DIR/proprietary-removed.txt" "$OUT_DIR/pool-restricted-multiverse.txt" \
-  "$OUT_DIR/lotc-verify.txt" "$OUT_DIR/iso9660-level.txt" "$OUT_DIR/xorriso-report.txt"
+  "$OUT_DIR/lotc-verify.txt" "$OUT_DIR/iso9660-level.txt" "$OUT_DIR/pvd-info.txt" \
+  "$OUT_DIR/xorriso-report.txt"
 
 ISO_BYTES=$(stat -c '%s' "$OUTPUT")
 log "ISO produite : $OUTPUT"

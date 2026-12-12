@@ -69,9 +69,14 @@ AGENTIC_OS_EMPEROR_IA_API_FLAGS=present
 AGENTIC_OS_EMPEROR_IA_CMDLINE_KEY=absent
 AGENTIC_OS_EMPEROR_IA_GUEST_MEM=MemAvailable_KiB=123456 rss_kio=456789
 AGENTIC_OS_EMPEROR_IA_SLOTS=404
+AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=404
+AGENTIC_OS_EMPEROR_IA_CURL_ARGV=clean
+AGENTIC_OS_EMPEROR_IA_BIND=loopback
 AGENTIC_OS_WHISPER=absent
 AGENTIC_OS_PIPER=absent
 --- LOTC_END ---
+AGENTIC_OS_JOURNAL_UNIT=inactive
+AGENTIC_OS_EMPEROR_IA_RESTARTED=active
 AGENTIC_OS_SESSION_MARKER
 EOF
 
@@ -174,8 +179,83 @@ if [[ "$status" -eq 0 ]]; then
 fi
 grep -q 'ECHEC AGENTIC_OS_EMPEROR_IA_SLOTS' "$tmp/slots.txt"
 
+sed 's/AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=404/AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=200/' \
+  "$tmp/serial-pass.log" >"$tmp/serial-slots-auth.log"
+set +e
+AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-slots-auth.log" "$tmp/slots-auth.txt"
+status=$?
+set -e
+if [[ "$status" -eq 0 ]]; then
+  echo "le contrôle aurait dû échouer quand GET /slots avec la clé répond 200" >&2
+  exit 1
+fi
+grep -q 'ECHEC AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH' "$tmp/slots-auth.txt"
+
+sed 's/AGENTIC_OS_EMPEROR_IA_CURL_ARGV=clean/AGENTIC_OS_EMPEROR_IA_CURL_ARGV=leak/' \
+  "$tmp/serial-pass.log" >"$tmp/serial-argv.log"
+set +e
+AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-argv.log" "$tmp/argv.txt"
+status=$?
+set -e
+if [[ "$status" -eq 0 ]]; then
+  echo "le contrôle aurait dû échouer quand la clé est dans l'argv de curl" >&2
+  exit 1
+fi
+grep -q 'ECHEC AGENTIC_OS_EMPEROR_IA_CURL_ARGV' "$tmp/argv.txt"
+
+sed 's/AGENTIC_OS_EMPEROR_IA_RESTARTED=active/AGENTIC_OS_EMPEROR_IA_RESTARTED=inactive/' \
+  "$tmp/serial-pass.log" >"$tmp/serial-restart.log"
+set +e
+AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-restart.log" "$tmp/restart.txt"
+status=$?
+set -e
+if [[ "$status" -eq 0 ]]; then
+  echo "le contrôle aurait dû échouer quand /health ne confirme pas la relance" >&2
+  exit 1
+fi
+grep -q 'ECHEC AGENTIC_OS_EMPEROR_IA_RESTARTED' "$tmp/restart.txt"
+
+cat >"$tmp/serial-noci.log" <<'EOF'
+AGENTIC_OS_BOOT_MARKER
+AGENTIC_OS_EFI=absent
+AGENTIC_OS_CMDLINE=quiet splash console=ttyS0,115200n8 security=apparmor apparmor=1
+--- MARKER ---
+AGENTIC_OS_VERSION=0.3.0-lotC
+AGENTIC_OS_GIT_SHA=0123456789abcdef0123456789abcdef01234567
+--- KERNEL ---
+7.0.0-30-generic
+--- FAILED_UNITS_BEGIN ---
+--- FAILED_UNITS_OBSERVABLE ---
+--- FAILED_UNITS_END ---
+--- FREE_BEGIN ---
+Mem:            7000        1000        5000
+--- FREE_END ---
+AGENTIC_OS_SMOKE_DONE
+AGENTIC_OS_CI_PROBE=skipped
+AGENTIC_OS_LIGHTDM=active
+AGENTIC_OS_EMPEROR_IA_AUTOSTART=active
+AGENTIC_OS_EMPEROR_IA_AUTOSTART_T60=active
+AGENTIC_OS_EMPEROR_IA_HEALTH_T60=200
+AGENTIC_OS_SESSION_MARKER
+EOF
+AGENTIC_EXPECT_EFI=absent AGENTIC_EXPECT_CI_PROBE=skipped \
+  bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-noci.log" "$tmp/noci.txt"
+grep -q '^resultat=PASS$' "$tmp/noci.txt"
+printf '\n--- LOTC_BEGIN ---\n' >>"$tmp/serial-noci.log"
+set +e
+AGENTIC_EXPECT_EFI=absent AGENTIC_EXPECT_CI_PROBE=skipped \
+  bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-noci.log" "$tmp/noci-probe.txt"
+status=$?
+set -e
+if [[ "$status" -eq 0 ]]; then
+  echo "le boot sans credential aurait dû échouer si la sonde tourne" >&2
+  exit 1
+fi
+
 bash "$ROOT/build/lotc-probe" --self-test
 bash "$ROOT/build/session-marker" --self-test
+bash "$ROOT/build/autostart-journal" --self-test
+python3 "$ROOT/build/iso_tools.py" iso-level-self-test
 bash "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/start-server" --self-test
 
 # Retirer --no-slots du seul bloc exec : l'autotest doit échouer.
@@ -197,7 +277,8 @@ fi
 
 root=$tmp/root
 mkdir -p "$root/usr/share/emperor-ia/models" \
-  "$root/usr/lib/systemd/user/default.target.wants"
+  "$root/usr/lib/systemd/user" \
+  "$root/etc/systemd/user/default.target.wants"
 printf 'aaaa' >"$root/usr/share/emperor-ia/models/a.gguf"
 printf 'bbbb' >"$root/usr/share/emperor-ia/models/b.gguf"
 sha_a=$(sha256sum "$root/usr/share/emperor-ia/models/a.gguf" | awk '{print $1}')
@@ -205,8 +286,11 @@ sha_b=$(sha256sum "$root/usr/share/emperor-ia/models/b.gguf" | awk '{print $1}')
 pin=$root/usr/share/emperor-ia/models.pin
 printf '4b\thttps://example.invalid/a\t%s\t4\ta.gguf\n' "$sha_a" >"$pin"
 printf '1.7b\thttps://example.invalid/b\t%s\t4\tb.gguf\n' "$sha_b" >>"$pin"
-ln -s ../emperor-ia-server.service \
-  "$root/usr/lib/systemd/user/default.target.wants/emperor-ia-server.service"
+printf '%s\n' '[Unit]' 'Description=test' '[Service]' 'ExecStart=/bin/true' \
+  '[Install]' 'WantedBy=default.target' \
+  >"$root/usr/lib/systemd/user/emperor-ia-server.service"
+ln -s /usr/lib/systemd/user/emperor-ia-server.service \
+  "$root/etc/systemd/user/default.target.wants/emperor-ia-server.service"
 report=$(bash "$ROOT/build/verify-installed-models.sh" "$root")
 printf '%s\n' "$report" | grep -qx 'modele=present'
 printf '%s\n' "$report" | grep -qx 'sha=ok'

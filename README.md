@@ -17,10 +17,10 @@ Fournir un bureau reproductible et libre, capable de faire tourner des agents su
 ## Documentation
 
 - `docs/decisions.md` — décisions ADR-001 à ADR-009
-- `docs/lots.md` — lots A, A2, B, B2 et C, liste à valider
+- `docs/lots.md` — lots A, A2, B, B2, C et B3, liste à valider
 - `docs/emperor-ia.md` — assistant local, sécurité, mémoire
 - `docs/licences-emperor.md` — licences de la couche Emperor
 
 ## Intégration continue
 
-`.github/workflows/build-iso.yml` construit l'ISO, vérifie la chaîne UEFI signée, puis démarre en BIOS, UEFI, UEFI Secure Boot et BIOS hors réseau. `.github/workflows/security-checks.yml` fait les contrôles statiques. `.github/workflows/ai-bench.yml` mesure la couche IA locale. Les trois partent sur une pull request vers `develop` et sur `workflow_dispatch`. Un push sur `develop` ne les relance pas.
+`.github/workflows/build-iso.yml` construit l'ISO, vérifie la chaîne UEFI signée, puis démarre en BIOS, UEFI, UEFI Secure Boot, BIOS hors réseau, et BIOS sans credential SMBIOS. `.github/workflows/security-checks.yml` fait les contrôles statiques. `.github/workflows/ai-bench.yml` mesure la couche IA locale. Les trois partent sur une pull request vers `develop` et sur `workflow_dispatch`. Un push sur `develop` ne les relance pas.

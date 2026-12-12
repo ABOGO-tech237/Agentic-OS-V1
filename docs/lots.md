@@ -208,7 +208,7 @@ Branche `cursor/lot-b2-correctifs-18b3`. La revue de `f77acbe` est un NO-GO. Ce 
 - C. `agentic-forbidden-exception` ne couvre pas une ligne `apt-get install` ou `dpkg -i`. Le nombre d'exceptions est affiché et plafonné à 10.
 - D. `lotb-probe` ne lit plus `DEFAULT_INPUT_POLICY` ni `ENABLED=yes`. Seul `ufw status verbose` décide `AGENTIC_OS_UFW_INCOMING`.
 - E. Le contrôle statique refuse `ufw --force disable`, `systemctl mask|disable …ufw`, `ufw default allow incoming` et `DEFAULT_INPUT_POLICY="ACCEPT"`. Une activation est `ENABLED=yes` écrit dans `/etc/ufw/ufw.conf`, ou `ufw --force enable`. Une ligne qui contient `grep`, `if` ou `test` ne compte pas.
-- G, en partie. Hôtes `api2.cursor.sh` et `downloads.cursor.com`, HTTPS, magie debian, taille, `Package: cursor`, architecture. Erreur réseau : sortie 0 et délai 60 s, 120 s, 240 s, plafonné. Fichier refusé : sortie 1 et minuteur coupé, sans `Restart=on-failure`. Un démarrage BIOS `-nic none` est dans le workflow. L'empreinte du `.deb` Cursor n'est pas décidée ici.
+- G, en partie. Hôtes `api2.cursor.sh` et `downloads.cursor.com`, HTTPS, magie debian, taille, `Package: cursor`, architecture. Erreur réseau : sortie 0. Le minuteur part à 90 s puis toutes les 15 min. Le script a aussi un délai interne de 60 s, 120 s, 240 s, 480 s, 960 s, 1920 s, puis 3840 s : il ne retarde un essai du minuteur qu'à partir de 960 s. Un portail captif ou un hôte inattendu sans archive debian ne coupe pas le minuteur. Une archive debian servie par un hôte refusé, ou un fichier refusé venant d'un hôte autorisé : sortie 1 et minuteur coupé, sans `Restart=on-failure`. Un démarrage BIOS `-nic none` est dans le workflow. L'empreinte du `.deb` Cursor n'est pas décidée ici.
 - H. `emperor-updater` appelle `/usr/bin/emperor-updater` par pkexec, prend le verrou `/var/lib/dpkg/lock-frontend`, crée le journal en mode 640 avec `install`, et lance `apt-get upgrade`. Il ne lance pas full-upgrade, qui pourrait retirer des paquets.
 - I. `apply-live-whiteouts` sort 1 si la liste manque.
 - K. Le chroot lance `apt-get upgrade` après avoir tenu les paquets `linux-image-*`, `linux-headers-*` et `linux-modules-*`, pour garder `uname -r` à `7.0.0-30-generic`, puis `apt-mark unhold`. `apt-mark showhold` doit être vide, sinon la construction échoue. La fumée exige `AGENTIC_OS_HOLDS=none`. Pas de full-upgrade.
@@ -249,7 +249,7 @@ Whisper et Piper ne sont pas des dépendances et ne sont pas installés.
 
 ### Image et fumée
 
-`build/install-lotc.sh` installe le `.deb` dans le chroot, donc `llama.cpp-tools`. `build/install-models.sh` y ajoute ensuite les deux GGUF, SHA256 vérifié avant copie, en root:root 0644. La construction les télécharge une seule fois depuis l'URL épinglée, en fail-closed, et le cache Actions reste celui de `models.pin`. Ils sont dans la couche live, donc aussi dans le système installé par Calamares. `mksquashfs` utilise zstd niveau 1 : les GGUF sont incompressibles. L'ISO 9660 est au niveau 3 (`iso9660_level=3` dans le journal, relu par `xorriso -report_el_torito`). Le squashfs live mesuré fait 4140179456 octets, sous 4 Gio ; la construction alerte si un fichier s'en approche à moins de 200 Mio. L'image fait environ 7 Go : une clé USB de 8 Go au minimum, et Calamares exige 25 Go de disque. Les quatre démarrages, qui reçoivent la credential `agentic.ci`, exigent les deux modèles, SHA256 correct, le service actif, une réponse HTTP 200 avec la clé, et les lignes noyau `/usr/bin/llama-server (enforce)` et `emperor-ia (enforce)`. Sans cette credential, l'unité de session ne démarre pas et ne touche pas à l'assistant. Un profil en complain, unconfined, ou absent du noyau fait échouer le parseur. Whisper et Piper restent absents. La RAM QEMU reste 7680 Mio.
+`build/install-lotc.sh` installe le `.deb` dans le chroot, donc `llama.cpp-tools`. `build/install-models.sh` y ajoute ensuite les deux GGUF, SHA256 vérifié avant copie, en root:root 0644. La construction les télécharge une seule fois depuis l'URL épinglée, en fail-closed, et le cache Actions reste celui de `models.pin`. Ils sont dans la couche live, donc aussi dans le système installé par Calamares. `mksquashfs` utilise zstd niveau 1 : les GGUF sont incompressibles. `xorriso` est invoqué avec `-iso-level 3`, pour qu'un fichier d'au moins 4 Gio reste possible. Le niveau écrit dans `iso9660-level.txt` est celui que `xorriso -indev -assess_indev_features plain` relit sur l'ISO produite (`Indev feature: iso_level=`). Sur l'image actuelle ce niveau relu vaut 2 : aucun fichier n'atteint 4 Gio, et xorriso n'annonce 3 que dans ce cas. `-pvd_info` ne porte pas ce niveau ; il est archivé à côté. La construction alerte si un fichier s'approche à moins de 200 Mio de 4 Gio, et elle échoue si un fichier atteint 4 Gio sans que le niveau relu soit 3. La taille de l'image est celle du journal CI (`out/iso-size.txt`), pas un nombre figé ici. Une clé USB de 8 Go au minimum, et Calamares exige 25 Go de disque. Les quatre démarrages qui reçoivent la credential `agentic.ci` exigent les deux modèles, SHA256 correct, le service actif, une réponse HTTP 200 avec la clé, et les lignes noyau `/usr/bin/llama-server (enforce)` et `emperor-ia (enforce)`. Sans cette credential, l'unité de session ne démarre pas et ne touche pas à l'assistant. Un profil en complain, unconfined, ou absent du noyau fait échouer le parseur. Whisper et Piper restent absents. La RAM QEMU reste 7680 Mio.
 
 ### Banc
 
@@ -262,4 +262,56 @@ Whisper et Piper ne sont pas des dépendances et ne sont pas installés.
 - Le dépôt officiel `Qwen/Qwen3-4B-Instruct-2507-GGUF` n'est pas téléchargeable sans jeton. Les SHA256 épinglés sont ceux des GGUF Unsloth.
 - Le contexte 4096 est un plafond pour 8 Go. L'élargir se décide avec la mesure de RSS du banc.
 - Le banc d'outils interroge le modèle 4B. Un échec d'appel d'outil se corrige dans le client, pas en élargissant la liste blanche.
+
+## Lot B3 — durcissement avant release
+
+Branche `features/B3-durcissement`. Les preuves B2 et lot C restent exigées sur les quatre démarrages qui reçoivent la credential `agentic.ci`. Un cinquième démarrage BIOS, `noci`, ne passe pas la credential SMBIOS.
+
+### Cinquième boot
+
+`agentic-os-autostart-journal.service` a `ConditionCredential=agentic.noci`. Seul le démarrage BIOS `noci` passe `-smbios type=11,value=io.systemd.credential:agentic.noci=1`. Il ne passe pas `agentic.ci`. Sans cette credential, systemd ne démarre pas l'unité : un login réel ne l'exécute pas. Le script n'appelle pas `start`, `stop`, `kill` ni `restart` sur `emperor-ia`. L'écriture sur `/dev/ttyS0` est tolérante (`|| true`). Si la session n'est pas ouverte en 20 min, l'unité sort 0 avec `AGENTIC_OS_SESSION_ABSENT`.
+
+Il attend LightDM, `xfce4-panel` et `xfdesktop`, lit `systemctl --user is-active emperor-ia-server`, écrit `AGENTIC_OS_CI_PROBE=skipped` et `AGENTIC_OS_EMPEROR_IA_AUTOSTART=`, attend au moins 60 s, relit l'état et fait `GET /health` avec la clé lue depuis un fichier (`-H @fichier`, pas dans l'argv). Il écrit alors `AGENTIC_OS_EMPEROR_IA_AUTOSTART_T60=` et `AGENTIC_OS_EMPEROR_IA_HEALTH_T60=`. La fumée exige `active`, `active` et `200`, et elle échoue si `LOTB_BEGIN` ou `LOTC_BEGIN` apparaît.
+
+Les quatre boots qui ont `agentic.ci` et pas `agentic.noci` écrivent `AGENTIC_OS_JOURNAL_UNIT=inactive`. C'est le cas du quatrième, le BIOS hors réseau.
+
+`build/chroot-customize.sh` masque `zfs-share.service` quand l'unité est dans l'image (`ln -sfn /dev/null`). Le service échoue au boot live, avec ou sans réseau, parce qu'il n'y a rien à exporter. Il était seulement listé comme exception.
+
+### Preuves durcies
+
+- `AGENTIC_OS_EMPEROR_IA_RESTARTED` est l'état réel de l'unité après un `GET /health` réussi (`active` si elle tourne). Le script de session ne l'arrête pas.
+- `GET /slots` est aussi fait avec la clé, dans un fichier d'en-tête. 200 échoue. Un argv de curl qui contient la clé échoue (`AGENTIC_OS_EMPEROR_IA_CURL_ARGV=clean`).
+- `service=enabled` vient de `systemctl --root CHROOT --global is-enabled emperor-ia-server.service`.
+- Le port 8088 en écoute doit être `127.0.0.1` (`AGENTIC_OS_EMPEROR_IA_BIND=loopback`).
+
+### P3 corrigés
+
+- `gitlab-runner.socket` est dans `build/forbidden.list`.
+- `agentic-forbidden-exception` ne couvre plus un `systemctl enable|start`, un `wget` ou un `curl`.
+- `ufw default allow` (sauf `outgoing` seul) et un `sed` qui écrit `ENABLED=no` sont des désactivations.
+- Un hôte inattendu qui ne sert pas une archive debian (portail captif) ne coupe pas le minuteur Cursor.
+- `emperor-updater` tient son propre verrou, sonde les verrous apt sans les garder pendant `apt-get`, et n'ouvre plus `lock-frontend` avec une troncature.
+- `sbverify --list` doit montrer l'émetteur (CA maître Canonical pour GRUB et le noyau, Microsoft UEFI CA 2011 pour le shim), en plus de `sbverify --cert` sur la feuille.
+- Les délais Cursor de la doc sont ceux du minuteur (90 s, puis 15 min) et du compteur du script (60 s doublés jusqu'à 3840 s).
+- L'autotest du chroot lit le bloc d'upgrade, pas le texte de l'autotest. `apt-mark showhold` sans `|| true`.
+- Le SHA256 de l'ISO source Xubuntu, relu dans `SHA256SUMS` le 2026-12-10, est toujours `f057788b4597321fd13b8daa54fd4492de1b39a1c35372e7fa8d73f77dc109ff`. La taille de l'ISO produite n'est plus figée dans cette page.
+- `zfs-share.service` est masqué dans `build/chroot-customize.sh` quand l'unité est dans l'image. Il échoue au boot live, réseau ou pas, faute de jeu de données à exporter, et n'était qu'une exception de la fumée.
+- `LLAMA_ARG_*` est effacé avant `exec`. `llama-server.service` du paquet Ubuntu est masqué. Un second `start-server` lâche le verrou s'il est déjà pris. Un modèle qui est un lien, ou dont l'inode change entre le hash et l'exec, est refusé. `apparmor_parser -QTK` échoue le `postinst`. L'autotest d'écriture couvre un stdin vide et `decision=non` dans `actions.log`.
+
+### Reporté
+
+- Lecture de la confirmation sur `/dev/tty` avec `termios.tcflush`.
+- Injection via le résultat d'un outil.
+- Profils AppArmor encore larges (`owner @{HOME}/**`, `/tmp`, `pkexec ux`, `/dev/shm`).
+- Le wrapper `emperor-ia` retombe hors profil si `aa-exec` échoue, pour que `--version` reste lisible dans le chroot. `EMPEROR_IA_CONFINED=1` saute `aa-exec`.
+- `IPAddressDeny` ne s'applique pas à l'unité utilisateur. L'écoute est tenue par `--host 127.0.0.1` et par la ligne `BIND`.
+- Le binaire Ubuntu renvoie encore `Access-Control-Allow-Credentials` sur OPTIONS. La clé Bearer reste la mesure.
+- Passer le modèle par `/proc/self/fd` pour fermer la course jusqu'au bout : non tenté, `llama-server` ouvre le chemin.
+- Supports (DVD, Rufus, Ventoy) et outils d'écriture de la session live : décision d'Emmanuel.
+- Le seuil de 7 Gio du banc reste celui du COO.
+- Cache Actions de l'archive Emperor, empreinte du `.deb` Cursor, `minLength` Calamares, tri `en_US.UTF-8`, ancre Microsoft UEFI CA 2023 : décisions déjà laissées à Emmanuel au lot B2.
+- Un autre compte local peut prendre le port 8088 en premier, ou tenir le verrou `/run/emperor-ia/server.lock` avant l'utilisateur de la session.
+- Une réécriture en place du fichier `EMPEROR_IA_MODEL` reste possible entre le contrôle d'inode et l'ouverture par `llama-server`.
+- `flock` de `emperor-updater` ne voit pas un verrou apt pris autrement que par les fichiers sondés juste avant `apt-get`.
+- `MemoryMax=6.5G` n'est pas modifié. La RSS mesurée est d'environ 4,8 Gio et `MemAvailable` d'environ 4,2 Gio.
 

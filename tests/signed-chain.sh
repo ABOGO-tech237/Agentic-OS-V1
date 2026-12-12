@@ -120,6 +120,11 @@ note_ms_expiry() {
   fi
 }
 
+signature_has_issuer() {
+  local text=$1 issuer=$2
+  grep -F -- "$issuer" <<<"$text" >/dev/null
+}
+
 self_test() {
   local tmp meta
   tmp=$(mktemp -d)
@@ -204,6 +209,16 @@ PY
     exit 1
   fi
   rm -f "$autre"
+  sample=$'image signature issuers:\n - /CN=Canonical Ltd. Master Certificate Authority\n'
+  if ! signature_has_issuer "$sample" "CN=Canonical Ltd. Master Certificate Authority"; then
+    echo "autotest : l'émetteur de la chaîne n'a pas été lu" >&2
+    exit 1
+  fi
+  leaf_only=$'image signature certificates:\n - subject: /CN=Canonical Ltd. Secure Boot Signing (2022 v1)\n'
+  if signature_has_issuer "$leaf_only" "CN=Canonical Ltd. Master Certificate Authority"; then
+    echo "autotest : une signature limitée à la feuille a été acceptée" >&2
+    exit 1
+  fi
   echo "autotest certificat Microsoft 2011 expiré, signature conservée (dbx)"
   if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     {
@@ -389,8 +404,8 @@ if ! accept_expired_uefi_ca "$MS_CERT"; then
 fi
 
 check_sig() {
-  local file=$1 cert=$2 label=$3
-  local base sig rc
+  local file=$1 cert=$2 label=$3 issuer=$4
+  local base sig rc list_out
   base=$(basename "$file")
   sig="$DEST/sig-${base}.txt"
   set +e
@@ -402,7 +417,8 @@ check_sig() {
     cat "$sig"
     echo "sbverify_exit=$rc"
     echo "### sbverify --list ${base}"
-    sbverify --list "$file" || true
+    sbverify --list "$file" >"$DEST/list-${base}.txt" 2>&1 || true
+    cat "$DEST/list-${base}.txt"
   } >"$DEST/verify-${base}.txt"
   cp "$DEST/verify-${base}.txt" "$sig"
   if [[ "$rc" -ne 0 ]] || ! grep -q 'Signature verification OK' "$sig"; then
@@ -410,18 +426,24 @@ check_sig() {
     fail=1
     return
   fi
-  printf 'OK %s : sbverify --cert %s\n' "$label" "$(basename "$cert")" >"$DEST/issuer-${label}.txt"
-  printf 'OK %s : sbverify --cert %s (code %s)\n' "$label" "$(basename "$cert")" "$rc"
+  list_out=$(cat "$DEST/list-${base}.txt" 2>/dev/null || true)
+  if ! signature_has_issuer "$list_out" "$issuer"; then
+    echo "ECHEC ${label} : sbverify --list ne montre pas l'émetteur ${issuer}"
+    fail=1
+    return
+  fi
+  printf 'OK %s : sbverify --cert %s, issuer %s\n' "$label" "$(basename "$cert")" "$issuer" >"$DEST/issuer-${label}.txt"
+  printf 'OK %s : sbverify --cert %s (code %s), issuer présent\n' "$label" "$(basename "$cert")" "$rc"
 }
 
 if [[ "$fail" -eq 0 && -s "$shim" ]]; then
-  check_sig "$shim" "$MS_CERT" "shim"
+  check_sig "$shim" "$MS_CERT" "shim" "CN=Microsoft Corporation UEFI CA 2011"
 fi
 if [[ "$fail" -eq 0 && -s "$grub" ]]; then
-  check_sig "$grub" "$CANON_CERT" "grub"
+  check_sig "$grub" "$CANON_CERT" "grub" "CN=Canonical Ltd. Master Certificate Authority"
 fi
 if [[ "$fail" -eq 0 && -s "$kernel" ]]; then
-  check_sig "$kernel" "$CANON_CERT" "noyau"
+  check_sig "$kernel" "$CANON_CERT" "noyau" "CN=Canonical Ltd. Master Certificate Authority"
 fi
 
 ver_note="version noyau non calculée"

@@ -21,9 +21,8 @@ env:
 jobs:
   build-and-boot:
     runs-on: ubuntu-latest
-    # Trois démarrages TCG (BIOS, UEFI, UEFI Secure Boot), 45 min chacun,
-    # dépassent 120 min avec la construction. Plafond porté à 180 min.
-    timeout-minutes: 240
+    # Cinq démarrages, 45 min chacun, plus la construction.
+    timeout-minutes: 360
     steps:
       - name: Récupérer le code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -235,6 +234,13 @@ jobs:
           MARKER_ENV="$PWD/out/marker.env" bash tests/boot-qemu.sh offline \
             "$PWD/out/agentic-os.iso" "$PWD/results"
 
+      - name: Démarrage BIOS sans credential
+        timeout-minutes: 45
+        run: |
+          set -euo pipefail
+          MARKER_ENV="$PWD/out/marker.env" bash tests/boot-qemu.sh noci \
+            "$PWD/out/agentic-os.iso" "$PWD/results"
+
       - name: Rendre les journaux lisibles
         if: always()
         run: |
@@ -271,6 +277,10 @@ jobs:
             results/boot-uefi.txt
             results/boot-uefi-sb.txt
             results/boot-offline.txt
+            results/serial-noci.log
+            results/screen-noci.png
+            results/smoke-noci.txt
+            results/boot-noci.txt
             results/signed-chain/
 
       - name: Publier les preuves Emperor
@@ -298,6 +308,7 @@ jobs:
           path: |
             out/lotc-verify.txt
             out/iso9660-level.txt
+            out/pvd-info.txt
 
       - name: Preuves dans le journal
         if: always()
@@ -316,7 +327,7 @@ jobs:
               cat results/signed-chain/summary.txt
               echo '```'
             fi
-            for fw in bios uefi uefi-sb offline; do
+            for fw in bios uefi uefi-sb offline noci; do
               echo "### ${fw}"
               echo "Marqueurs :"
               echo '```'
@@ -340,7 +351,7 @@ jobs:
               echo '```'
             done
           } >> "$GITHUB_STEP_SUMMARY"
-          for fw in bios uefi uefi-sb offline; do
+          for fw in bios uefi uefi-sb offline noci; do
             echo "===== tail -n 80 serial-${fw}.log ====="
             tail -n 80 "results/serial-${fw}.log" 2>/dev/null || echo "(journal série ${fw} absent)"
             echo "===== marqueurs ${fw} ====="
@@ -385,7 +396,7 @@ jobs:
             echo '```'
             cat out/proprietary-removed.txt 2>/dev/null || echo "(liste absente)"
             echo '```'
-            for fw in bios uefi uefi-sb offline; do
+            for fw in bios uefi uefi-sb offline noci; do
               echo "### Lot B ${fw}"
               echo '```'
               awk '/--- LOTB_BEGIN ---/,/--- LOTB_END ---/' "results/serial-${fw}.log" 2>/dev/null || echo "(journal absent)"
@@ -396,7 +407,7 @@ jobs:
           cat out/emperor-sha256.txt source-meta/emperor-sha256.txt 2>/dev/null || echo "(empreinte absente)"
           echo "===== vérification pile ====="
           cat out/lotb-verify.txt 2>/dev/null || echo "(vérification absente)"
-          for fw in bios uefi uefi-sb offline; do
+          for fw in bios uefi uefi-sb offline noci; do
             echo "===== LOTB ${fw} ====="
             awk '/--- LOTB_BEGIN ---/,/--- LOTB_END ---/' "results/serial-${fw}.log" 2>/dev/null || echo "(journal ${fw} absent)"
           done
@@ -412,7 +423,7 @@ jobs:
             echo '```'
             cat out/lotc-verify.txt 2>/dev/null || echo "(vérification lot C absente)"
             echo '```'
-            for fw in bios uefi uefi-sb offline; do
+            for fw in bios uefi uefi-sb offline noci; do
               echo "### Lot C ${fw}"
               echo '```'
               awk '/--- LOTC_BEGIN ---/,/--- LOTC_END ---/' "results/serial-${fw}.log" 2>/dev/null || echo "(journal absent)"
@@ -422,10 +433,10 @@ jobs:
           cat out/lotc-verify.txt 2>/dev/null || echo "(vérification lot C absente)"
           echo "===== niveau ISO 9660 ====="
           cat out/iso9660-level.txt 2>/dev/null || echo "(niveau ISO absent)"
-          for fw in bios uefi uefi-sb offline; do
+          for fw in bios uefi uefi-sb offline noci; do
             echo "===== LOTC ${fw} ====="
             awk '/--- LOTC_BEGIN ---/,/--- LOTC_END ---/' "results/serial-${fw}.log" 2>/dev/null || echo "(journal ${fw} absent)"
             echo "===== mémoire et relance ${fw} ====="
-            grep -E 'AGENTIC_OS_EMPEROR_IA_GUEST_MEM|AGENTIC_OS_EMPEROR_IA_RESTARTED|AGENTIC_OS_EMPEROR_IA_SLOTS|AGENTIC_OS_CI_PROBE' "results/serial-${fw}.log" 2>/dev/null || echo "(lignes absentes ${fw})"
+            grep -E 'AGENTIC_OS_EMPEROR_IA_GUEST_MEM|AGENTIC_OS_EMPEROR_IA_RESTARTED|AGENTIC_OS_EMPEROR_IA_SLOTS|AGENTIC_OS_CI_PROBE|AGENTIC_OS_EMPEROR_IA_AUTOSTART' "results/serial-${fw}.log" 2>/dev/null || echo "(lignes absentes ${fw})"
           done
           exit 0

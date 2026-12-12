@@ -24,6 +24,7 @@ teamviewerd.socket unit
 teamviewer*.deb deb
 gitlab-runner package
 gitlab-runner.service unit
+gitlab-runner.socket unit
 gitlab-runner*.deb deb
 x11vnc package
 tigervnc-standalone-server package
