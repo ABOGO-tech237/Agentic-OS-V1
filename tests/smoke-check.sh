@@ -226,6 +226,20 @@ if [[ "$probe_mode" == skipped ]]; then
     note "ECHEC AGENTIC_OS_EMPEROR_IA_AUTOSTART attendu active (${got:-ligne absente})"
     fail=1
   fi
+  if grep -qx 'AGENTIC_OS_EMPEROR_IA_AUTOSTART_T60=active' "$SERIAL"; then
+    note "AGENTIC_OS_EMPEROR_IA_AUTOSTART_T60=active"
+  else
+    got=$(grep -m1 '^AGENTIC_OS_EMPEROR_IA_AUTOSTART_T60=' "$SERIAL" || true)
+    note "ECHEC AGENTIC_OS_EMPEROR_IA_AUTOSTART_T60 attendu active (${got:-ligne absente})"
+    fail=1
+  fi
+  if grep -qx 'AGENTIC_OS_EMPEROR_IA_HEALTH_T60=200' "$SERIAL"; then
+    note "AGENTIC_OS_EMPEROR_IA_HEALTH_T60=200"
+  else
+    got=$(grep -m1 '^AGENTIC_OS_EMPEROR_IA_HEALTH_T60=' "$SERIAL" || true)
+    note "ECHEC AGENTIC_OS_EMPEROR_IA_HEALTH_T60 attendu 200 (${got:-ligne absente})"
+    fail=1
+  fi
   if grep -qF -- '--- LOTB_BEGIN ---' "$SERIAL" || grep -qF -- '--- LOTC_BEGIN ---' "$SERIAL"; then
     note "ECHEC la sonde CI a tourné sans credential"
     fail=1
@@ -348,12 +362,19 @@ else
   expect_lotc AGENTIC_OS_PIPER absent
 fi
 
-if ! grep -qx 'AGENTIC_OS_EMPEROR_IA_RESTARTED=yes' "$SERIAL"; then
+if ! grep -qx 'AGENTIC_OS_EMPEROR_IA_RESTARTED=active' "$SERIAL"; then
   got=$(grep -m1 '^AGENTIC_OS_EMPEROR_IA_RESTARTED=' "$SERIAL" || true)
-  note "ECHEC AGENTIC_OS_EMPEROR_IA_RESTARTED attendu yes après /health (${got:-ligne absente})"
+  note "ECHEC AGENTIC_OS_EMPEROR_IA_RESTARTED attendu active (${got:-ligne absente})"
   fail=1
 else
-  note "AGENTIC_OS_EMPEROR_IA_RESTARTED=yes"
+  note "AGENTIC_OS_EMPEROR_IA_RESTARTED=active"
+fi
+if ! grep -qx 'AGENTIC_OS_JOURNAL_UNIT=inactive' "$SERIAL"; then
+  got=$(grep -m1 '^AGENTIC_OS_JOURNAL_UNIT=' "$SERIAL" || true)
+  note "ECHEC AGENTIC_OS_JOURNAL_UNIT attendu inactive (${got:-ligne absente})"
+  fail=1
+else
+  note "AGENTIC_OS_JOURNAL_UNIT=inactive"
 fi
 fi
 

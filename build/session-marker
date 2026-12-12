@@ -63,52 +63,30 @@ run_probes() {
   fi
 }
 
-ia_restart() {
+# /health puis l'état réel de l'unité. Le serveur n'est ni arrêté ni relancé.
+release_assistant() {
   ia_user=$(ps -eo user=,comm= | awk '$2=="xfce4-session" || $2=="xfce4-panel" {print $1; exit}')
   if [ -z "$ia_user" ] || [ "$ia_user" = root ]; then
     emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=no-user"
     return
   fi
   ia_uid=$(id -u "$ia_user")
-  if ! runuser -u "$ia_user" -- env XDG_RUNTIME_DIR="/run/user/$ia_uid" \
-    systemctl --user start emperor-ia-server.service; then
-    emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=failed"
-    return
-  fi
-  # systemctl a réussi ne prouve pas que le serveur répond.
   polls=0
+  healthy=0
   while [ "$polls" -lt 90 ]; do
     if curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8088/health; then
-      # /health a répondu. On arrête proprement : le 4B chargé
-      # sature le CPU et la capture VGA reste noire. Le relancement
-      # sans attente est fait par release_assistant.
-      runuser -u "$ia_user" -- env XDG_RUNTIME_DIR="/run/user/$ia_uid" \
-        systemctl --user stop emperor-ia-server.service || true
-      # Le serveur reste arrêté : le relancer avant la capture rend
-      # le framebuffer VGA noir. /health a déjà prouvé la relance.
-      sleep 15
-      emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=yes"
-      return
+      healthy=1
+      break
     fi
     polls=$((polls + 1))
     sleep 2
   done
-  emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=unhealthy"
-}
-
-# La capture a besoin que le 4B lâche le CPU. On le coupe, on prouve
-# /health, puis on le laisse arrêté le temps de la capture VGA.
-release_assistant() {
-  stopped=0
-  if command -v pgrep >/dev/null 2>&1 && pgrep -x llama-server >/dev/null 2>&1; then
-    pkill -x llama-server 2>/dev/null || true
-    stopped=1
-  fi
-  sleep 20
-  if [ "$stopped" = 1 ]; then
-    ia_restart
+  state=$(runuser -u "$ia_user" -- env XDG_RUNTIME_DIR="/run/user/$ia_uid" \
+    systemctl --user is-active emperor-ia-server.service 2>/dev/null || true)
+  if [ "$healthy" -eq 1 ]; then
+    emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=${state:-inactive}"
   else
-    emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=not-stopped"
+    emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=${state:-unhealthy}"
   fi
 }
 
@@ -142,7 +120,8 @@ path = sys.argv[1]
 spec = importlib.util.spec_from_file_location("qemu_harness", path)
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
-needle = "type=11,value=io.systemd.credential:agentic.ci=1"
+ci = "type=11,value=io.systemd.credential:agentic.ci=1"
+noci = "type=11,value=io.systemd.credential:agentic.noci=1"
 tmp = tempfile.mkdtemp()
 vars_path = os.path.join(tmp, "VARS.fd")
 with open(vars_path, "wb") as handle:
@@ -159,8 +138,10 @@ for firmware in ("bios", "offline", "uefi", "uefi-sb"):
         ovmf_vars=vars_path,
     )
     argv = mod.qemu_argv(ns, "/dev/null", os.path.join(tmp, "monitor.sock"))
-    if needle not in argv:
-        sys.exit(f"credential SMBIOS absente du mode {firmware}")
+    if ci not in argv:
+        sys.exit(f"credential SMBIOS CI absente du mode {firmware}")
+    if noci in argv:
+        sys.exit(f"credential noci présente sur le mode {firmware}")
 ns = argparse.Namespace(
     accel="tcg",
     memory=7680,
@@ -172,8 +153,10 @@ ns = argparse.Namespace(
     ovmf_vars=vars_path,
 )
 argv = mod.qemu_argv(ns, "/dev/null", os.path.join(tmp, "monitor.sock"))
-if needle in argv:
-    sys.exit("credential SMBIOS présente sur le boot noci")
+if ci in argv:
+    sys.exit("credential CI présente sur le boot noci")
+if noci not in argv:
+    sys.exit("credential noci absente du boot noci")
 print("smbios_ci=ok")
 PY
   cred=$(mktemp -d)
@@ -242,6 +225,8 @@ while [ "$waited" -lt "$limit" ]; do
   if lightdm_active && session_visible; then
     emit "AGENTIC_OS_LIGHTDM=active"
     emit "AGENTIC_OS_SESSION_WAIT trouvee secondes=$waited"
+    journal_unit=$(systemctl is-active agentic-os-autostart-journal.service 2>/dev/null || true)
+    emit "AGENTIC_OS_JOURNAL_UNIT=${journal_unit:-inactive}"
     run_probes
     release_assistant
     emit "AGENTIC_OS_SESSION_MARKER"

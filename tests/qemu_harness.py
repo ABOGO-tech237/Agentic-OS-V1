@@ -142,15 +142,13 @@ def qemu_argv(args: argparse.Namespace, slave_name: str, monitor: str) -> list[s
         "-serial",
         slave_name,
     ]
-    # Credential systemd réservée aux quatre boots de CI. Le boot noci
-    # ne la passe pas : la sonde ne démarre pas.
-    if args.firmware != "noci":
-        common.extend(
-            [
-                "-smbios",
-                "type=11,value=io.systemd.credential:agentic.ci=1",
-            ]
-        )
+    # agentic.ci : les quatre boots de sonde. agentic.noci : le boot
+    # qui observe l'autostart, sans lancer la sonde.
+    if args.firmware == "noci":
+        credential = "type=11,value=io.systemd.credential:agentic.noci=1"
+    else:
+        credential = "type=11,value=io.systemd.credential:agentic.ci=1"
+    common.extend(["-smbios", credential])
     if args.firmware in ("bios", "offline", "noci"):
         nic = ["-nic", "none"] if args.firmware == "offline" else []
         return common + ["-machine", "pc", "-boot", "d", "-cdrom", args.iso, *nic]

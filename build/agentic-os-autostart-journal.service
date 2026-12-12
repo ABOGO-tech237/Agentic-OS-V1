@@ -1,14 +1,17 @@
 [Unit]
-Description=Journal d'autostart Emperor IA hors sonde CI
+Description=Journal d'autostart Emperor IA (boot de preuve sans sonde CI)
 DefaultDependencies=no
 After=display-manager.service
-After=agentic-os-session.service
 After=multi-user.target
+# Réservé au 5e boot QEMU. Sans la credential SMBIOS agentic.noci,
+# systemd ne démarre pas cette unité. Un login réel ne la lance pas.
+ConditionCredential=agentic.noci
 
 [Service]
 Type=simple
 ExecStart=/usr/local/sbin/agentic-os-autostart-journal
 TimeoutStartSec=infinity
+ImportCredential=agentic.noci
 
 [Install]
 WantedBy=graphical.target

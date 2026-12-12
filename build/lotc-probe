@@ -40,19 +40,35 @@ kernel_mode() {
   esac
 }
 
-# La clé ne doit pas apparaître dans l'argv passé à curl.
-secret_in_argv() {
+# Lit /proc/pid/cmdline du processus réellement lancé.
+# argv_state=leak si la clé y figure, ou si l'argv n'a pas pu être lu.
+observe_child() {
   secret=$1
   shift
-  if [ -z "$secret" ]; then
-    return 1
-  fi
-  for arg in "$@"; do
-    case "$arg" in
-      *"$secret"*) return 0 ;;
-    esac
+  out=$(mktemp)
+  "$@" >"$out" 2>/dev/null &
+  cpid=$!
+  observed=0
+  n=0
+  while [ "$n" -lt 5000 ]; do
+    if [ -r "/proc/$cpid/cmdline" ]; then
+      blob=$(tr '\0' '\n' <"/proc/$cpid/cmdline" 2>/dev/null || true)
+      if [ -n "$blob" ]; then
+        observed=1
+        if printf '%s\n' "$blob" | grep -F -q -- "$secret"; then
+          argv_state=leak
+        fi
+        break
+      fi
+    fi
+    n=$((n + 1))
   done
-  return 1
+  if [ "$observed" -ne 1 ]; then
+    argv_state=leak
+  fi
+  wait "$cpid" || true
+  tr -d '\n' <"$out" 2>/dev/null || true
+  rm -f "$out"
 }
 
 # Port 8088 (0x1F98) en écoute. loopback, exposed ou absent.
@@ -114,12 +130,16 @@ if [ "${1:-}" = "--self-test" ]; then
     exit 1
   fi
   rm -f "$tmp"
-  if ! secret_in_argv "clef-secrete" -H "Authorization: Bearer clef-secrete"; then
-    echo "une clé dans l'argv de curl n'a pas été vue" >&2
+  argv_state=clean
+  observe_child "SECRET-TOKEN" sleep 1 >/dev/null
+  if [ "$argv_state" != clean ]; then
+    echo "un argv réel sans clé a été jugé fuyant : $argv_state" >&2
     exit 1
   fi
-  if secret_in_argv "clef-secrete" -sS -H "@/tmp/emperor-ia-auth" http://127.0.0.1:8088/slots; then
-    echo "un en-tête par fichier a été pris pour une fuite" >&2
+  argv_state=clean
+  observe_child "SECRET-TOKEN" sleep 1 SECRET-TOKEN >/dev/null
+  if [ "$argv_state" != leak ]; then
+    echo "une clé dans l'argv réel n'a pas été vue" >&2
     exit 1
   fi
   printf '%s\n' '  sl  local_address rem_address   st' \
@@ -268,18 +288,17 @@ if [ "$active" = active ]; then
     hdr=$(mktemp /tmp/emperor-ia-auth.XXXXXX)
     chmod 600 "$hdr"
     printf 'Authorization: Bearer %s\n' "$key_value" >"$hdr"
-    if secret_in_argv "$key_value" -sS -o /dev/null -w '%{http_code}' --max-time 180 \
-      -H "@$hdr" -H 'Content-Type: application/json' \
+    reply=$(observe_child "$key_value" \
+      curl -sS --limit-rate 50 -o /dev/null -w '%{http_code}' --max-time 180 \
+      -H "@$hdr" \
+      -H 'Content-Type: application/json' \
       -d '{"model":"emperor-ia","messages":[{"role":"user","content":"Dis ok."}],"max_tokens":1,"temperature":0}' \
-      http://127.0.0.1:8088/v1/chat/completions; then
-      argv_state=leak
+      http://127.0.0.1:8088/v1/chat/completions || true)
+    if [ "$argv_state" = leak ]; then
       reply=leak
-    else
-      reply=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 180 \
-        -H "@$hdr" \
-        -H 'Content-Type: application/json' \
-        -d '{"model":"emperor-ia","messages":[{"role":"user","content":"Dis ok."}],"max_tokens":1,"temperature":0}' \
-        http://127.0.0.1:8088/v1/chat/completions || printf '%s' '000')
+    fi
+    if [ -z "$reply" ]; then
+      reply=000
     fi
   else
     reply=nokey
@@ -316,15 +335,16 @@ if [ "$active" = active ]; then
     http://127.0.0.1:8088/slots || printf '%s' '000')
   echo "AGENTIC_OS_EMPEROR_IA_SLOTS=$slots"
   if [ -n "$hdr" ]; then
-    if secret_in_argv "$key_value" -sS -o /dev/null -w '%{http_code}' --max-time 15 \
-      -H "@$hdr" http://127.0.0.1:8088/slots; then
-      argv_state=leak
-      echo "AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=leak"
-    else
-      slots_auth=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 \
-        -H "@$hdr" http://127.0.0.1:8088/slots || printf '%s' '000')
-      echo "AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=$slots_auth"
+    slots_auth=$(observe_child "$key_value" \
+      curl -sS --limit-rate 50 -o /dev/null -w '%{http_code}' --max-time 15 \
+      -H "@$hdr" http://127.0.0.1:8088/slots || true)
+    if [ "$argv_state" = leak ]; then
+      slots_auth=leak
     fi
+    if [ -z "$slots_auth" ]; then
+      slots_auth=000
+    fi
+    echo "AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=$slots_auth"
   else
     echo "AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=nokey"
   fi

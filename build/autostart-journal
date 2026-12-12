@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Observation hors sonde CI. N'appelle ni lotb-probe ni lotc-probe,
-# et ne lance pas emperor-ia-server : il écrit seulement l'état.
+# Observation du 5e boot. N'appelle ni lotb-probe ni lotc-probe.
+# Ne démarre, n'arrête, ne tue et ne relance pas emperor-ia-server.
 set -euo pipefail
 
 emit() {
@@ -8,22 +8,8 @@ emit() {
     printf '%s\n' "$1"
     return 0
   fi
-  printf '%s\n' "$1" | python3 -c 'import os,sys; fd=os.open("/dev/ttyS0", os.O_WRONLY|os.O_APPEND|os.O_NOCTTY); os.write(fd, sys.stdin.buffer.read()); os.close(fd)'
-}
-
-ci_session_armed() {
-  local result
-  if [[ -n "${AGENTIC_AUTOSTART_CONDITION:-}" ]]; then
-    if [[ "$AGENTIC_AUTOSTART_CONDITION" == yes ]]; then
-      return 0
-    fi
-    return 1
-  fi
-  result=$(timeout 3 systemctl show agentic-os-session.service -p ConditionResult --value 2>/dev/null || true)
-  if [[ "$result" == yes ]]; then
-    return 0
-  fi
-  return 1
+  # Sur une machine sans ttyS0, l'écriture ne doit pas faire échouer l'unité.
+  printf '%s\n' "$1" | python3 -c 'import os,sys; fd=os.open("/dev/ttyS0", os.O_WRONLY|os.O_APPEND|os.O_NOCTTY); os.write(fd, sys.stdin.buffer.read()); os.close(fd)' || true
 }
 
 session_ready() {
@@ -58,27 +44,75 @@ service_state() {
   printf '%s\n' "${got:-inactive}"
 }
 
+health_with_key() {
+  local keyfile hdr code
+  if [[ -n "${AGENTIC_AUTOSTART_HEALTH:-}" ]]; then
+    printf '%s\n' "$AGENTIC_AUTOSTART_HEALTH"
+    return 0
+  fi
+  keyfile=$(find /home /root -path '*/emperor-ia/api-key' -type f 2>/dev/null | head -n 1 || true)
+  if [[ -z "${keyfile:-}" ]]; then
+    printf '%s\n' nokey
+    return 0
+  fi
+  hdr=$(mktemp /tmp/emperor-ia-auth.XXXXXX)
+  chmod 600 "$hdr"
+  printf 'Authorization: Bearer %s\n' "$(cat "$keyfile")" >"$hdr"
+  code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 \
+    -H "@$hdr" http://127.0.0.1:8088/health || printf '%s' '000')
+  rm -f "$hdr"
+  printf '%s\n' "$code"
+}
+
+image_action_forbidden() {
+  local file=$1 line
+  [[ -f "$file" ]] || return 1
+  while IFS= read -r line; do
+    [[ "$line" =~ ^[[:space:]]*# ]] && continue
+    if [[ "$line" =~ systemctl[[:space:]].*[[:space:]](stop|restart|kill)[[:space:]].*(emperor-ia|llama-server) ]]; then
+      printf '%s\n' "$file: $line"
+      return 0
+    fi
+    if [[ "$line" =~ (pkill|killall)[[:space:]].*(llama-server|emperor-ia) ]]; then
+      printf '%s\n' "$file: $line"
+      return 0
+    fi
+  done <"$file"
+  return 1
+}
+
 if [[ "${1:-}" == "--self-test" ]]; then
-  if grep -E '^[^#]*systemctl' "$0" | grep -E '(^|[[:space:]])start([[:space:]]|$)'; then
-    echo "le journal lance un service" >&2
+  script_dir=$(cd "$(dirname "$0")" && pwd)
+  runtime=$(awk '/^if \[\[ "\$\{1:-\}" == "--self-test" \]\]/ {exit} {print}' "$0")
+  if printf '%s\n' "$runtime" | grep -E 'systemctl[[:space:]].*[[:space:]](start|stop|restart|kill)[[:space:]].*(emperor-ia|llama-server)|(pkill|killall)[[:space:]].*(llama-server|emperor-ia)'; then
+    echo "le journal agit sur emperor-ia" >&2
     exit 1
   fi
-  if grep -E '/usr/local/sbin/agentic-os-lot[bc]-probe' "$0"; then
+  if printf '%s\n' "$runtime" | grep -E '/usr/local/sbin/agentic-os-lot[bc]-probe'; then
     echo "le journal appelle la sonde" >&2
     exit 1
   fi
-  unit=$(cd "$(dirname "$0")" && pwd)/agentic-os-autostart-journal.service
-  if [[ -f "$unit" ]] && grep -q '^ConditionCredential=' "$unit"; then
-    echo "le journal est soumis à la credential CI" >&2
+  for script in session-marker lotc-probe lotb-probe serial-marker; do
+    if image_action_forbidden "$script_dir/$script"; then
+      echo "un script de l'image arrête ou tue emperor-ia" >&2
+      exit 1
+    fi
+  done
+  unit=$script_dir/agentic-os-autostart-journal.service
+  if ! grep -q '^ConditionCredential=agentic.noci$' "$unit"; then
+    echo "ConditionCredential=agentic.noci absente" >&2
     exit 1
   fi
-  out=$(AGENTIC_EMIT_STDOUT=1 AGENTIC_AUTOSTART_CONDITION=yes "$0")
-  if [[ -n "$out" ]]; then
-    echo "le journal a parlé alors que la sonde CI est armée : $out" >&2
+  if ! grep -q '^ImportCredential=agentic.noci$' "$unit"; then
+    echo "ImportCredential=agentic.noci absente" >&2
     exit 1
   fi
-  out=$(AGENTIC_EMIT_STDOUT=1 AGENTIC_AUTOSTART_CONDITION=no \
-    AGENTIC_AUTOSTART_READY=1 AGENTIC_AUTOSTART_STATE=active "$0")
+  if grep -q 'agentic.ci' "$unit"; then
+    echo "l'unité du journal cite la credential CI" >&2
+    exit 1
+  fi
+  out=$(AGENTIC_EMIT_STDOUT=1 AGENTIC_AUTOSTART_READY=1 \
+    AGENTIC_AUTOSTART_STATE=active AGENTIC_AUTOSTART_HEALTH=200 "$0")
   if ! printf '%s\n' "$out" | grep -qx 'AGENTIC_OS_CI_PROBE=skipped'; then
     echo "marqueur de sonde absent : $out" >&2
     exit 1
@@ -87,15 +121,19 @@ if [[ "${1:-}" == "--self-test" ]]; then
     echo "état du service absent : $out" >&2
     exit 1
   fi
+  if ! printf '%s\n' "$out" | grep -qx 'AGENTIC_OS_EMPEROR_IA_AUTOSTART_T60=active'; then
+    echo "relecture T60 absente : $out" >&2
+    exit 1
+  fi
+  if ! printf '%s\n' "$out" | grep -qx 'AGENTIC_OS_EMPEROR_IA_HEALTH_T60=200'; then
+    echo "health T60 absent : $out" >&2
+    exit 1
+  fi
   if printf '%s\n' "$out" | grep -q 'LOTC_BEGIN\|LOTB_BEGIN'; then
     echo "la sonde a été exécutée" >&2
     exit 1
   fi
   echo "autostart-journal autotest ok"
-  exit 0
-fi
-
-if ci_session_armed; then
   exit 0
 fi
 
@@ -110,8 +148,8 @@ while [[ "$waited" -lt "$limit" ]]; do
 done
 if ! session_ready; then
   emit "AGENTIC_OS_CI_PROBE=skipped"
-  emit "AGENTIC_OS_SESSION_ABSENT"
-  exit 1
+  emit "AGENTIC_OS_SESSION_ABSENT session non ouverte avant 1200 s"
+  exit 0
 fi
 
 state=inactive
@@ -131,16 +169,10 @@ emit ""
 emit "AGENTIC_OS_CI_PROBE=skipped"
 emit "AGENTIC_OS_LIGHTDM=active"
 emit "AGENTIC_OS_EMPEROR_IA_AUTOSTART=${state}"
-# Le 4B chargé empêche le bureau de peindre : la capture restait sous
-# le seuil. On coupe le service après avoir noté son état.
-if [[ "${AGENTIC_AUTOSTART_READY:-}" != 1 && "$state" == active ]]; then
-  user=$(ps -eo user=,comm= | awk '$2=="xfce4-session" || $2=="xfce4-panel" {print $1; exit}')
-  if [[ -n "${user:-}" && "$user" != root ]]; then
-    uid=$(id -u "$user")
-    runuser -u "$user" -- env XDG_RUNTIME_DIR="/run/user/$uid" \
-      systemctl --user stop emperor-ia-server.service || true
-  fi
-  sleep 20
+if [[ "${AGENTIC_AUTOSTART_READY:-}" != 1 ]]; then
+  sleep 60
 fi
+emit "AGENTIC_OS_EMPEROR_IA_AUTOSTART_T60=$(service_state)"
+emit "AGENTIC_OS_EMPEROR_IA_HEALTH_T60=$(health_with_key)"
 emit "AGENTIC_OS_SESSION_MARKER"
 exit 0

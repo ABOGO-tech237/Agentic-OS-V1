@@ -401,7 +401,9 @@ test -L "$UPPER/etc/systemd/system/multi-user.target.wants/agentic-os-marker.ser
 test -L "$UPPER/etc/systemd/system/graphical.target.wants/agentic-os-session.service"
 test -L "$UPPER/etc/systemd/system/graphical.target.wants/agentic-os-autostart-journal.service"
 grep -q '^ConditionCredential=agentic.ci$' "$UPPER/etc/systemd/system/agentic-os-session.service"
-if grep -q '^ConditionCredential=' "$UPPER/etc/systemd/system/agentic-os-autostart-journal.service"; then
+grep -q '^ConditionCredential=agentic.noci$' "$UPPER/etc/systemd/system/agentic-os-autostart-journal.service"
+grep -q '^ImportCredential=agentic.noci$' "$UPPER/etc/systemd/system/agentic-os-autostart-journal.service"
+if grep -q 'agentic.ci' "$UPPER/etc/systemd/system/agentic-os-autostart-journal.service"; then
   log "le journal d'autostart ne doit pas dépendre de la credential CI"
   exit 1
 fi
