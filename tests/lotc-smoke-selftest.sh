@@ -69,14 +69,14 @@ AGENTIC_OS_EMPEROR_IA_API_FLAGS=present
 AGENTIC_OS_EMPEROR_IA_CMDLINE_KEY=absent
 AGENTIC_OS_EMPEROR_IA_GUEST_MEM=MemAvailable_KiB=123456 rss_kio=456789
 AGENTIC_OS_EMPEROR_IA_SLOTS=404
-AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=404
+AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=501
 AGENTIC_OS_EMPEROR_IA_CURL_ARGV=clean
 AGENTIC_OS_EMPEROR_IA_BIND=loopback
 AGENTIC_OS_WHISPER=absent
 AGENTIC_OS_PIPER=absent
 --- LOTC_END ---
 AGENTIC_OS_JOURNAL_UNIT=inactive
-AGENTIC_OS_EMPEROR_IA_RESTARTED=active
+AGENTIC_OS_EMPEROR_IA_UNIT_AFTER_HEALTH=active
 AGENTIC_OS_SESSION_MARKER
 EOF
 
@@ -179,7 +179,7 @@ if [[ "$status" -eq 0 ]]; then
 fi
 grep -q 'ECHEC AGENTIC_OS_EMPEROR_IA_SLOTS' "$tmp/slots.txt"
 
-sed 's/AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=404/AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=200/' \
+sed 's/AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=501/AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=200/' \
   "$tmp/serial-pass.log" >"$tmp/serial-slots-auth.log"
 set +e
 AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-slots-auth.log" "$tmp/slots-auth.txt"
@@ -190,6 +190,18 @@ if [[ "$status" -eq 0 ]]; then
   exit 1
 fi
 grep -q 'ECHEC AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH' "$tmp/slots-auth.txt"
+
+sed 's/AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=501/AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=404/' \
+  "$tmp/serial-pass.log" >"$tmp/serial-slots-404.log"
+set +e
+AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-slots-404.log" "$tmp/slots-404.txt"
+status=$?
+set -e
+if [[ "$status" -eq 0 ]]; then
+  echo "le contrôle aurait dû échouer quand GET /slots avec la clé répond 404" >&2
+  exit 1
+fi
+grep -q 'ECHEC AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH' "$tmp/slots-404.txt"
 
 sed 's/AGENTIC_OS_EMPEROR_IA_CURL_ARGV=clean/AGENTIC_OS_EMPEROR_IA_CURL_ARGV=leak/' \
   "$tmp/serial-pass.log" >"$tmp/serial-argv.log"
@@ -203,17 +215,17 @@ if [[ "$status" -eq 0 ]]; then
 fi
 grep -q 'ECHEC AGENTIC_OS_EMPEROR_IA_CURL_ARGV' "$tmp/argv.txt"
 
-sed 's/AGENTIC_OS_EMPEROR_IA_RESTARTED=active/AGENTIC_OS_EMPEROR_IA_RESTARTED=inactive/' \
+sed 's/AGENTIC_OS_EMPEROR_IA_UNIT_AFTER_HEALTH=active/AGENTIC_OS_EMPEROR_IA_UNIT_AFTER_HEALTH=inactive/' \
   "$tmp/serial-pass.log" >"$tmp/serial-restart.log"
 set +e
 AGENTIC_EXPECT_EFI=absent bash "$ROOT/tests/smoke-check.sh" "$tmp/serial-restart.log" "$tmp/restart.txt"
 status=$?
 set -e
 if [[ "$status" -eq 0 ]]; then
-  echo "le contrôle aurait dû échouer quand /health ne confirme pas la relance" >&2
+  echo "le contrôle aurait dû échouer quand l'unité n'est pas active après /health" >&2
   exit 1
 fi
-grep -q 'ECHEC AGENTIC_OS_EMPEROR_IA_RESTARTED' "$tmp/restart.txt"
+grep -q 'ECHEC AGENTIC_OS_EMPEROR_IA_UNIT_AFTER_HEALTH' "$tmp/restart.txt"
 
 cat >"$tmp/serial-noci.log" <<'EOF'
 AGENTIC_OS_BOOT_MARKER

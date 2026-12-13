@@ -41,7 +41,12 @@ SYSTEM = (
     "paquets_installes pour les paquets installés. "
     "recherche_fichiers pour chercher un fichier dans le dossier personnel. "
     "Les outils d'écriture seulement si l'utilisateur demande une modification. "
-    "N'invente pas de chiffres : sers-toi du résultat de l'outil."
+    "N'invente pas de chiffres : sers-toi du résultat de l'outil. "
+    "Si le résultat dit « échec », l'action n'a pas eu lieu : dis l'échec et le code, "
+    "et n'annonce pas un succès. "
+    "Si le résultat dit que l'action a été annulée à la demande de l'utilisateur, répète-le. "
+    "Si le résultat dit qu'il n'y a pas de terminal, dis que l'action a été refusée "
+    "parce qu'il n'y a pas de terminal."
 )
 PKG_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]{0,63}$")
 FIND_RE = re.compile(r"^[A-Za-z0-9._*+-]{1,64}$")
@@ -59,7 +64,19 @@ class CliError(Exception):
     """Erreur montrée à l'utilisateur, sans trace."""
 
 
+class CommandFailed(Exception):
+    """Commande d'écriture terminée par un code non nul."""
+
+    def __init__(self, code: int, detail: str) -> None:
+        self.code = code
+        self.detail = detail
+        super().__init__(detail)
+
+
 def share_dir() -> Path:
+    override = os.environ.get("EMPEROR_IA_SHARE")
+    if override:
+        return Path(override)
     installed = Path("/usr/share/emperor-ia")
     if (installed / "models.pin").is_file():
         return installed
@@ -318,12 +335,15 @@ def valid_percent(value: object) -> bool:
     return 0 <= value <= 100
 
 
-def read_confirmation(stdin: io.TextIOBase) -> bool:
+def read_confirmation(stdin: io.TextIOBase) -> str:
+    """oui, non, ou sans-terminal."""
     if not stdin.isatty():
         print("Confirmation refusée : le terminal n'est pas interactif.", file=sys.stderr)
-        return False
+        return "sans-terminal"
     line = stdin.readline()
-    return line.strip().lower() == "oui"
+    if line.strip().lower() == "oui":
+        return "oui"
+    return "non"
 
 
 def current_user() -> str:
@@ -343,7 +363,7 @@ def log_write(tool: str, args: str, decision: str, result: str) -> None:
         subprocess.run(["logger", "-t", "emperor-ia", "--", line], check=False)
 
 
-def run_cmd(argv: list[str], timeout: int = 30) -> str:
+def run_cmd(argv: list[str], timeout: int = 30, check: bool = False) -> str:
     try:
         proc = subprocess.run(
             argv,
@@ -353,13 +373,18 @@ def run_cmd(argv: list[str], timeout: int = 30) -> str:
             timeout=timeout,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
+        if check:
+            raise CommandFailed(127, f"commande indisponible : {exc}") from exc
         return f"commande indisponible : {exc}"
     text = proc.stdout or ""
     if proc.stderr:
         text = f"{text}\n{proc.stderr}" if text else proc.stderr
     text = text.strip()
     if proc.returncode != 0:
-        return text or f"code {proc.returncode}"
+        message = text or f"code {proc.returncode}"
+        if check:
+            raise CommandFailed(proc.returncode, message)
+        return message
     return text or "ok"
 
 
@@ -501,13 +526,20 @@ def describe_write(name: str, args: dict[str, object]) -> str:
     return name
 
 
+def privileged_helper() -> Path:
+    override = os.environ.get("EMPEROR_IA_PRIVILEGED")
+    if override:
+        return Path(override)
+    return Path("/usr/libexec/emperor-ia/privileged")
+
+
 def run_privileged(argv: list[str]) -> str:
-    helper = "/usr/libexec/emperor-ia/privileged"
-    if not Path(helper).is_file():
-        return "aide d'administration introuvable"
+    helper = privileged_helper()
+    if not helper.is_file():
+        raise CommandFailed(127, "aide d'administration introuvable")
     if shutil.which("pkexec") is None:
-        return "pkexec est absent"
-    return run_cmd(["pkexec", helper, *argv], timeout=900)
+        raise CommandFailed(127, "pkexec est absent")
+    return run_cmd(["pkexec", str(helper), *argv], timeout=900, check=True)
 
 
 def tool_install(args: dict[str, object]) -> str:
@@ -641,18 +673,34 @@ def dispatch(name: str, args: dict[str, object]) -> str:
         action = describe_write(name, args)
         print(f"Action d'écriture : {action}", file=sys.stderr)
         print("Tapez oui pour confirmer.", file=sys.stderr)
-        accepted = read_confirmation(sys.stdin)
-        decision = "oui" if accepted else "non"
+        answer = read_confirmation(sys.stdin)
         encoded = json.dumps(args, ensure_ascii=False, sort_keys=True)
-        if not accepted:
-            log_write(name, encoded, decision, "refus")
-            return "action refusée : confirmation absente ou terminal non interactif"
+        if answer == "sans-terminal":
+            log_write(name, encoded, "non", "refus")
+            return (
+                "action refusée : il n'y a pas de terminal. "
+                "L'action n'a pas été exécutée."
+            )
+        if answer != "oui":
+            log_write(name, encoded, "non", "refus")
+            return (
+                "action annulée à la demande de l'utilisateur. "
+                "Rien n'a été modifié."
+            )
         try:
             result = str(TOOLS[name](args))
+        except CommandFailed as exc:
+            log_write(name, encoded, "oui", "echec")
+            detail = exc.detail.strip()
+            extra = f" {detail}" if detail else ""
+            return (
+                f"échec : la commande s'est terminée avec le code {exc.code}. "
+                f"L'action n'a pas été effectuée.{extra}"
+            )
         except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
-            log_write(name, encoded, decision, "erreur")
+            log_write(name, encoded, "oui", "erreur")
             return f"erreur : {exc}"
-        log_write(name, encoded, decision, "ok")
+        log_write(name, encoded, "oui", "ok")
         return result
     try:
         return str(TOOLS[name](args))
@@ -792,13 +840,40 @@ def default_model_dir() -> Path:
     return Path.home() / ".local/share/emperor-ia/models"
 
 
+def selected_model() -> tuple[str, Path]:
+    """Même choix que start-server : EMPEROR_IA_MODEL, sinon le GGUF livré."""
+    override = os.environ.get("EMPEROR_IA_MODEL")
+    if override:
+        path = Path(override)
+        return (path.name or "fixe"), path
+    pins = load_pins()
+    ident = choose_model_id(mem_total_kib())
+    filename = str(pins[ident]["filename"])
+    return ident, share_dir() / "models" / filename
+
+
+def model_status_lines() -> list[str]:
+    ident, model = selected_model()
+    lines = [f"fichier={model}"]
+    if model.is_symlink() or not model.is_file():
+        lines.append("modele=absent")
+        lines.append("sha=absent")
+        return lines
+    digest = sha256_file(model)
+    pins = load_pins()
+    matched = any(str(spec["sha256"]) == digest for spec in pins.values())
+    lines.append(f"modele={ident}")
+    lines.append("sha=ok" if matched else "sha=bad")
+    return lines
+
+
 def command_status() -> int:
     host, port, ctx = load_server()
-    model = default_model_dir() / "active.gguf"
     print(f"hote={host}")
     print(f"port={port}")
     print(f"contexte={ctx}")
-    print(f"modele={'present' if model.is_file() else 'absent'}")
+    for line in model_status_lines():
+        print(line)
     url = f"http://{host}:{port}/health"
     headers = {}
     try:
@@ -830,9 +905,12 @@ def self_test() -> int:
     check(valid_find("*.txt"), "motif simple refusé")
     check(not valid_find("../passwd"), "traversée acceptée")
     check(not valid_find("/etc/passwd"), "chemin absolu accepté")
-    check(not read_confirmation(io.StringIO("oui\n")), "un tube a confirmé une écriture")
-    check(not read_confirmation(io.StringIO("non\n")), "non accepté")
-    check(not read_confirmation(io.StringIO("")), "entrée vide acceptée")
+    check(read_confirmation(io.StringIO("oui\n")) == "sans-terminal", "un tube a confirmé une écriture")
+    check(read_confirmation(io.StringIO("non\n")) == "sans-terminal", "un tube a été pris pour une réponse")
+    check(read_confirmation(io.StringIO("")) == "sans-terminal", "entrée vide acceptée")
+    check("annulée à la demande de l'utilisateur" in SYSTEM, "consigne d'annulation absente")
+    check("il n'y a pas de terminal" in SYSTEM, "consigne sans terminal absente")
+    check("n'annonce pas un succès" in SYSTEM, "consigne d'échec absente")
     home = Path(os.environ.get("TMPDIR", "/tmp")) / f"emperor-ia-home-{os.getpid()}"
     home.mkdir()
     previous_home = os.environ.get("HOME")
@@ -849,8 +927,12 @@ def self_test() -> int:
         else:
             os.environ["HOME"] = previous_home
         shutil.rmtree(home, ignore_errors=True)
-    check(refused.startswith("action refusée"), "stdin vide a autorisé une écriture")
-    check("decision=non" in journal, "decision=non absent du journal")
+    check(
+        refused.startswith("action refusée : il n'y a pas de terminal"),
+        "stdin vide a autorisé une écriture",
+    )
+    check("annulée à la demande" not in refused, "un tube a été lu comme un refus de l'utilisateur")
+    check("decision=non" in journal and "result=refus" in journal, "decision=non absent du journal")
     try:
         master, slave = pty.openpty()
     except OSError as exc:
@@ -859,10 +941,75 @@ def self_test() -> int:
         os.write(master, b"oui\n")
         tty = os.fdopen(slave, "r", buffering=1)
         try:
-            check(tty.isatty() and read_confirmation(tty), "oui sur un terminal refusé")
+            check(tty.isatty() and read_confirmation(tty) == "oui", "oui sur un terminal refusé")
         finally:
             tty.close()
             os.close(master)
+        master, slave = pty.openpty()
+        os.write(master, b"non\n")
+        tty = os.fdopen(slave, "r", buffering=1)
+        home_non = Path(os.environ.get("TMPDIR", "/tmp")) / f"emperor-ia-home-non-{os.getpid()}"
+        home_non.mkdir()
+        os.environ["HOME"] = str(home_non)
+        previous_stdin = sys.stdin
+        sys.stdin = tty
+        try:
+            cancelled = dispatch("installer_paquet", {"nom": "hello"})
+            journal_non = (home_non / ".local/share/emperor-ia/actions.log").read_text(encoding="utf-8")
+        finally:
+            sys.stdin = previous_stdin
+            tty.close()
+            os.close(master)
+            shutil.rmtree(home_non, ignore_errors=True)
+        check(
+            cancelled.startswith("action annulée à la demande de l'utilisateur"),
+            f"non sur un terminal : {cancelled}",
+        )
+        check("pas de terminal" not in cancelled, "un non a été lu comme une absence de terminal")
+        check("decision=non" in journal_non and "result=refus" in journal_non, "journal du non")
+        home_fail = Path(os.environ.get("TMPDIR", "/tmp")) / f"emperor-ia-home-fail-{os.getpid()}"
+        home_fail.mkdir()
+        bindir = home_fail / "bin"
+        bindir.mkdir()
+        fake_pkexec = bindir / "pkexec"
+        fake_pkexec.write_text(
+            "#!/bin/sh\n"
+            "echo 'Error executing command as another user: Not authorized' >&2\n"
+            "exit 127\n",
+            encoding="utf-8",
+        )
+        fake_pkexec.chmod(0o755)
+        fake_helper = home_fail / "privileged"
+        fake_helper.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        fake_helper.chmod(0o755)
+        os.environ["HOME"] = str(home_fail)
+        os.environ["EMPEROR_IA_PRIVILEGED"] = str(fake_helper)
+        previous_path = os.environ.get("PATH", "")
+        os.environ["PATH"] = str(bindir) + os.pathsep + previous_path
+        master, slave = pty.openpty()
+        os.write(master, b"oui\n")
+        tty = os.fdopen(slave, "r", buffering=1)
+        sys.stdin = tty
+        try:
+            failed = dispatch("installer_paquet", {"nom": "hello"})
+            journal_fail = (home_fail / ".local/share/emperor-ia/actions.log").read_text(encoding="utf-8")
+        finally:
+            sys.stdin = previous_stdin
+            tty.close()
+            os.close(master)
+            os.environ["PATH"] = previous_path
+            os.environ.pop("EMPEROR_IA_PRIVILEGED", None)
+            shutil.rmtree(home_fail, ignore_errors=True)
+        check(failed.startswith("échec :"), f"échec non signalé : {failed}")
+        check("code 127" in failed, f"code de sortie absent : {failed}")
+        check("Not authorized" in failed, f"texte pkexec absent : {failed}")
+        check("result=echec" in journal_fail, f"journal : {journal_fail}")
+        check("result=ok" not in journal_fail, "un échec a été journalisé ok")
+        check("decision=oui" in journal_fail, "la confirmation n'est pas dans le journal")
+        if previous_home is None:
+            os.environ.pop("HOME", None)
+        else:
+            os.environ["HOME"] = previous_home
     check("Hors ligne" in OFFLINE_MSG, "message hors ligne absent")
     check("emperor-ia setup" in OFFLINE_MSG, "la commande de reprise n'est pas citée")
     pins = load_pins()
@@ -887,9 +1034,59 @@ def self_test() -> int:
     check(dispatch("bash", {"cmd": "id"}) == "outil refusé : hors liste blanche", "shell hors liste")
     names = [item["function"]["name"] for item in tool_specs()]  # type: ignore[index]
     check("memoire_systeme" in names and "installer_paquet" in names, "outils manquants")
+    share = Path(os.environ.get("TMPDIR", "/tmp")) / f"emperor-ia-share-{os.getpid()}"
+    model_dir = share / "models"
+    model_dir.mkdir(parents=True)
+    blob_a = b"gguf-test-4b"
+    blob_b = b"gguf-test-17"
+    (model_dir / "a.gguf").write_bytes(blob_a)
+    (model_dir / "b.gguf").write_bytes(blob_b)
+    sha_a = hashlib.sha256(blob_a).hexdigest()
+    sha_b = hashlib.sha256(blob_b).hexdigest()
+    (share / "models.pin").write_text(
+        f"4b\thttps://example.invalid/a\t{sha_a}\t{len(blob_a)}\ta.gguf\n"
+        f"1.7b\thttps://example.invalid/b\t{sha_b}\t{len(blob_b)}\tb.gguf\n",
+        encoding="utf-8",
+    )
+    previous_share = os.environ.get("EMPEROR_IA_SHARE")
+    previous_model_env = os.environ.get("EMPEROR_IA_MODEL")
+    os.environ["EMPEROR_IA_SHARE"] = str(share)
+    os.environ.pop("EMPEROR_IA_MODEL", None)
+    try:
+        ident = choose_model_id(mem_total_kib())
+        lines = model_status_lines()
+        selected_name = "a.gguf" if ident == "4b" else "b.gguf"
+        selected = model_dir / selected_name
+        check(f"modele={ident}" in lines, f"modèle livré non annoncé : {lines}")
+        check("sha=ok" in lines, f"sha du modèle livré : {lines}")
+        check("modele=absent" not in lines, f"modèle livré annoncé absent : {lines}")
+        check(f"fichier={selected}" in lines, f"fichier livré : {lines}")
+        selected.write_bytes(b"corrompu")
+        bad_lines = model_status_lines()
+        check(f"modele={ident}" in bad_lines, f"identité perdue : {bad_lines}")
+        check("sha=bad" in bad_lines, f"sha faux accepté : {bad_lines}")
+        selected.unlink()
+        missing = model_status_lines()
+        check("modele=absent" in missing and "sha=absent" in missing, f"fichier absent : {missing}")
+        link = model_dir / "lien.gguf"
+        link.symlink_to(selected_name)
+        os.environ["EMPEROR_IA_MODEL"] = str(link)
+        linked = model_status_lines()
+        check("modele=absent" in linked, f"un lien a été accepté : {linked}")
+    finally:
+        if previous_share is None:
+            os.environ.pop("EMPEROR_IA_SHARE", None)
+        else:
+            os.environ["EMPEROR_IA_SHARE"] = previous_share
+        if previous_model_env is None:
+            os.environ.pop("EMPEROR_IA_MODEL", None)
+        else:
+            os.environ["EMPEROR_IA_MODEL"] = previous_model_env
+        shutil.rmtree(share, ignore_errors=True)
     if failures:
         print("\n".join(failures), file=sys.stderr)
         return 1
+    print("preuve assistant: echec=127, annulation utilisateur, refus sans terminal, sha du modèle livré")
     print("emperor-ia self-test ok")
     return 0
 

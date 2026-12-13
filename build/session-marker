@@ -64,10 +64,11 @@ run_probes() {
 }
 
 # /health puis l'état réel de l'unité. Le serveur n'est ni arrêté ni relancé.
+# Le champ est l'état is-active après ce GET, pas une relance.
 release_assistant() {
   ia_user=$(ps -eo user=,comm= | awk '$2=="xfce4-session" || $2=="xfce4-panel" {print $1; exit}')
   if [ -z "$ia_user" ] || [ "$ia_user" = root ]; then
-    emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=no-user"
+    emit "AGENTIC_OS_EMPEROR_IA_UNIT_AFTER_HEALTH=no-user"
     return
   fi
   ia_uid=$(id -u "$ia_user")
@@ -84,9 +85,9 @@ release_assistant() {
   state=$(runuser -u "$ia_user" -- env XDG_RUNTIME_DIR="/run/user/$ia_uid" \
     systemctl --user is-active emperor-ia-server.service 2>/dev/null || true)
   if [ "$healthy" -eq 1 ]; then
-    emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=${state:-inactive}"
+    emit "AGENTIC_OS_EMPEROR_IA_UNIT_AFTER_HEALTH=${state:-inactive}"
   else
-    emit "AGENTIC_OS_EMPEROR_IA_RESTARTED=${state:-unhealthy}"
+    emit "AGENTIC_OS_EMPEROR_IA_UNIT_AFTER_HEALTH=${state:-unhealthy}"
   fi
 }
 

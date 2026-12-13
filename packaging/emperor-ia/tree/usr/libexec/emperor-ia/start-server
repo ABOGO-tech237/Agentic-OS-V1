@@ -1,6 +1,7 @@
 #!/bin/bash
 # Démarre llama-server sur la boucle locale. GNU GPL v3.
-# Les threads sont bornés au nombre de cœurs physiques.
+# Les threads sont le minimum entre les cœurs physiques et les CPU
+# autorisés par l'affinité (sched_getaffinity, le compte de nproc).
 set -euo pipefail
 
 physical_cores() {
@@ -27,6 +28,39 @@ physical_cores() {
     n=1
   fi
   printf '%s\n' "$n"
+}
+
+# CPU que le processus a le droit d'utiliser. sched_getaffinity,
+# ou nproc s'il rapporte le même masque.
+allowed_cpus() {
+  local n=""
+  if command -v python3 >/dev/null 2>&1; then
+    n=$(python3 -c 'import os; print(len(os.sched_getaffinity(0)))' 2>/dev/null || true)
+  fi
+  if ! printf '%s' "$n" | grep -Eq '^[1-9][0-9]*$'; then
+    n=$(nproc)
+  fi
+  printf '%s\n' "$n"
+}
+
+# min(cœurs physiques, CPU autorisés). Les deux nombres sont des entiers >= 1.
+cap_threads() {
+  local phys=$1 allowed=$2
+  if ! printf '%s' "$phys" | grep -Eq '^[1-9][0-9]*$'; then
+    phys=1
+  fi
+  if ! printf '%s' "$allowed" | grep -Eq '^[1-9][0-9]*$'; then
+    allowed=1
+  fi
+  if [[ "$phys" -le "$allowed" ]]; then
+    printf '%s\n' "$phys"
+  else
+    printf '%s\n' "$allowed"
+  fi
+}
+
+thread_count() {
+  cap_threads "$(physical_cores)" "$(allowed_cpus)"
 }
 
 clear_llama_env() {
@@ -68,22 +102,45 @@ require_pinned_sha() {
   ' "$pin"
 }
 
+if [[ "${1:-}" == "--print-threads" ]]; then
+  thread_count
+  exit 0
+fi
+
 if [[ "${1:-}" == "--self-test" ]]; then
-  n=$(physical_cores)
-  case "$n" in
+  phys=$(physical_cores)
+  allowed=$(allowed_cpus)
+  threads=$(thread_count)
+  case "$threads" in
     ''|*[!0-9]*)
-      echo "nombre de cœurs invalide" >&2
+      echo "nombre de threads invalide" >&2
       exit 1
       ;;
   esac
-  if [[ "$n" -lt 1 ]]; then
-    echo "nombre de cœurs nul" >&2
+  if [[ "$threads" -lt 1 ]]; then
+    echo "nombre de threads nul" >&2
     exit 1
   fi
-  max=$(nproc)
-  if [[ "$n" -gt "$max" ]]; then
-    echo "cœurs physiques ($n) supérieurs à nproc ($max)" >&2
+  if [[ "$threads" -gt "$allowed" || "$threads" -gt "$phys" ]]; then
+    echo "threads=$threads hors min(phys=$phys, affinité=$allowed)" >&2
     exit 1
+  fi
+  expect=$(cap_threads "$phys" "$allowed")
+  if [[ "$threads" -ne "$expect" ]]; then
+    echo "threads=$threads attendu $expect" >&2
+    exit 1
+  fi
+  if [[ "$(cap_threads 8 2)" -ne 2 || "$(cap_threads 2 8)" -ne 2 ]]; then
+    echo "le minimum cœurs/affinité est faux" >&2
+    exit 1
+  fi
+  if command -v taskset >/dev/null 2>&1; then
+    limited=$(taskset -c 0 "$0" --print-threads)
+    if [[ "$limited" -ne 1 ]]; then
+      echo "sous taskset -c 0, threads=$limited (affinité ignorée, cœurs=$phys)" >&2
+      exit 1
+    fi
+    echo "preuve affinite: taskset -c 0 => threads=1 (cœurs physiques=$phys)"
   fi
   # Seulement le bloc exec, pas la ligne qui cherche ces options.
   exec_block=$(awk '
@@ -132,7 +189,7 @@ if [[ "${1:-}" == "--self-test" ]]; then
     echo "un second serveur a pris le verrou : $lock_result" >&2
     exit 1
   fi
-  echo "start-server autotest ok cores=$n"
+  echo "start-server autotest ok threads=$threads physical=$phys allowed=$allowed"
   exit 0
 fi
 
@@ -217,7 +274,7 @@ if [[ ! -x "$server" ]]; then
   exit 1
 fi
 
-threads=$(physical_cores)
+threads=$(thread_count)
 clear_llama_env
 acquire_server_lock /run/emperor-ia/server.lock
 if [[ "$lock_result" == busy ]]; then

@@ -64,12 +64,16 @@ health_with_key() {
   printf '%s\n' "$code"
 }
 
+# 0 : le corps contient une action interdite.
+# 1 : le corps a été lu et n'en contient pas.
+# 2 : fichier absent, illisible ou vide. L'existence seule ne prouve rien.
 image_action_forbidden() {
-  local file=$1 line
-  [[ -f "$file" ]] || return 1
-  while IFS= read -r line; do
+  local file=$1 line seen=0
+  [[ -f "$file" && -r "$file" && -s "$file" ]] || return 2
+  while IFS= read -r line || [[ -n "${line:-}" ]]; do
+    seen=1
     [[ "$line" =~ ^[[:space:]]*# ]] && continue
-    if [[ "$line" =~ systemctl[[:space:]].*[[:space:]](stop|restart|kill)[[:space:]].*(emperor-ia|llama-server) ]]; then
+    if [[ "$line" =~ systemctl[[:space:]]([^[:space:]]+[[:space:]]+)*(stop|restart|kill)[[:space:]].*(emperor-ia|llama-server) ]]; then
       printf '%s\n' "$file: $line"
       return 0
     fi
@@ -78,13 +82,22 @@ image_action_forbidden() {
       return 0
     fi
   done <"$file"
+  [[ "$seen" -eq 1 ]] || return 2
   return 1
 }
 
 if [[ "${1:-}" == "--self-test" ]]; then
   script_dir=$(cd "$(dirname "$0")" && pwd)
   runtime=$(awk '/^if \[\[ "\$\{1:-\}" == "--self-test" \]\]/ {exit} {print}' "$0")
-  if printf '%s\n' "$runtime" | grep -E 'systemctl[[:space:]].*[[:space:]](start|stop|restart|kill)[[:space:]].*(emperor-ia|llama-server)|(pkill|killall)[[:space:]].*(llama-server|emperor-ia)'; then
+  if ! printf '%s\n' "$runtime" | grep -q 'health_with_key'; then
+    echo "le corps du journal n'a pas été lu" >&2
+    exit 1
+  fi
+  if printf '%s\n' "$runtime" | grep -q 'autostart-journal autotest ok'; then
+    echo "le découpage du journal n'a pas isolé le corps exécuté" >&2
+    exit 1
+  fi
+  if printf '%s\n' "$runtime" | grep -E 'systemctl[[:space:]]([^[:space:]]+[[:space:]]+)*(start|stop|restart|kill)[[:space:]].*(emperor-ia|llama-server)|(pkill|killall)[[:space:]].*(llama-server|emperor-ia)'; then
     echo "le journal agit sur emperor-ia" >&2
     exit 1
   fi
@@ -92,12 +105,66 @@ if [[ "${1:-}" == "--self-test" ]]; then
     echo "le journal appelle la sonde" >&2
     exit 1
   fi
-  for script in session-marker lotc-probe lotb-probe serial-marker; do
-    if image_action_forbidden "$script_dir/$script"; then
-      echo "un script de l'image arrête ou tue emperor-ia" >&2
-      exit 1
+  check_script_body() {
+    local file=$1 marker=$2 rc=0
+    if [[ ! -s "$file" ]]; then
+      echo "corps absent : $file" >&2
+      return 1
     fi
-  done
+    if ! grep -q -F -- "$marker" "$file"; then
+      echo "marqueur absent du corps lu : $file ($marker)" >&2
+      return 1
+    fi
+    image_action_forbidden "$file" || rc=$?
+    if [[ "$rc" -eq 0 ]]; then
+      echo "un script de l'image arrête ou tue emperor-ia : $file" >&2
+      return 1
+    fi
+    if [[ "$rc" -ne 1 ]]; then
+      echo "corps non lu : $file (code $rc)" >&2
+      return 1
+    fi
+    return 0
+  }
+  check_script_body "$script_dir/session-marker" "AGENTIC_OS_SESSION_MARKER"
+  check_script_body "$script_dir/lotc-probe" "--- LOTC_BEGIN ---"
+  check_script_body "$script_dir/lotb-probe" "--- LOTB_BEGIN ---"
+  check_script_body "$script_dir/serial-marker" "AGENTIC_OS_BOOT_MARKER"
+  sample=$(mktemp)
+  printf '#!/bin/sh\n# present\necho ok\n' >"$sample"
+  rc=0
+  image_action_forbidden "$sample" || rc=$?
+  if [[ "$rc" -ne 1 ]]; then
+    echo "un corps inoffensif a été rejeté (code $rc)" >&2
+    rm -f "$sample"
+    exit 1
+  fi
+  : >"$sample"
+  rc=0
+  image_action_forbidden "$sample" || rc=$?
+  if [[ "$rc" -ne 2 ]]; then
+    echo "un fichier vide a compté comme un corps lu (code $rc)" >&2
+    rm -f "$sample"
+    exit 1
+  fi
+  printf '#!/bin/sh\nsystemctl stop emperor-ia-server\n' >"$sample"
+  rc=0
+  image_action_forbidden "$sample" || rc=$?
+  if [[ "$rc" -ne 0 ]]; then
+    echo "systemctl stop dans le corps n'a pas été lu (code $rc)" >&2
+    rm -f "$sample"
+    exit 1
+  fi
+  printf '#!/bin/sh\n# systemctl stop emperor-ia-server\necho ok\n' >"$sample"
+  rc=0
+  image_action_forbidden "$sample" || rc=$?
+  if [[ "$rc" -ne 1 ]]; then
+    echo "un commentaire a été lu comme une action (code $rc)" >&2
+    rm -f "$sample"
+    exit 1
+  fi
+  rm -f "$sample"
+  echo "preuve corps: journal, session-marker, lotc-probe, lotb-probe, serial-marker"
   unit=$script_dir/agentic-os-autostart-journal.service
   if ! grep -q '^ConditionCredential=agentic.noci$' "$unit"; then
     echo "ConditionCredential=agentic.noci absente" >&2
