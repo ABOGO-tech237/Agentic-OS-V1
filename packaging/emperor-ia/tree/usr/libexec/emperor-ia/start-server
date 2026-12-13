@@ -154,6 +154,23 @@ if [[ "${1:-}" == "--self-test" ]]; then
       exit 1
     fi
   done
+  if ! grep -q '^threads=$(thread_count)$' "$0"; then
+    echo "la ligne threads=\$(thread_count) est absente" >&2
+    exit 1
+  fi
+  if ! printf '%s\n' "$exec_block" | grep -q -F -- '-t "$threads"'; then
+    echo "l'exec n'utilise pas -t \"\$threads\"" >&2
+    exit 1
+  fi
+  if ! printf '%s\n' "$exec_block" | grep -q -F -- '--threads-batch "$threads"'; then
+    echo "l'exec n'utilise pas --threads-batch \"\$threads\"" >&2
+    exit 1
+  fi
+  if grep -q '^threads=$(physical_cores)$' "$0"; then
+    echo "les threads ignorent l'affinité" >&2
+    exit 1
+  fi
+  echo "preuve exec: threads=\$(thread_count) puis -t \"\$threads\""
   tmp=$(mktemp -d)
   printf 'abc' >"$tmp/model"
   good=$(sha256sum -- "$tmp/model" | awk '{print $1}')

@@ -46,7 +46,9 @@ SYSTEM = (
     "et n'annonce pas un succès. "
     "Si le résultat dit que l'action a été annulée à la demande de l'utilisateur, répète-le. "
     "Si le résultat dit qu'il n'y a pas de terminal, dis que l'action a été refusée "
-    "parce qu'il n'y a pas de terminal."
+    "parce qu'il n'y a pas de terminal. "
+    "Si le résultat dit que l'action est interrompue et que l'état est inconnu, "
+    "dis-le ainsi : apt a pu commencer. N'annonce ni un succès ni que rien n'a été fait."
 )
 PKG_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]{0,63}$")
 FIND_RE = re.compile(r"^[A-Za-z0-9._*+-]{1,64}$")
@@ -73,10 +75,30 @@ class CommandFailed(Exception):
         super().__init__(detail)
 
 
+class CommandInterrupted(Exception):
+    """Délai dépassé : la commande a pu modifier le système."""
+
+    def __init__(self, detail: str) -> None:
+        self.detail = detail
+        super().__init__(detail)
+
+
+_command_runner = None
+
+
+def in_test_or_bench() -> bool:
+    return os.environ.get("EMPEROR_IA_MODE") in {"self-test", "bench"}
+
+
+def _runner_active() -> bool:
+    return _command_runner is not None and in_test_or_bench()
+
+
 def share_dir() -> Path:
-    override = os.environ.get("EMPEROR_IA_SHARE")
-    if override:
-        return Path(override)
+    if in_test_or_bench():
+        override = os.environ.get("EMPEROR_IA_SHARE")
+        if override:
+            return Path(override)
     installed = Path("/usr/share/emperor-ia")
     if (installed / "models.pin").is_file():
         return installed
@@ -365,14 +387,21 @@ def log_write(tool: str, args: str, decision: str, result: str) -> None:
 
 def run_cmd(argv: list[str], timeout: int = 30, check: bool = False) -> str:
     try:
-        proc = subprocess.run(
-            argv,
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
+        if _runner_active():
+            proc = _command_runner(argv, timeout)
+        else:
+            proc = subprocess.run(
+                argv,
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+    except subprocess.TimeoutExpired as exc:
+        if check:
+            raise CommandInterrupted("le délai de la commande est dépassé") from exc
+        return "commande interrompue : délai dépassé"
+    except OSError as exc:
         if check:
             raise CommandFailed(127, f"commande indisponible : {exc}") from exc
         return f"commande indisponible : {exc}"
@@ -527,19 +556,23 @@ def describe_write(name: str, args: dict[str, object]) -> str:
 
 
 def privileged_helper() -> Path:
-    override = os.environ.get("EMPEROR_IA_PRIVILEGED")
-    if override:
-        return Path(override)
+    if in_test_or_bench():
+        override = os.environ.get("EMPEROR_IA_PRIVILEGED")
+        if override:
+            return Path(override)
     return Path("/usr/libexec/emperor-ia/privileged")
 
 
 def run_privileged(argv: list[str]) -> str:
     helper = privileged_helper()
+    command = ["pkexec", str(helper), *argv]
+    if _runner_active():
+        return run_cmd(command, timeout=900, check=True)
     if not helper.is_file():
         raise CommandFailed(127, "aide d'administration introuvable")
     if shutil.which("pkexec") is None:
         raise CommandFailed(127, "pkexec est absent")
-    return run_cmd(["pkexec", str(helper), *argv], timeout=900, check=True)
+    return run_cmd(command, timeout=900, check=True)
 
 
 def tool_install(args: dict[str, object]) -> str:
@@ -554,14 +587,14 @@ def tool_open(args: dict[str, object]) -> str:
     ident = str(args["identifiant"])
     if ident.endswith(".desktop"):
         ident = ident[: -len(".desktop")]
-    if shutil.which("gtk-launch"):
-        return run_cmd(["gtk-launch", ident], timeout=20)
+    if shutil.which("gtk-launch") or _runner_active():
+        return run_cmd(["gtk-launch", ident], timeout=20, check=True)
     if shutil.which("gio"):
         desktop = ident + ".desktop"
         for root in (Path("/usr/share/applications"), Path.home() / ".local/share/applications"):
             path = root / desktop
             if path.is_file():
-                return run_cmd(["gio", "launch", str(path)], timeout=20)
+                return run_cmd(["gio", "launch", str(path)], timeout=20, check=True)
     return "gtk-launch et gio sont absents"
 
 
@@ -570,14 +603,22 @@ def tool_volume(args: dict[str, object]) -> str:
     if isinstance(level, str):
         level = int(level)
     spec = f"{level}%"
-    if shutil.which("pactl"):
-        text = run_cmd(["pactl", "set-sink-volume", "@DEFAULT_SINK@", spec])
-        if not text.startswith("commande") and "code " not in text[:6]:
-            return f"volume {spec}"
-    if shutil.which("wpctl"):
-        text = run_cmd(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", spec])
-        if "code " not in text[:6]:
-            return f"volume {spec}"
+    last: CommandFailed | None = None
+    commands = (
+        ["pactl", "set-sink-volume", "@DEFAULT_SINK@", spec],
+        ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", spec],
+    )
+    for argv in commands:
+        if shutil.which(argv[0]) is None and not _runner_active():
+            continue
+        try:
+            run_cmd(argv, check=True)
+        except CommandFailed as exc:
+            last = exc
+            continue
+        return f"volume {spec}"
+    if last is not None:
+        raise last
     return "ni pactl ni wpctl n'a pu régler le volume"
 
 
@@ -689,6 +730,12 @@ def dispatch(name: str, args: dict[str, object]) -> str:
             )
         try:
             result = str(TOOLS[name](args))
+        except CommandInterrupted:
+            log_write(name, encoded, "oui", "inconnu")
+            return (
+                "action interrompue : le délai est dépassé. "
+                "L'état est inconnu, apt a pu commencer."
+            )
         except CommandFailed as exc:
             log_write(name, encoded, "oui", "echec")
             detail = exc.detail.strip()
@@ -890,6 +937,19 @@ def command_status() -> int:
 
 
 def self_test() -> int:
+    previous_mode = os.environ.get("EMPEROR_IA_MODE")
+    os.environ["EMPEROR_IA_MODE"] = "self-test"
+    try:
+        return _self_test_body()
+    finally:
+        if previous_mode is None:
+            os.environ.pop("EMPEROR_IA_MODE", None)
+        else:
+            os.environ["EMPEROR_IA_MODE"] = previous_mode
+
+
+def _self_test_body() -> int:
+    global _command_runner
     failures: list[str] = []
 
     def check(condition: bool, message: str) -> None:
@@ -969,41 +1029,59 @@ def self_test() -> int:
         check("decision=non" in journal_non and "result=refus" in journal_non, "journal du non")
         home_fail = Path(os.environ.get("TMPDIR", "/tmp")) / f"emperor-ia-home-fail-{os.getpid()}"
         home_fail.mkdir()
-        bindir = home_fail / "bin"
-        bindir.mkdir()
-        fake_pkexec = bindir / "pkexec"
-        fake_pkexec.write_text(
-            "#!/bin/sh\n"
-            "echo 'Error executing command as another user: Not authorized' >&2\n"
-            "exit 127\n",
-            encoding="utf-8",
-        )
-        fake_pkexec.chmod(0o755)
-        fake_helper = home_fail / "privileged"
-        fake_helper.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-        fake_helper.chmod(0o755)
+        desktop_dir = home_fail / ".local/share/applications"
+        desktop_dir.mkdir(parents=True)
+        (desktop_dir / "gedit.desktop").write_text("[Desktop Entry]\nName=Gedit\n", encoding="utf-8")
         os.environ["HOME"] = str(home_fail)
-        os.environ["EMPEROR_IA_PRIVILEGED"] = str(fake_helper)
-        previous_path = os.environ.get("PATH", "")
-        os.environ["PATH"] = str(bindir) + os.pathsep + previous_path
+        pkexec_step = {"n": 0}
+
+        def fake_runner(argv: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
+            name = Path(argv[0]).name
+            if name == "pkexec":
+                pkexec_step["n"] += 1
+                if pkexec_step["n"] == 1:
+                    return subprocess.CompletedProcess(argv, 127, "", "Not authorized")
+                if pkexec_step["n"] == 2:
+                    return subprocess.CompletedProcess(argv, 126, "", "cannot execute")
+                raise subprocess.TimeoutExpired(cmd=argv, timeout=timeout)
+            if name in {"gtk-launch", "gio", "pactl", "wpctl"}:
+                return subprocess.CompletedProcess(argv, 1, "", "échec simulé")
+            return subprocess.run(
+                argv,
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+
+        _command_runner = fake_runner
         master, slave = pty.openpty()
-        os.write(master, b"oui\n")
+        os.write(master, b"oui\n" * 5)
         tty = os.fdopen(slave, "r", buffering=1)
         sys.stdin = tty
         try:
-            failed = dispatch("installer_paquet", {"nom": "hello"})
+            failed_127 = dispatch("installer_paquet", {"nom": "hello"})
+            failed_126 = dispatch("installer_paquet", {"nom": "hello"})
+            interrupted = dispatch("installer_paquet", {"nom": "hello"})
+            failed_open = dispatch("ouvrir_application", {"identifiant": "gedit"})
+            failed_volume = dispatch("regler_volume", {"niveau": 40})
             journal_fail = (home_fail / ".local/share/emperor-ia/actions.log").read_text(encoding="utf-8")
         finally:
             sys.stdin = previous_stdin
             tty.close()
             os.close(master)
-            os.environ["PATH"] = previous_path
-            os.environ.pop("EMPEROR_IA_PRIVILEGED", None)
+            _command_runner = None
             shutil.rmtree(home_fail, ignore_errors=True)
-        check(failed.startswith("échec :"), f"échec non signalé : {failed}")
-        check("code 127" in failed, f"code de sortie absent : {failed}")
-        check("Not authorized" in failed, f"texte pkexec absent : {failed}")
-        check("result=echec" in journal_fail, f"journal : {journal_fail}")
+        check(failed_127.startswith("échec :"), f"127 non signalé : {failed_127}")
+        check("code 127" in failed_127 and "Not authorized" in failed_127, failed_127)
+        check(failed_126.startswith("échec :") and "code 126" in failed_126, failed_126)
+        check(interrupted.startswith("action interrompue"), interrupted)
+        check("état est inconnu" in interrupted, interrupted)
+        check("127" not in interrupted and "n'a pas été effectuée" not in interrupted, interrupted)
+        check(failed_open.startswith("échec :"), f"ouverture : {failed_open}")
+        check(failed_volume.startswith("échec :"), f"volume : {failed_volume}")
+        check(journal_fail.count("result=echec") >= 4, journal_fail)
+        check("result=inconnu" in journal_fail, journal_fail)
         check("result=ok" not in journal_fail, "un échec a été journalisé ok")
         check("decision=oui" in journal_fail, "la confirmation n'est pas dans le journal")
         if previous_home is None:
@@ -1051,27 +1129,51 @@ def self_test() -> int:
     previous_share = os.environ.get("EMPEROR_IA_SHARE")
     previous_model_env = os.environ.get("EMPEROR_IA_MODEL")
     os.environ["EMPEROR_IA_SHARE"] = str(share)
+    os.environ["EMPEROR_IA_PRIVILEGED"] = str(share / "pas-en-production")
+    os.environ.pop("EMPEROR_IA_MODE", None)
     os.environ.pop("EMPEROR_IA_MODEL", None)
+    check(share_dir() != share, f"SHARE agit hors test : {share_dir()}")
+    check(
+        privileged_helper() == Path("/usr/libexec/emperor-ia/privileged"),
+        f"PRIVILEGED agit hors test : {privileged_helper()}",
+    )
+    os.environ["EMPEROR_IA_MODE"] = "bench"
+    check(share_dir() == share, "le mode banc ignore SHARE")
+    os.environ["EMPEROR_IA_MODE"] = "self-test"
+    os.environ.pop("EMPEROR_IA_PRIVILEGED", None)
+
+    def capture_status() -> str:
+        buf = io.StringIO()
+        old_out = sys.stdout
+        sys.stdout = buf
+        try:
+            code = command_status()
+        finally:
+            sys.stdout = old_out
+        check(code == 0, "command_status a échoué")
+        return buf.getvalue()
+
     try:
         ident = choose_model_id(mem_total_kib())
-        lines = model_status_lines()
         selected_name = "a.gguf" if ident == "4b" else "b.gguf"
         selected = model_dir / selected_name
-        check(f"modele={ident}" in lines, f"modèle livré non annoncé : {lines}")
-        check("sha=ok" in lines, f"sha du modèle livré : {lines}")
-        check("modele=absent" not in lines, f"modèle livré annoncé absent : {lines}")
-        check(f"fichier={selected}" in lines, f"fichier livré : {lines}")
+        report = capture_status()
+        check(f"modele={ident}" in report, f"modèle livré non annoncé : {report}")
+        check("sha=ok" in report, f"sha du modèle livré : {report}")
+        check("modele=absent" not in report, f"modèle livré annoncé absent : {report}")
+        check(f"fichier={selected}" in report, f"fichier livré : {report}")
+        check("hote=127.0.0.1" in report and "port=8088" in report, report)
         selected.write_bytes(b"corrompu")
-        bad_lines = model_status_lines()
-        check(f"modele={ident}" in bad_lines, f"identité perdue : {bad_lines}")
-        check("sha=bad" in bad_lines, f"sha faux accepté : {bad_lines}")
+        bad_report = capture_status()
+        check(f"modele={ident}" in bad_report, f"identité perdue : {bad_report}")
+        check("sha=bad" in bad_report, f"sha faux accepté : {bad_report}")
         selected.unlink()
-        missing = model_status_lines()
+        missing = capture_status()
         check("modele=absent" in missing and "sha=absent" in missing, f"fichier absent : {missing}")
         link = model_dir / "lien.gguf"
         link.symlink_to(selected_name)
         os.environ["EMPEROR_IA_MODEL"] = str(link)
-        linked = model_status_lines()
+        linked = capture_status()
         check("modele=absent" in linked, f"un lien a été accepté : {linked}")
     finally:
         if previous_share is None:
@@ -1086,7 +1188,7 @@ def self_test() -> int:
     if failures:
         print("\n".join(failures), file=sys.stderr)
         return 1
-    print("preuve assistant: echec=127, annulation utilisateur, refus sans terminal, sha du modèle livré")
+    print("preuve assistant: echec=127, echec=126, interrompu=inconnu, ouvrir, volume, status")
     print("emperor-ia self-test ok")
     return 0
 

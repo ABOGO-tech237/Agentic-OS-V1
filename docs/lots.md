@@ -321,15 +321,15 @@ Branche `lot-b4`. Aucun fichier, aucun test et aucun paquet n'est retiré. La ma
 
 ### P3-1. Corps des scripts
 
-L'autotest de `build/autostart-journal` traitait un script voisin absent ou vide comme un succès : la fonction rendait « pas d'action interdite » sans avoir lu de corps. Elle rend maintenant trois codes. 0, le corps contient `systemctl stop|restart|kill` ou `pkill`/`killall` vers emperor-ia ou llama-server. 1, le corps a été lu et n'en contient pas. 2, le fichier est absent, illisible ou vide.
+L'autotest lit tout le fichier, y compris le journal lui-même. Seul le bloc borné par `AGENTIC_SCAN_SKIP_BEGIN` et `AGENTIC_SCAN_SKIP_END` est écarté : c'est le texte de l'autotest, pas le code qui s'exécute au boot. Le même découpage s'applique à `session-marker` et à `lotc-probe`, dont l'autotest tue un processus de test.
 
-L'autotest exige un marqueur lu dans chaque corps : `AGENTIC_OS_SESSION_MARKER` dans `session-marker`, `--- LOTC_BEGIN ---` dans `lotc-probe`, `--- LOTB_BEGIN ---` dans `lotb-probe`, `AGENTIC_OS_BOOT_MARKER` dans `serial-marker`. Le journal lui-même est coupé avant `--self-test`. Ce bloc doit contenir `health_with_key` et ne doit pas contenir la ligne `autostart-journal autotest ok`. Un fichier vide est refusé. Un fichier qui contient `systemctl stop emperor-ia-server` est détecté. Un commentaire qui cite la même commande ne l'est pas.
+Une ligne est refusée si elle lance `kill`, `pkill` ou `killall`, ou `systemctl stop|restart|kill`, vers emperor-ia ou llama-server. La cible peut être le nom, une variable (`stop "$var"`, `kill "$pid"`) ou une substitution (`kill "$(pgrep …)"`). Pour le journal, `systemctl start` vers ces services est refusé aussi. Six mutations du journal (ces trois formes, avant `AGENTIC_OS_SESSION_MARKER` et après la ligne T60) et `kill "$(pgrep -x llama-server)"` dans `session-marker` font sortir l'autotest avec le code 1.
 
 ### P3-2. Argv de curl
 
 L'ancien autotest lançait `sleep` et, s'il ne lisait pas `/proc/<pid>/cmdline`, classait l'échec comme une fuite. Le cas « la clé est dans l'argv » réussissait donc aussi quand rien n'avait été lu. La course a été vue 1 fois sur 300. De plus, `reply=$(observe_child …)` est un sous-shell : l'affectation de `argv_state` ne revenait pas au parent.
 
-`observe_child` lit maintenant la cmdline avec Python pendant que le processus est encore vivant. Le secret est dans un fichier 0600, pas dans l'argv de Python. Trois états : `clean` (cmdline lue, secret absent), `leak` (cmdline lue, secret présent), `unread` (rien lu, ce n'est pas une preuve). Le parent relit `$argv_report` après la substitution. L'autotest bloque curl sur un socket le temps de la lecture. Avec `-H @fichier`, la clé est absente de `/proc/<pid>/cmdline` et le chemin du fichier d'en-tête y est. Avec `-H "Authorization: Bearer …"`, la clé y est. `unread` ne compte pas comme `leak`.
+`observe_child` lit la cmdline avec Python pendant que le processus est encore vivant. Le secret est dans un fichier 0600, pas dans l'argv de Python. Trois états : `clean` (cmdline lue, secret absent), `leak` (cmdline lue, secret présent), `unread` (rien lu, ce n'est pas une preuve). Le parent passe par `merge_argv`, qui relit `$argv_report` après la substitution. L'autotest fait de même : il part de `argv_state=pending` et n'accepte `clean` ou `leak` qu'après `merge_argv`. Il bloque curl sur un socket. Avec `-H @fichier`, la clé est absente de `/proc/<pid>/cmdline` et le chemin du fichier d'en-tête y est. Avec `-H "Authorization: Bearer …"`, la clé y est.
 
 ### /slots
 
@@ -345,11 +345,13 @@ La phrase du lot B3 qui disait que `flock` ne voyait pas un verrou apt « pris a
 
 ### Assistant, essai natif de l'ISO
 
-`run_cmd` rendait le texte d'erreur sans regarder le code de sortie. `dispatch` journalisait alors `result=ok`, et le modèle annonçait une installation réussie. Une écriture privilégiée dont la commande quitte autrement que par 0 lève `CommandFailed`. Le journal reçoit `result=echec`. Le résultat d'outil commence par `échec` et cite le code. L'autotest simule un pkexec qui écrit `Not authorized` et quitte 127.
+`run_cmd` rendait le texte d'erreur sans regarder le code de sortie. `dispatch` journalisait alors `result=ok`. Une écriture dont la commande quitte autrement que par 0 lève `CommandFailed`. Le journal reçoit `result=echec`. Le résultat d'outil commence par `échec` et cite le code. Cela vaut pour pkexec, pour `ouvrir_application` et pour `regler_volume`. L'autotest injecte le lanceur en mémoire : codes 127 et 126, sans exécutable externe. Un délai dépassé n'est pas un code 127 : le résultat dit que l'action est interrompue et que l'état est inconnu, parce qu'apt a pu commencer. Le journal porte `result=inconnu`.
 
-`emperor-ia status` lisait `~/.local/share/emperor-ia/models/active.gguf` et écrivait `modele=absent` alors que le serveur utilise les GGUF de `/usr/share/emperor-ia/models/`. Le statut suit le même choix que `start-server` (`EMPEROR_IA_MODEL`, sinon 4B ou 1.7B selon `MemTotal`) et compare le SHA256 à `models.pin` (`sha=ok`, `sha=bad` ou `sha=absent`).
+`EMPEROR_IA_SHARE` et `EMPEROR_IA_PRIVILEGED` ne sont lus que si `EMPEROR_IA_MODE` vaut `self-test` ou `bench`.
 
-`start-server` comptait les cœurs physiques dans `/proc/cpuinfo` et échouait son autotest quand ce nombre dépassait `nproc` sous une limite d'affinité. Le nombre de threads est `min(cœurs physiques, len(sched_getaffinity))`. `nproc` sert si Python ne peut pas appeler l'appel système. L'autotest vérifie le minimum sur 8 et 2, et `taskset -c 0` doit donner 1.
+`emperor-ia status` passe par `command_status`. Il annonce le GGUF livré (ou `EMPEROR_IA_MODEL`) et `sha=ok`, `sha=bad` ou `sha=absent`.
+
+`start-server` prend `threads=$(thread_count)`, le minimum des cœurs physiques et de `sched_getaffinity`, et l'exec utilise `-t "$threads"`. L'autotest lit cette ligne. `taskset -c 0` donne 1 thread.
 
 Après `non` sur un terminal, le résultat d'outil est « action annulée à la demande de l'utilisateur ». Sans terminal, il est « action refusée : il n'y a pas de terminal ». Le modèle a la consigne de répéter ces phrases, et de ne pas annoncer un succès quand le résultat dit `échec`.
 

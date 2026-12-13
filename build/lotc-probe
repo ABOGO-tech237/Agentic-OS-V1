@@ -119,7 +119,11 @@ merge_argv() {
   got=$(tr -d '\n' <"$argv_report" 2>/dev/null || printf '%s' unread)
   case "$got" in
     leak) argv_state=leak ;;
-    clean) ;;
+    clean)
+      if [ "$argv_state" != leak ]; then
+        argv_state=clean
+      fi
+      ;;
     *)
       if [ "$argv_state" != leak ]; then
         argv_state=unread
@@ -161,6 +165,7 @@ listen_scope() {
 }
 
 if [ "${1:-}" = "--self-test" ]; then
+  # AGENTIC_SCAN_SKIP_BEGIN
   tmp=$(mktemp)
   printf '%s\n' '/usr/bin/llama-server (enforce)' 'emperor-ia (enforce)' >"$tmp"
   got=$(kernel_line /usr/bin/llama-server "$tmp")
@@ -259,10 +264,11 @@ PY
     rm -f "$hdr" "$portfile" "$argv_report" "$argv_cmdline"
     exit 1
   }
+  argv_state=pending
   reply=$(observe_child "$secret" \
     curl -sS -o /dev/null -w '%{http_code}' --max-time 5 \
     -H "@$hdr" "http://127.0.0.1:${held_port}/slots" || true)
-  argv_state=$(tr -d '\n' <"$argv_report" 2>/dev/null || printf '%s' unread)
+  merge_argv
   stop_hold
   if [ "$argv_state" != clean ]; then
     echo "argv de curl non prouvé ($argv_state, réponse ${reply:-vide})" >&2
@@ -288,10 +294,11 @@ PY
     rm -f "$hdr" "$portfile" "$argv_report" "$argv_cmdline"
     exit 1
   }
+  argv_state=pending
   reply=$(observe_child "$secret" \
     curl -sS -o /dev/null -w '%{http_code}' --max-time 5 \
     -H "Authorization: Bearer $secret" "http://127.0.0.1:${held_port}/slots" || true)
-  argv_state=$(tr -d '\n' <"$argv_report" 2>/dev/null || printf '%s' unread)
+  merge_argv
   stop_hold
   if [ "$argv_state" != leak ]; then
     echo "une clé passée à -H n'est pas vue dans /proc/<pid>/cmdline ($argv_state)" >&2
@@ -322,6 +329,7 @@ PY
   fi
   rm -f "$tmp"
   echo "lotc-probe autotest ok"
+  # AGENTIC_SCAN_SKIP_END
   exit 0
 fi
 
