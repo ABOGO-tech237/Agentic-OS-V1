@@ -350,10 +350,10 @@ else
   fi
   slots_auth=$(grep -m1 '^AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=' <<<"$lotc" || true)
   slots_auth_code=${slots_auth#AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=}
-  if printf '%s' "$slots_auth_code" | grep -Eq '^[0-9]+$' && [[ "$slots_auth_code" != "200" ]]; then
-    note "AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=$slots_auth_code"
+  if [[ "$slots_auth_code" == "501" ]]; then
+    note "AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH=501"
   else
-    note "ECHEC AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH attendu un échec HTTP avec la clé (${slots_auth:-ligne absente})"
+    note "ECHEC AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH attendu 501 (${slots_auth:-ligne absente})"
     fail=1
   fi
   expect_lotc AGENTIC_OS_EMPEROR_IA_CURL_ARGV clean
@@ -362,12 +362,12 @@ else
   expect_lotc AGENTIC_OS_PIPER absent
 fi
 
-if ! grep -qx 'AGENTIC_OS_EMPEROR_IA_RESTARTED=active' "$SERIAL"; then
-  got=$(grep -m1 '^AGENTIC_OS_EMPEROR_IA_RESTARTED=' "$SERIAL" || true)
-  note "ECHEC AGENTIC_OS_EMPEROR_IA_RESTARTED attendu active (${got:-ligne absente})"
+if ! grep -qx 'AGENTIC_OS_EMPEROR_IA_UNIT_AFTER_HEALTH=active' "$SERIAL"; then
+  got=$(grep -m1 '^AGENTIC_OS_EMPEROR_IA_UNIT_AFTER_HEALTH=' "$SERIAL" || true)
+  note "ECHEC AGENTIC_OS_EMPEROR_IA_UNIT_AFTER_HEALTH attendu active (${got:-ligne absente})"
   fail=1
 else
-  note "AGENTIC_OS_EMPEROR_IA_RESTARTED=active"
+  note "AGENTIC_OS_EMPEROR_IA_UNIT_AFTER_HEALTH=active"
 fi
 if ! grep -qx 'AGENTIC_OS_JOURNAL_UNIT=inactive' "$SERIAL"; then
   got=$(grep -m1 '^AGENTIC_OS_JOURNAL_UNIT=' "$SERIAL" || true)

@@ -279,8 +279,8 @@ Les quatre boots qui ont `agentic.ci` et pas `agentic.noci` écrivent `AGENTIC_O
 
 ### Preuves durcies
 
-- `AGENTIC_OS_EMPEROR_IA_RESTARTED` est l'état réel de l'unité après un `GET /health` réussi (`active` si elle tourne). Le script de session ne l'arrête pas.
-- `GET /slots` est aussi fait avec la clé, dans un fichier d'en-tête. 200 échoue. Un argv de curl qui contient la clé échoue (`AGENTIC_OS_EMPEROR_IA_CURL_ARGV=clean`).
+- `AGENTIC_OS_EMPEROR_IA_UNIT_AFTER_HEALTH` est l'état `is-active` de l'unité après le `GET /health` (`active` si elle tourne). Le script de session ne l'arrête pas et ne la relance pas.
+- `GET /slots` avec la clé, dans un fichier d'en-tête, doit répondre 501. `--no-slots` laisse la route en place : une requête autorisée reçoit 501 Not Implemented. 200 signifierait que l'endpoint est ouvert. 404 décrivait une route absente, ce n'est pas le comportement de llama-server. Un argv de curl qui contient la clé échoue (`AGENTIC_OS_EMPEROR_IA_CURL_ARGV=clean`).
 - `service=enabled` vient de `systemctl --root CHROOT --global is-enabled emperor-ia-server.service`.
 - Le port 8088 en écoute doit être `127.0.0.1` (`AGENTIC_OS_EMPEROR_IA_BIND=loopback`).
 
@@ -312,6 +312,46 @@ Les quatre boots qui ont `agentic.ci` et pas `agentic.noci` écrivent `AGENTIC_O
 - Cache Actions de l'archive Emperor, empreinte du `.deb` Cursor, `minLength` Calamares, tri `en_US.UTF-8`, ancre Microsoft UEFI CA 2023 : décisions déjà laissées à Emmanuel au lot B2.
 - Un autre compte local peut prendre le port 8088 en premier, ou tenir le verrou `/run/emperor-ia/server.lock` avant l'utilisateur de la session.
 - Une réécriture en place du fichier `EMPEROR_IA_MODEL` reste possible entre le contrôle d'inode et l'ouverture par `llama-server`.
-- `flock` de `emperor-updater` ne voit pas un verrou apt pris autrement que par les fichiers sondés juste avant `apt-get`.
+- La sonde `flock -n` de `emperor-updater` ne voit pas les verrous d'apt ni de dpkg. Ces programmes prennent un verrou `fcntl` sur `/var/lib/dpkg/lock-frontend`, `/var/lib/dpkg/lock`, `/var/cache/apt/archives/lock` et `/var/lib/apt/lists/lock`. `flock(1)` n'observe que `flock(2)`. Les deux ne se bloquent pas l'un l'autre : la sonde peut croire ces fichiers libres pendant qu'apt les tient. Elle ne voit qu'un autre `flock(2)`, ce que l'autotest vérifie.
 - `MemoryMax=6.5G` n'est pas modifié. La RSS mesurée est d'environ 4,8 Gio et `MemAvailable` d'environ 4,2 Gio.
+
+## Lot B4 — preuves et assistant
+
+Branche `lot-b4`. Aucun fichier, aucun test et aucun paquet n'est retiré. La marge sous la limite squashfs de 4 Gio n'est pas dépensée : rien n'est ajouté à l'image à part le texte déjà livré par les paquets `emperor-*`.
+
+### P3-1. Corps des scripts
+
+L'autotest lit tout le fichier, y compris le journal lui-même. Seul le bloc borné par `AGENTIC_SCAN_SKIP_BEGIN` et `AGENTIC_SCAN_SKIP_END` est écarté : c'est le texte de l'autotest, pas le code qui s'exécute au boot. Le même découpage s'applique à `session-marker` et à `lotc-probe`, dont l'autotest tue un processus de test.
+
+Une ligne est refusée si elle lance `kill`, `pkill` ou `killall`, ou `systemctl stop|restart|kill`, vers emperor-ia ou llama-server. La cible peut être le nom, une variable (`stop "$var"`, `kill "$pid"`) ou une substitution (`kill "$(pgrep …)"`). Pour le journal, `systemctl start` vers ces services est refusé aussi. Six mutations du journal (ces trois formes, avant `AGENTIC_OS_SESSION_MARKER` et après la ligne T60) et `kill "$(pgrep -x llama-server)"` dans `session-marker` font sortir l'autotest avec le code 1.
+
+### P3-2. Argv de curl
+
+L'ancien autotest lançait `sleep` et, s'il ne lisait pas `/proc/<pid>/cmdline`, classait l'échec comme une fuite. Le cas « la clé est dans l'argv » réussissait donc aussi quand rien n'avait été lu. La course a été vue 1 fois sur 300. De plus, `reply=$(observe_child …)` est un sous-shell : l'affectation de `argv_state` ne revenait pas au parent.
+
+`observe_child` lit la cmdline avec Python pendant que le processus est encore vivant. Le secret est dans un fichier 0600, pas dans l'argv de Python. Trois états : `clean` (cmdline lue, secret absent), `leak` (cmdline lue, secret présent), `unread` (rien lu, ce n'est pas une preuve). Le parent passe par `merge_argv`, qui relit `$argv_report` après la substitution. L'autotest fait de même : il part de `argv_state=pending` et n'accepte `clean` ou `leak` qu'après `merge_argv`. Il bloque curl sur un socket. Avec `-H @fichier`, la clé est absente de `/proc/<pid>/cmdline` et le chemin du fichier d'en-tête y est. Avec `-H "Authorization: Bearer …"`, la clé y est.
+
+### /slots
+
+`AGENTIC_OS_EMPEROR_IA_SLOTS_AUTH` doit valoir 501. llama-server lancé avec `--no-slots` garde la route et répond 501 Not Implemented quand la requête porte la clé. 404 était le code d'une route qui n'existe pas. 200 voudrait dire que l'endpoint est ouvert. 401 voudrait dire que la clé a été refusée avant le traitement. La fumée refuse 200 et 404.
+
+### flock
+
+La phrase du lot B3 qui disait que `flock` ne voyait pas un verrou apt « pris autrement que par les fichiers sondés » était fausse. apt et dpkg posent un verrou `fcntl` sur les quatre fichiers que la sonde ouvre. `flock(1)` ne parle qu'à `flock(2)`. La sonde peut donc les croire libres pendant qu'apt les tient. Le détail est dans la liste reportée ci-dessus. Le code de la sonde n'est pas modifié : l'autotest d'`emperor-updater` continue de prouver qu'un `flock(2)` est vu.
+
+### État après /health
+
+`AGENTIC_OS_EMPEROR_IA_RESTARTED` laissait croire que la session relançait l'assistant. `session-marker` ne le fait pas. Le champ s'appelle `AGENTIC_OS_EMPEROR_IA_UNIT_AFTER_HEALTH` : c'est `systemctl --user is-active emperor-ia-server.service` après le `GET /health`. La valeur attendue reste `active`. Les lecteurs sont `session-marker`, `tests/smoke-check.sh`, les deux autotests de fumée et le grep du journal dans `build-iso.yml`.
+
+### Assistant, essai natif de l'ISO
+
+`run_cmd` rendait le texte d'erreur sans regarder le code de sortie. `dispatch` journalisait alors `result=ok`. Une écriture dont la commande quitte autrement que par 0 lève `CommandFailed`. Le journal reçoit `result=echec`. Le résultat d'outil commence par `échec` et cite le code. Cela vaut pour pkexec, pour `ouvrir_application` et pour `regler_volume`. L'autotest injecte le lanceur en mémoire : codes 127 et 126, sans exécutable externe. Un délai dépassé n'est pas un code 127 : le résultat dit que l'action est interrompue et que l'état est inconnu, parce qu'apt a pu commencer. Le journal porte `result=inconnu`.
+
+`EMPEROR_IA_SHARE` et `EMPEROR_IA_PRIVILEGED` ne sont lus que si `EMPEROR_IA_MODE` vaut `self-test` ou `bench`.
+
+`emperor-ia status` passe par `command_status`. Il annonce le GGUF livré (ou `EMPEROR_IA_MODEL`) et `sha=ok`, `sha=bad` ou `sha=absent`.
+
+`start-server` prend `threads=$(thread_count)`, le minimum des cœurs physiques et de `sched_getaffinity`, et l'exec utilise `-t "$threads"`. L'autotest lit cette ligne. `taskset -c 0` donne 1 thread.
+
+Après `non` sur un terminal, le résultat d'outil est « action annulée à la demande de l'utilisateur ». Sans terminal, il est « action refusée : il n'y a pas de terminal ». Le modèle a la consigne de répéter ces phrases, et de ne pas annoncer un succès quand le résultat dit `échec`.
 

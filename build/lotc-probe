@@ -40,35 +40,96 @@ kernel_mode() {
   esac
 }
 
-# Lit /proc/pid/cmdline du processus réellement lancé.
-# argv_state=leak si la clé y figure, ou si l'argv n'a pas pu être lu.
+# Lance la commande et lit /proc/<pid>/cmdline pendant que le processus
+# est encore vivant. Le secret est lu dans un fichier, pas passé en argv
+# de python. États écrits dans $argv_report (et $argv_state hors substitution) :
+#   clean  — cmdline lue, le secret n'y est pas
+#   leak   — cmdline lue, le secret y est
+#   unread — cmdline non lue. Ce n'est pas une preuve de fuite.
+# Une substitution de commande est un sous-shell : le parent relit $argv_report.
 observe_child() {
   secret=$1
   shift
-  out=$(mktemp)
-  "$@" >"$out" 2>/dev/null &
-  cpid=$!
-  observed=0
-  n=0
-  while [ "$n" -lt 5000 ]; do
-    if [ -r "/proc/$cpid/cmdline" ]; then
-      blob=$(tr '\0' '\n' <"/proc/$cpid/cmdline" 2>/dev/null || true)
-      if [ -n "$blob" ]; then
-        observed=1
-        if printf '%s\n' "$blob" | grep -F -q -- "$secret"; then
-          argv_state=leak
-        fi
-        break
-      fi
-    fi
-    n=$((n + 1))
-  done
-  if [ "$observed" -ne 1 ]; then
-    argv_state=leak
+  report=${argv_report:-}
+  if [ -z "$report" ]; then
+    report=$(mktemp)
   fi
-  wait "$cpid" || true
-  tr -d '\n' <"$out" 2>/dev/null || true
-  rm -f "$out"
+  if ! command -v python3 >/dev/null 2>&1; then
+    printf '%s\n' unread >"$report"
+    argv_state=unread
+    return 0
+  fi
+  secfile=$(mktemp)
+  chmod 600 "$secfile"
+  printf '%s' "$secret" >"$secfile"
+  python3 - "$report" "${argv_cmdline:-}" "$secfile" "$@" <<'PY'
+import subprocess
+import sys
+
+report, cmdline_out, secfile = sys.argv[1], sys.argv[2], sys.argv[3]
+cmd = sys.argv[4:]
+with open(secfile, "rb") as handle:
+    secret = handle.read()
+
+def publish(state: str, data: bytes = b"") -> None:
+    if cmdline_out and data:
+        with open(cmdline_out, "wb") as handle:
+            handle.write(data.replace(b"\0", b"\n"))
+    with open(report, "w", encoding="utf-8") as handle:
+        handle.write(state + "\n")
+
+try:
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+except OSError:
+    publish("unread")
+    sys.exit(0)
+
+data = b""
+alive = False
+for _ in range(200000):
+    if proc.poll() is not None:
+        break
+    try:
+        snap = open(f"/proc/{proc.pid}/cmdline", "rb").read()
+    except FileNotFoundError:
+        break
+    if snap and proc.poll() is None:
+        data = snap
+        alive = True
+        break
+
+if data and alive and secret:
+    publish("leak" if secret in data else "clean", data)
+elif data and alive:
+    publish("clean", data)
+else:
+    publish("unread")
+out, _ = proc.communicate()
+sys.stdout.buffer.write(out or b"")
+PY
+  argv_state=$(tr -d '\n' <"$report" 2>/dev/null || printf '%s' unread)
+  rm -f "$secfile"
+  if [ -z "${argv_report:-}" ]; then
+    rm -f "$report"
+  fi
+}
+
+# Conserve la pire observation : leak, puis unread, puis clean.
+merge_argv() {
+  got=$(tr -d '\n' <"$argv_report" 2>/dev/null || printf '%s' unread)
+  case "$got" in
+    leak) argv_state=leak ;;
+    clean)
+      if [ "$argv_state" != leak ]; then
+        argv_state=clean
+      fi
+      ;;
+    *)
+      if [ "$argv_state" != leak ]; then
+        argv_state=unread
+      fi
+      ;;
+  esac
 }
 
 # Port 8088 (0x1F98) en écoute. loopback, exposed ou absent.
@@ -104,6 +165,7 @@ listen_scope() {
 }
 
 if [ "${1:-}" = "--self-test" ]; then
+  # AGENTIC_SCAN_SKIP_BEGIN
   tmp=$(mktemp)
   printf '%s\n' '/usr/bin/llama-server (enforce)' 'emperor-ia (enforce)' >"$tmp"
   got=$(kernel_line /usr/bin/llama-server "$tmp")
@@ -130,18 +192,127 @@ if [ "${1:-}" = "--self-test" ]; then
     exit 1
   fi
   rm -f "$tmp"
-  argv_state=clean
-  observe_child "SECRET-TOKEN" sleep 1 >/dev/null
+  if ! command -v curl >/dev/null 2>&1; then
+    echo "curl est absent, l'argv ne peut pas être prouvé" >&2
+    exit 1
+  fi
+  secret=$(od -An -tx1 -N 16 /dev/urandom | tr -d ' \n')
+  secret="cleapi${secret}"
+  hdr=$(mktemp)
+  chmod 600 "$hdr"
+  printf 'Authorization: Bearer %s\n' "$secret" >"$hdr"
+  hold_pid=
+  start_hold() {
+    portfile=$1
+    python3 - "$portfile" <<'PY' &
+import socket
+import sys
+import time
+
+path = sys.argv[1]
+server = socket.socket()
+server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+server.bind(("127.0.0.1", 0))
+server.listen(1)
+with open(path, "w", encoding="utf-8") as handle:
+    handle.write(str(server.getsockname()[1]))
+server.settimeout(5)
+try:
+    conn, _addr = server.accept()
+except socket.timeout:
+    server.close()
+    sys.exit(0)
+conn.settimeout(2)
+try:
+    conn.recv(128)
+except OSError:
+    pass
+time.sleep(0.5)
+conn.close()
+server.close()
+PY
+    hold_pid=$!
+  }
+  stop_hold() {
+    if [ -n "$hold_pid" ]; then
+      kill "$hold_pid" 2>/dev/null || true
+      wait "$hold_pid" 2>/dev/null || true
+      hold_pid=
+    fi
+  }
+  wait_port() {
+    portfile=$1
+    i=0
+    while [ ! -s "$portfile" ]; do
+      i=$((i + 1))
+      if [ "$i" -gt 50 ]; then
+        echo "le serveur d'attente n'a pas écouté" >&2
+        return 1
+      fi
+      sleep 0.05
+    done
+    cat "$portfile"
+  }
+  # Même appel que la sonde : la substitution est un sous-shell.
+  # Le processus reste bloqué sur le socket le temps de lire cmdline.
+  portfile=$(mktemp)
+  argv_report=$(mktemp)
+  argv_cmdline=$(mktemp)
+  start_hold "$portfile"
+  held_port=$(wait_port "$portfile") || {
+    stop_hold
+    rm -f "$hdr" "$portfile" "$argv_report" "$argv_cmdline"
+    exit 1
+  }
+  argv_state=pending
+  reply=$(observe_child "$secret" \
+    curl -sS -o /dev/null -w '%{http_code}' --max-time 5 \
+    -H "@$hdr" "http://127.0.0.1:${held_port}/slots" || true)
+  merge_argv
+  stop_hold
   if [ "$argv_state" != clean ]; then
-    echo "un argv réel sans clé a été jugé fuyant : $argv_state" >&2
+    echo "argv de curl non prouvé ($argv_state, réponse ${reply:-vide})" >&2
+    rm -f "$hdr" "$portfile" "$argv_report" "$argv_cmdline"
     exit 1
   fi
-  argv_state=clean
-  observe_child "SECRET-TOKEN" sleep 1 SECRET-TOKEN >/dev/null
+  if grep -F -q -- "$secret" "$argv_cmdline"; then
+    echo "la clé API est dans /proc/<pid>/cmdline" >&2
+    rm -f "$hdr" "$portfile" "$argv_report" "$argv_cmdline"
+    exit 1
+  fi
+  if ! grep -F -q -- "$hdr" "$argv_cmdline"; then
+    echo "la cmdline lue n'est pas celle de curl -H @fichier" >&2
+    rm -f "$hdr" "$portfile" "$argv_report" "$argv_cmdline"
+    exit 1
+  fi
+  : >"$portfile"
+  : >"$argv_report"
+  : >"$argv_cmdline"
+  start_hold "$portfile"
+  held_port=$(wait_port "$portfile") || {
+    stop_hold
+    rm -f "$hdr" "$portfile" "$argv_report" "$argv_cmdline"
+    exit 1
+  }
+  argv_state=pending
+  reply=$(observe_child "$secret" \
+    curl -sS -o /dev/null -w '%{http_code}' --max-time 5 \
+    -H "Authorization: Bearer $secret" "http://127.0.0.1:${held_port}/slots" || true)
+  merge_argv
+  stop_hold
   if [ "$argv_state" != leak ]; then
-    echo "une clé dans l'argv réel n'a pas été vue" >&2
+    echo "une clé passée à -H n'est pas vue dans /proc/<pid>/cmdline ($argv_state)" >&2
+    rm -f "$hdr" "$portfile" "$argv_report" "$argv_cmdline"
     exit 1
   fi
+  if ! grep -F -q -- "$secret" "$argv_cmdline"; then
+    echo "la cmdline de contrôle ne contient pas la clé" >&2
+    rm -f "$hdr" "$portfile" "$argv_report" "$argv_cmdline"
+    exit 1
+  fi
+  rm -f "$hdr" "$portfile" "$argv_report" "$argv_cmdline"
+  unset argv_report argv_cmdline
+  echo "preuve argv: cle absente avec -H @fichier, presente si passee a -H"
   printf '%s\n' '  sl  local_address rem_address   st' \
     '   0: 0100007F:1F98 00000000:0000 0A' >"$tmp"
   if [ "$(listen_scope "$tmp")" != loopback ]; then
@@ -158,6 +329,7 @@ if [ "${1:-}" = "--self-test" ]; then
   fi
   rm -f "$tmp"
   echo "lotc-probe autotest ok"
+  # AGENTIC_SCAN_SKIP_END
   exit 0
 fi
 
@@ -288,12 +460,16 @@ if [ "$active" = active ]; then
     hdr=$(mktemp /tmp/emperor-ia-auth.XXXXXX)
     chmod 600 "$hdr"
     printf 'Authorization: Bearer %s\n' "$key_value" >"$hdr"
+    argv_report=$(mktemp)
     reply=$(observe_child "$key_value" \
       curl -sS --limit-rate 50 -o /dev/null -w '%{http_code}' --max-time 180 \
       -H "@$hdr" \
       -H 'Content-Type: application/json' \
       -d '{"model":"emperor-ia","messages":[{"role":"user","content":"Dis ok."}],"max_tokens":1,"temperature":0}' \
       http://127.0.0.1:8088/v1/chat/completions || true)
+    merge_argv
+    rm -f "$argv_report"
+    unset argv_report
     if [ "$argv_state" = leak ]; then
       reply=leak
     fi
@@ -335,9 +511,13 @@ if [ "$active" = active ]; then
     http://127.0.0.1:8088/slots || printf '%s' '000')
   echo "AGENTIC_OS_EMPEROR_IA_SLOTS=$slots"
   if [ -n "$hdr" ]; then
+    argv_report=$(mktemp)
     slots_auth=$(observe_child "$key_value" \
       curl -sS --limit-rate 50 -o /dev/null -w '%{http_code}' --max-time 15 \
       -H "@$hdr" http://127.0.0.1:8088/slots || true)
+    merge_argv
+    rm -f "$argv_report"
+    unset argv_report
     if [ "$argv_state" = leak ]; then
       slots_auth=leak
     fi
