@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Agentic Braise
+Description=Logo Agentic OS sur fond Braise, invite de déchiffrement lisible
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/agentic-braise
+ScriptFile=/usr/share/plymouth/themes/agentic-braise/agentic-braise.script

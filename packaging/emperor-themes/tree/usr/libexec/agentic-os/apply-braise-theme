@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Active Agentic-Braise sans remplacer l'agencement Xubuntu.
+
+Le script ne crée un canal xfconf que s'il n'existe pas. S'il existe,
+seules les clés du thème sont réécrites. AGENTIC_SYSROOT préfixe les
+chemins pour l'autotest.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+THEME = "Agentic-Braise"
+WALL = "/usr/share/backgrounds/agentic-os/braise-1920x1080.png"
+LOGO = "/usr/share/agentic-os/logo-symbol.png"
+TERMINAL = (
+    "[Configuration]\n"
+    "ColorForeground=#F5F4F3\n"
+    "ColorBackground=#0B0B0D\n"
+    "ColorCursor=#FF2A35\n"
+    "ColorCursorUseDefault=FALSE\n"
+    "ColorBoldIsBright=FALSE\n"
+    "ColorPalette=#141418;#FF5A62;#4FB286;#E8A33D;#7EB6E0;#C7A3C4;"
+    "#8FD0C6;#F5F4F3;#8A8A93;#FF2A35;#7DCCAA;#F0C06A;#9CC7EA;#E7C4DE;"
+    "#B7E0D8;#FFFFFF\n"
+)
+TERMINAL_KEYS = {
+    "ColorForeground": "#F5F4F3",
+    "ColorBackground": "#0B0B0D",
+    "ColorCursor": "#FF2A35",
+    "ColorCursorUseDefault": "FALSE",
+    "ColorBoldIsBright": "FALSE",
+    "ColorPalette": (
+        "#141418;#FF5A62;#4FB286;#E8A33D;#7EB6E0;#C7A3C4;"
+        "#8FD0C6;#F5F4F3;#8A8A93;#FF2A35;#7DCCAA;#F0C06A;#9CC7EA;#E7C4DE;"
+        "#B7E0D8;#FFFFFF"
+    ),
+}
+MONITORS = (
+    "monitor0",
+    "monitor1",
+    "monitorVirtual-0",
+    "monitorVirtual-1",
+    "monitorVGA-0",
+    "monitorVGA-1",
+    "monitorNone-1",
+    "monitorscreen",
+    "monitorHDMI-A-0",
+    "monitorHDMI-A-1",
+    "monitorDP-1",
+    "monitorDP-2",
+    "monitorDisplayPort-0",
+    "monitorLVDS-1",
+    "monitoreDP-1",
+)
+CHANNEL_DIRS = (
+    "/etc/xdg/xdg-xubuntu/xfce4/xfconf/xfce-perchannel-xml",
+    "/etc/xdg/xfce4/xfconf/xfce-perchannel-xml",
+)
+
+
+def under(abs_path: str) -> Path:
+    root = os.environ.get("AGENTIC_SYSROOT", "")
+    if root:
+        return Path(root) / abs_path.lstrip("/")
+    return Path(abs_path)
+
+
+def ensure(parent: ET.Element, name: str, ptype: str | None = None, value: str | None = None) -> ET.Element:
+    for child in list(parent):
+        if child.tag == "property" and child.get("name") == name:
+            if ptype is not None:
+                child.set("type", ptype)
+            if value is not None:
+                child.set("value", value)
+            return child
+    attrib = {"name": name}
+    if ptype is not None:
+        attrib["type"] = ptype
+    if value is not None:
+        attrib["value"] = value
+    return ET.SubElement(parent, "property", attrib)
+
+
+def load_channel(path: Path, channel: str) -> ET.ElementTree:
+    if path.is_file():
+        return ET.parse(path)
+    root = ET.Element("channel", {"name": channel, "version": "1.0"})
+    return ET.ElementTree(root)
+
+
+def write_channel(tree: ET.ElementTree, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    root = tree.getroot()
+    body = ET.tostring(root, encoding="unicode")
+    path.write_text('<?xml version="1.0" encoding="UTF-8"?>\n' + body + "\n", encoding="utf-8")
+
+
+def patch_xsettings(root: ET.Element) -> None:
+    net = ensure(root, "Net", "empty")
+    ensure(net, "ThemeName", "string", THEME)
+
+
+def patch_xfwm4(root: ET.Element) -> None:
+    general = ensure(root, "general", "empty")
+    ensure(general, "theme", "string", THEME)
+
+
+def patch_desktop(root: ET.Element) -> None:
+    for el in root.iter("property"):
+        if el.get("name") in {"last-image", "image-path"} and el.get("type") == "string":
+            el.set("value", WALL)
+    backdrop = ensure(root, "backdrop", "empty")
+    screen = ensure(backdrop, "screen0", "empty")
+    for monitor in MONITORS:
+        mon = ensure(screen, monitor, "empty")
+        workspace = ensure(mon, "workspace0", "empty")
+        ensure(workspace, "color-style", "int", "0")
+        ensure(workspace, "image-style", "int", "5")
+        ensure(workspace, "last-image", "string", WALL)
+
+
+PATCHERS = {
+    "xsettings": patch_xsettings,
+    "xfwm4": patch_xfwm4,
+    "xfce4-desktop": patch_desktop,
+}
+
+
+def channel_paths(name: str) -> list[Path]:
+    existing = []
+    for directory in CHANNEL_DIRS:
+        path = under(f"{directory}/{name}.xml")
+        if path.is_file():
+            existing.append(path)
+    if existing:
+        return existing
+    dest = under(f"{CHANNEL_DIRS[-1]}/{name}.xml")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    return [dest]
+
+
+def apply_channels() -> None:
+    for name, patch in PATCHERS.items():
+        paths = channel_paths(name)
+        for path in paths:
+            tree = load_channel(path, name)
+            patch(tree.getroot())
+            write_channel(tree, path)
+        skel = under(f"/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/{name}.xml")
+        source = paths[0]
+        if not skel.is_file():
+            skel.parent.mkdir(parents=True, exist_ok=True)
+            skel.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+        else:
+            tree = load_channel(skel, name)
+            patch(tree.getroot())
+            write_channel(tree, skel)
+
+
+def set_ini(path: Path, section: str, updates: dict[str, str], create: str) -> None:
+    if path.is_file():
+        lines = path.read_text(encoding="utf-8").splitlines()
+    else:
+        lines = create.splitlines()
+    out: list[str] = []
+    seen: set[str] = set()
+    in_section = False
+    found_section = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if in_section:
+                for key, value in updates.items():
+                    if key not in seen:
+                        out.append(f"{key}={value}")
+                        seen.add(key)
+            in_section = stripped[1:-1] == section
+            if in_section:
+                found_section = True
+            out.append(line)
+            continue
+        if in_section and "=" in line and not stripped.startswith("#"):
+            key = line.split("=", 1)[0].strip()
+            if key in updates:
+                out.append(f"{key}={updates[key]}")
+                seen.add(key)
+                continue
+        out.append(line)
+    if in_section:
+        for key, value in updates.items():
+            if key not in seen:
+                out.append(f"{key}={value}")
+                seen.add(key)
+    if not found_section:
+        if out and out[-1] != "":
+            out.append("")
+        out.append(f"[{section}]")
+        for key, value in updates.items():
+            out.append(f"{key}={value}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(out).rstrip() + "\n", encoding="utf-8")
+
+
+def apply_terminal() -> None:
+    for path in (
+        under("/etc/xdg/xfce4/terminal/terminalrc"),
+        under("/etc/skel/.config/xfce4/terminal/terminalrc"),
+    ):
+        set_ini(path, "Configuration", TERMINAL_KEYS, TERMINAL)
+
+
+def apply_greeter() -> None:
+    path = under("/etc/lightdm/lightdm-gtk-greeter.conf")
+    updates = {
+        "background": WALL,
+        "theme-name": THEME,
+        "logo": LOGO,
+        "user-background": "false",
+    }
+    if not path.is_file() or "icon-theme-name=" not in path.read_text(encoding="utf-8", errors="replace"):
+        updates["icon-theme-name"] = "elementary-xfce-dark"
+    set_ini(
+        path,
+        "greeter",
+        updates,
+        "[greeter]\n",
+    )
+
+
+def main() -> int:
+    apply_channels()
+    apply_terminal()
+    apply_greeter()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,5 +1,8 @@
 emperor-themes (0.2.0) resolute; urgency=medium
 
-  * Thème GTK 3 et xfwm4 d'origine, non activé par défaut.
+  * Thème GTK 3 « Agentic » conservé, non sélectionné.
+  * Thème « Agentic-Braise » activé : GTK 3, GTK 4 minimal, xfwm4,
+    fond, Plymouth et greeter. La version reste 0.2.0 parce que
+    la construction épingle ce numéro.
 
- -- Agentic OS <agentic-os@localhost>  Thu, 10 Dec 2026 00:00:00 +0000
+ -- Agentic OS <agentic-os@localhost>  Tue, 15 Dec 2026 21:00:00 +0000

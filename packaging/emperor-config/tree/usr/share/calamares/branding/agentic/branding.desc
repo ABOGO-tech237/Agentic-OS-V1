@@ -1,7 +1,7 @@
 ---
 componentName: agentic
 welcomeStyleCalamares: true
-welcomeExpandingLogo: true
+welcomeExpandingLogo: false
 windowExpanding: normal
 windowSize: 800px,520px
 windowPlacement: center
@@ -27,7 +27,7 @@ images:
   productWelcome: "welcome.png"
 
 style:
-  sidebarBackground: "#1c2430"
-  sidebarText: "#e8e6e3"
-  sidebarTextSelect: "#ffffff"
-  sidebarTextHighlight: "#3d6b8c"
+  sidebarBackground: "#141418"
+  sidebarText: "#F5F4F3"
+  sidebarTextSelect: "#FFFFFF"
+  sidebarTextHighlight: "#D8222B"

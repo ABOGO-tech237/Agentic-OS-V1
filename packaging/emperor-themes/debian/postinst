@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+
+if [ -x /usr/libexec/agentic-os/apply-braise-theme ]; then
+  /usr/libexec/agentic-os/apply-braise-theme
+fi
+
+theme=/usr/share/plymouth/themes/agentic-braise/agentic-braise.plymouth
+if [ -f "$theme" ] && command -v update-alternatives >/dev/null 2>&1; then
+  update-alternatives --install \
+    /usr/share/plymouth/themes/default.plymouth default.plymouth \
+    "$theme" 200 || true
+  update-alternatives --set default.plymouth "$theme" || true
+fi
+
+# Le noyau signé et l'initrd casper restent ceux de l'image Xubuntu.
+# Le thème Plymouth est pris en compte quand l'installateur reconstruit
+# l'initrd du système installé.
+exit 0

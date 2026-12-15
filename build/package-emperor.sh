@@ -17,36 +17,7 @@ require_cmd dpkg-deb find md5sum awk python3
 write_brand_pngs() {
   local dest=$1
   mkdir -p "$dest"
-  python3 - "$dest" <<'PY'
-import struct, sys, zlib
-from pathlib import Path
-
-def png(w, h, pixel):
-    raw = bytearray()
-    for y in range(h):
-        raw.append(0)
-        for x in range(w):
-            raw.extend(pixel(x, y, w, h))
-    def chunk(tag, data):
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
-    ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b"")
-
-def mark(x, y, w, h):
-    nx, ny = x / (w - 1), y / (h - 1)
-    r, g, b = 28, 36, 48
-    if 0.18 < ny < 0.28:
-        r, g, b = 176, 122, 62
-    if 0.62 < nx < 0.78 and 0.35 < ny < 0.82:
-        r, g, b = 232, 230, 227
-    if (nx - 0.38) ** 2 + (ny - 0.58) ** 2 < 0.012:
-        r, g, b = 61, 107, 140
-    return bytes((r, g, b, 255))
-
-out = Path(sys.argv[1])
-(out / "logo.png").write_bytes(png(128, 128, mark))
-(out / "welcome.png").write_bytes(png(640, 240, mark))
-PY
+  python3 "$SCRIPT_DIR/render-theme-assets.py" --calamares "$dest"
 }
 
 build_one() {
@@ -63,6 +34,9 @@ build_one() {
   mkdir -p "$pkgroot/DEBIAN" "$pkgroot/usr/share/doc/$name"
   if [[ -d "$src/tree" ]]; then
     cp -a "$src/tree/." "$pkgroot/"
+  fi
+  if [[ "$name" == "emperor-themes" ]]; then
+    python3 "$SCRIPT_DIR/render-theme-assets.py" --into "$pkgroot"
   fi
   cp "$src/debian/control" "$pkgroot/DEBIAN/control"
   chmod 644 "$pkgroot/DEBIAN/control"

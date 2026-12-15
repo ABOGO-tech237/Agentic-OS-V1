@@ -1,0 +1,35 @@
+/* Surcharge courte pour les rares clients GTK 4.
+   Les noms de couleurs suivent Adwaita ; les widgets restent plats. */
+
+@define-color window_bg_color #0B0B0D;
+@define-color window_fg_color #F5F4F3;
+@define-color view_bg_color #141418;
+@define-color view_fg_color #F5F4F3;
+@define-color headerbar_bg_color #141418;
+@define-color headerbar_fg_color #F5F4F3;
+@define-color card_bg_color #141418;
+@define-color card_fg_color #F5F4F3;
+@define-color popover_bg_color #141418;
+@define-color popover_fg_color #F5F4F3;
+@define-color accent_color #FF2A35;
+@define-color accent_bg_color #F5F4F3;
+@define-color accent_fg_color #0B0B0D;
+@define-color destructive_color #FF5A62;
+@define-color success_color #4FB286;
+@define-color warning_color #E8A33D;
+@define-color error_color #FF5A62;
+@define-color borders #29292D;
+
+window {
+  background-color: #0B0B0D;
+  color: #F5F4F3;
+}
+
+button {
+  border-radius: 4px;
+}
+
+button.suggested-action {
+  background-color: #F5F4F3;
+  color: #0B0B0D;
+}

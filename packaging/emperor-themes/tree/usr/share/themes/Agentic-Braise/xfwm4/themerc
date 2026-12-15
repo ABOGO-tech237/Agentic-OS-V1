@@ -1,0 +1,14 @@
+button_offset=2
+button_spacing=2
+maximized_offset=0
+active_text_color=#F5F4F3
+inactive_text_color=#B0B0B7
+title_shadow_active=false
+title_shadow_inactive=false
+full_width_title=true
+title_alignment=center
+title_vertical_offset_active=1
+title_vertical_offset_inactive=1
+button_layout=O|HMC
+shadow_opacity=0
+show_app_icon=false

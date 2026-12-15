@@ -6,6 +6,6 @@ Architecture: all
 Maintainer: Agentic OS <agentic-os@localhost>
 Homepage: https://github.com/ABOGO-tech237/Agentic-OS-V1
 Description: Thème XFCE d'Agentic OS
- Thème GTK 3 et décorations de fenêtres écrits pour cette image.
- Il n'est pas activé d'office : la session Xubuntu reste celle de
- la base, le temps que le thème soit complété.
+ Thème GTK 3 « Agentic » conservé et non sélectionné, et thème
+ « Agentic-Braise » (GTK 3, GTK 4 minimal, xfwm4) activé par défaut.
+ Le fond, le greeter et Plymouth suivent la même palette.

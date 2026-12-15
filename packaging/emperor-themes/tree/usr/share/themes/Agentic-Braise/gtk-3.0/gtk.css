@@ -1,0 +1,249 @@
+/* Agentic-Braise — GNU GPL v3.
+   Reprend la forme du thème Agentic (un court fichier de couleurs)
+   et y pose la palette Braise. Pas une copie de Greybird.
+   Surfaces pleines, rayon 4 px au plus, rouge limité au trait actif
+   et aux erreurs. Aucun flou. */
+
+@define-color theme_fg_color #F5F4F3;
+@define-color theme_bg_color #0B0B0D;
+@define-color theme_base_color #141418;
+@define-color theme_text_color #F5F4F3;
+@define-color theme_selected_bg_color #1C1C21;
+@define-color theme_selected_fg_color #F5F4F3;
+@define-color theme_unfocused_fg_color #B0B0B7;
+@define-color theme_unfocused_bg_color #141418;
+@define-color borders #29292D;
+@define-color warning_color #E8A33D;
+@define-color error_color #FF5A62;
+@define-color success_color #4FB286;
+@define-color brand_stroke #FF2A35;
+@define-color brand_fill #D8222B;
+
+* {
+  border-color: @borders;
+  -GtkWidget-focus-line-width: 1;
+}
+
+window,
+.background,
+dialog,
+messagedialog {
+  color: @theme_fg_color;
+  background-color: @theme_bg_color;
+}
+
+decoration {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+headerbar,
+.titlebar,
+toolbar,
+.primary-toolbar {
+  background-color: @theme_base_color;
+  color: @theme_fg_color;
+  border-bottom: 1px solid @borders;
+  box-shadow: none;
+}
+
+entry,
+textview,
+textview text,
+spinbutton,
+combobox box.linked button.combo {
+  color: @theme_text_color;
+  background-color: @theme_bg_color;
+  border: 1px solid @borders;
+  border-radius: 4px;
+  box-shadow: none;
+}
+
+entry:focus,
+textview:focus {
+  border-color: @brand_stroke;
+}
+
+button {
+  color: @theme_fg_color;
+  background-image: none;
+  background-color: @theme_base_color;
+  border: 1px solid @borders;
+  border-radius: 4px;
+  padding: 4px 10px;
+  box-shadow: none;
+}
+
+button:hover {
+  background-color: #1C1C21;
+}
+
+button:active,
+button:checked {
+  background-color: #1C1C21;
+  color: @theme_fg_color;
+  box-shadow: inset 0 -2px 0 @brand_stroke;
+}
+
+button.suggested-action {
+  background-color: #F5F4F3;
+  color: #0B0B0D;
+  border-color: #F5F4F3;
+}
+
+button.suggested-action:hover,
+button.suggested-action:active {
+  background-color: #FFFFFF;
+  color: #0B0B0D;
+  box-shadow: none;
+}
+
+button.destructive-action {
+  background-color: @theme_base_color;
+  color: @error_color;
+  border-color: @error_color;
+  box-shadow: none;
+}
+
+selection,
+:selected,
+treeview:selected,
+list:selected,
+row:selected {
+  background-color: @theme_selected_bg_color;
+  color: @theme_selected_fg_color;
+}
+
+treeview:selected,
+list row:selected,
+.view:selected {
+  box-shadow: inset 2px 0 0 @brand_stroke;
+}
+
+menu,
+.menu,
+popover,
+.popup {
+  background-color: @theme_base_color;
+  color: @theme_fg_color;
+  border: 1px solid @borders;
+  border-radius: 4px;
+}
+
+menuitem,
+.menuitem {
+  border-radius: 0;
+}
+
+menuitem:hover,
+.menuitem:hover {
+  background-color: #1C1C21;
+  color: @theme_fg_color;
+  box-shadow: inset 2px 0 0 @brand_stroke;
+}
+
+notebook {
+  background-color: @theme_bg_color;
+}
+
+notebook tab {
+  padding: 4px 8px;
+  background-color: @theme_base_color;
+  border-radius: 4px 4px 0 0;
+}
+
+notebook tab:checked {
+  box-shadow: inset 0 -2px 0 @brand_stroke;
+}
+
+scrollbar,
+scrollbar slider {
+  border-radius: 4px;
+  background-color: #29292D;
+  min-width: 8px;
+  min-height: 8px;
+}
+
+progressbar trough,
+scale trough,
+levelbar trough {
+  background-color: @theme_base_color;
+  border-radius: 4px;
+  box-shadow: none;
+}
+
+progressbar progress,
+scale highlight {
+  background-color: #F5F4F3;
+  border-radius: 4px;
+}
+
+check,
+radio {
+  background-color: @theme_bg_color;
+  border: 1px solid @borders;
+  color: #0B0B0D;
+}
+
+check:checked,
+radio:checked {
+  background-color: #F5F4F3;
+  border-color: #F5F4F3;
+  color: #0B0B0D;
+}
+
+tooltip,
+.tooltip {
+  background-color: @theme_base_color;
+  color: @theme_fg_color;
+  border: 1px solid @borders;
+  border-radius: 4px;
+}
+
+infobar.error,
+.error {
+  background-color: @brand_fill;
+  color: #FFFFFF;
+  border-radius: 4px;
+}
+
+infobar.warning,
+.warning {
+  background-color: @theme_base_color;
+  color: @warning_color;
+}
+
+infobar.success,
+.success {
+  background-color: @theme_base_color;
+  color: @success_color;
+}
+
+.xfce4-panel {
+  background-color: @theme_base_color;
+  color: @theme_fg_color;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.xfce4-panel button {
+  border-radius: 0;
+  border-color: transparent;
+  background-color: @theme_base_color;
+  box-shadow: none;
+}
+
+.xfce4-panel button:hover {
+  background-color: #1C1C21;
+}
+
+.xfce4-panel button:checked,
+.xfce4-panel button:active {
+  background-color: #1C1C21;
+  box-shadow: inset 0 -2px 0 @brand_stroke;
+}
+
+label.dim-label,
+.dim-label {
+  color: #B0B0B7;
+}

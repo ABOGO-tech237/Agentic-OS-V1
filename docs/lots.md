@@ -315,3 +315,16 @@ Les quatre boots qui ont `agentic.ci` et pas `agentic.noci` écrivent `AGENTIC_O
 - `flock` de `emperor-updater` ne voit pas un verrou apt pris autrement que par les fichiers sondés juste avant `apt-get`.
 - `MemoryMax=6.5G` n'est pas modifié. La RSS mesurée est d'environ 4,8 Gio et `MemAvailable` d'environ 4,2 Gio.
 
+## Lot thème — identité visuelle Braise
+
+Branche `lot-theme`. Uniquement des fichiers de thème, la doc et les contrôles qui les regardent. Aucun fichier, aucun test et aucun paquet n'est retiré. La PR #7 (`lot-b4`) n'est pas modifiée dans son contenu : ce lot ajoute sa section ici, en fin de document.
+
+La cible est un portable de 8 Go, CPU seul. L'assistant occupe environ 5,8 Go au pic, donc le thème ne lance aucun processus de plus en session normale. Les deux unités de capture du greeter ont `ConditionCredential=agentic.ci` : sans cette credential SMBIOS, systemd ne les démarre pas.
+
+Le thème GTK « Agentic » du lot B reste dans `emperor-themes` et n'est pas sélectionné. « Agentic-Braise » est le thème par défaut : GTK 3, un `gtk-4.0/gtk.css` court, xfwm4 avec un trait rouge sur la fenêtre active, fond SVG et PNG 1920×1080 et 3840×2160, schéma xfce4-terminal, greeter LightDM, Plymouth. La disposition du panneau Xubuntu n'est pas réécrite. Plymouth est branché par `update-alternatives` ; l'initrd de la session live n'est pas reconstruit, pour laisser la chaîne Secure Boot sur le noyau signé de Xubuntu.
+
+Les PNG et les pixmaps xfwm4 sont produits à la construction par `build/render-theme-assets.py` (stdlib). Le plafond statique est 4 Mio, le plafond dans le rootfs est 6 Mio. Le détail des contrastes et la liste des fichiers sont dans `docs/theme.md`.
+
+Les quatre démarrages QEMU qui ont `agentic.ci` gardent le greeter 18 s avant l'autologin, puis écrivent `AGENTIC_OS_GREETER_MARKER`. La capture du greeter rejoint les journaux (`results/greeter-*.png`), à côté de la capture du bureau déjà produite. L'ISO n'est pas un artefact.
+
+

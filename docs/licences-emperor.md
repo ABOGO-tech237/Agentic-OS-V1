@@ -18,7 +18,7 @@ Ces paquets sont des œuvres originales de ce dépôt. Ils portent le préfixe `
 | Paquet | Licence | Origine du code livré |
 | --- | --- | --- |
 | emperor-menu | GPL-3 | Menu XDG écrit ici. Il n'expose que la catégorie `X-AgenticOS`. |
-| emperor-themes | GPL-3 | Thème GTK 3 et `xfwm4` « Agentic », couleurs écrites ici. Il n'est pas activé d'office. |
+| emperor-themes | GPL-3 | Thème GTK 3 « Agentic » (non sélectionné) et thème « Agentic-Braise », couleurs et dessin écrits ici. Braise est le thème par défaut. |
 | emperor-config | GPL-3 | Réglages, Calamares, épinglage apt, hook Cursor. Textes et images écrits ici. |
 | emperor-updater | GPL-3 | Réécriture : `apt-get update` puis `apt-get upgrade`. Pas de secret, pas d'appel distant. |
 

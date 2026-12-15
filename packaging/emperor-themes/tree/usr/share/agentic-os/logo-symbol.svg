@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120" width="240" height="120">
+  <title>Symbole Agentic OS</title>
+  <defs>
+  <linearGradient id="braise" gradientUnits="userSpaceOnUse" x1="24.00" y1="0" x2="216.00" y2="0">
+    <stop offset="0" stop-color="#FF2A35"/>
+    <stop offset="1" stop-color="#D8222B"/>
+  </linearGradient>
+  </defs>
+  <path d="M 112.09 69.15 C 104.27 77.93 95.76 86.58 84.90 92.41 C 74.05 98.23 60.00 101.02 47.19 94.07 C 34.39 87.12 25.18 68.10 28.99 50.91 C 32.80 33.72 47.56 22.96 60.85 21.92 C 74.14 20.89 85.91 27.06 95.36 34.55 C 104.81 42.04 112.41 51.09 120.00 60.00 C 127.59 68.91 135.19 77.96 144.64 85.45 C 154.09 92.94 165.86 99.11 179.15 98.08 C 192.44 97.04 207.20 86.28 211.01 69.09 C 214.82 51.90 205.61 32.88 192.81 25.93 C 180.00 18.98 165.95 21.77 155.10 27.59 C 144.24 33.42 135.73 42.07 127.91 50.85" fill="none" stroke="url(#braise)" stroke-width="17.00" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="2"/>
+</svg>

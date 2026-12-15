@@ -265,14 +265,18 @@ jobs:
             results/serial-uefi.log
             results/serial-uefi-sb.log
             results/screen-bios.png
+            results/greeter-bios.png
             results/screen-uefi.png
+            results/greeter-uefi.png
             results/screen-uefi-sb.png
+            results/greeter-uefi-sb.png
             results/smoke-bios.txt
             results/smoke-uefi.txt
             results/smoke-uefi-sb.txt
             results/smoke-offline.txt
             results/serial-offline.log
             results/screen-offline.png
+            results/greeter-offline.png
             results/boot-bios.txt
             results/boot-uefi.txt
             results/boot-uefi-sb.txt

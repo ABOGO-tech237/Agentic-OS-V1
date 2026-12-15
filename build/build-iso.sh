@@ -488,6 +488,66 @@ test -L "$VROOT/merged/usr/lib/systemd/user/default.target.wants/emperor-ia-serv
 test -f "$VROOT/merged/usr/share/applications/emperor-ia.desktop"
 test -f "$VROOT/merged/etc/apparmor.d/usr.bin.llama-server"
 test -f "$VROOT/merged/etc/apparmor.d/emperor-ia"
+theme_files=(
+  usr/share/themes/Agentic/gtk-3.0/gtk.css
+  usr/share/themes/Agentic-Braise/index.theme
+  usr/share/themes/Agentic-Braise/gtk-3.0/gtk.css
+  usr/share/themes/Agentic-Braise/gtk-4.0/gtk.css
+  usr/share/themes/Agentic-Braise/xfwm4/themerc
+  usr/share/themes/Agentic-Braise/xfwm4/close-active.xpm
+  usr/share/themes/Agentic-Braise/xfwm4/top-left-active.xpm
+  usr/share/agentic-os/logo-symbol.svg
+  usr/share/agentic-os/logo-symbol.png
+  usr/share/agentic-os/logo-lockup.svg
+  usr/share/backgrounds/agentic-os/braise.svg
+  usr/share/backgrounds/agentic-os/braise-1920x1080.png
+  usr/share/backgrounds/agentic-os/braise-3840x2160.png
+  usr/share/plymouth/themes/agentic-braise/agentic-braise.plymouth
+  usr/share/plymouth/themes/agentic-braise/agentic-braise.script
+  usr/share/plymouth/themes/agentic-braise/logo.png
+  usr/share/xfce4/terminal/colorschemes/agentic-braise.theme
+  usr/share/calamares/branding/agentic/branding.desc
+  usr/share/calamares/branding/agentic/logo.png
+  etc/lightdm/lightdm-gtk-greeter.conf
+)
+for rel in "${theme_files[@]}"; do
+  if [[ ! -f "$VROOT/merged/$rel" ]]; then
+    log "thème : fichier absent dans le rootfs : $rel"
+    exit 1
+  fi
+done
+if ! grep -R -q 'Agentic-Braise' "$VROOT/merged/etc/xdg" "$VROOT/merged/etc/skel"; then
+  log "thème : Agentic-Braise n'est pas activé dans xfconf"
+  exit 1
+fi
+if ! grep -q '^theme-name=Agentic-Braise$' "$VROOT/merged/etc/lightdm/lightdm-gtk-greeter.conf"; then
+  log "thème : le greeter n'utilise pas Agentic-Braise"
+  exit 1
+fi
+if ! grep -q 'braise-1920x1080.png' "$VROOT/merged/etc/lightdm/lightdm-gtk-greeter.conf"; then
+  log "thème : le fond du greeter n'est pas posé"
+  exit 1
+fi
+python3 - "$VROOT/merged" <<'PY'
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+dirs = [
+    root / "usr/share/agentic-os",
+    root / "usr/share/backgrounds/agentic-os",
+    root / "usr/share/themes/Agentic-Braise",
+    root / "usr/share/plymouth/themes/agentic-braise",
+]
+total = 0
+for folder in dirs:
+    for path in folder.rglob("*"):
+        if path.is_file():
+            total += path.stat().st_size
+limit = 6 * 1024 * 1024
+print(f"thème : {total} octets d'assets dans le rootfs")
+if total > limit:
+    raise SystemExit(f"thème : assets {total} > {limit}")
+PY
 model_report=$(bash "$SCRIPT_DIR/verify-installed-models.sh" "$VROOT/merged")
 log "vérification de la pile réussie"
 {

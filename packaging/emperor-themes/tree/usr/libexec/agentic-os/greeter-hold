@@ -1,0 +1,13 @@
+#!/bin/sh
+# Donne le temps de voir le greeter avant l'autologin de la session live.
+# L'unité ne démarre qu'avec la credential agentic.ci.
+set -eu
+dir=/etc/lightdm/lightdm.conf.d
+mkdir -p "$dir"
+cat > "$dir/zz-agentic-greeter-ci.conf" <<'EOF'
+[Seat:*]
+autologin-user-timeout=18
+
+[SeatDefaults]
+autologin-user-timeout=18
+EOF
