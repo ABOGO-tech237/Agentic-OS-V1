@@ -2092,4 +2092,13 @@ XfdesktopIconView.view, .xfdesktop-icon-view.view { background-color: transparen
 .xfdesktop-icon-view.view:active, XfdesktopIconView.view:active { background-color: rgba(255,255,255,0.09); }
 
 /* xfce4-terminal */
-vte-terminal, .xfce4-terminal vte-terminal { padding: 6px 10px; }
+vte-terminal, .xfce4-terminal vte-terminal { padding: 6px 10px; }/* LightDM GTK greeter (Pinto 12) : en-tete logo + Agentic OS en haut de la boite de connexion.
+   lightdm-gtk-greeter 2.0.9 n'a plus de cle « logo » : le logo est pose par le CSS du theme. */
+.lightdm-gtk-greeter #login_window {
+  background-image: url("/usr/share/agentic-os/greeter-entete.png");
+  background-repeat: no-repeat;
+  background-position: 22px 14px;
+}
+.lightdm-gtk-greeter #login_window #content_frame {
+  padding-top: 58px;
+}

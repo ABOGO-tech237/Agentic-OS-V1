@@ -1,0 +1,52 @@
+# Agentic OS - theme GRUB Braise (design Pinto). Desktop : fond sombre, boucle rouge.
+desktop-image: "background.png"
+desktop-color: "#0B0B0D"
+title-text: ""
+terminal-font: "Montserrat Medium 16"
+terminal-box: "terminal_*.png"
+
++ image {
+  left = 50%-120
+  top = 14%
+  width = 240
+  height = 48
+  file = "logo.png"
+}
+
++ boot_menu {
+  left = 28%
+  top = 56%
+  width = 44%
+  height = 26%
+  item_font = "Montserrat Medium 22"
+  item_color = "#B0B0B7"
+  selected_item_color = "#F5F4F3"
+  selected_item_pixmap_style = "select_*.png"
+  item_height = 44
+  item_padding = 14
+  item_spacing = 6
+  icon_width = 0
+  icon_height = 0
+  scrollbar = false
+}
+
++ label {
+  left = 0
+  top = 90%
+  width = 100%
+  align = "center"
+  color = "#6B6B70"
+  font = "Montserrat Medium 16"
+  text = "Fleches : choisir    Entree : demarrer    e : modifier    c : ligne de commande"
+}
+
++ label {
+  id = "__timeout__"
+  left = 0
+  top = 85%
+  width = 100%
+  align = "center"
+  color = "#B0B0B7"
+  font = "Montserrat Medium 16"
+  text = "Demarrage automatique dans %d s"
+}

@@ -607,6 +607,44 @@ else
   log "initrd live : theme agentic-braise absent de $UPPER"
   exit 1
 fi
+# Theme GRUB graphique Braise (design Pinto) : fichiers dans /boot/grub/themes/agentic-braise
+# de l'ISO, charges par grub.cfg et loopback.cfg avant l'affichage du menu.
+GRUB_THEME_SRC="$REPO_ROOT/packaging/emperor-themes/tree/boot/grub/themes/agentic-braise"
+if [[ -d "$EXTRACT/boot/grub" && -f "$GRUB_THEME_SRC/theme.txt" ]]; then
+  log "theme GRUB graphique agentic-braise"
+  mkdir -p "$EXTRACT/boot/grub/themes"
+  rm -rf "$EXTRACT/boot/grub/themes/agentic-braise"
+  cp -a "$GRUB_THEME_SRC" "$EXTRACT/boot/grub/themes/agentic-braise"
+  chmod -R u+w "$EXTRACT/boot/grub/themes/agentic-braise" "$EXTRACT"/boot/grub/*.cfg
+  python3 - "$EXTRACT/boot/grub" <<'PYGRUB'
+import sys
+from pathlib import Path
+block = """insmod all_video
+insmod gfxmenu
+insmod png
+set gfxmode=1920x1080,auto
+set gfxpayload=keep
+loadfont /boot/grub/themes/agentic-braise/montserrat-22.pf2
+loadfont /boot/grub/themes/agentic-braise/montserrat-16.pf2
+insmod gfxterm
+terminal_output gfxterm
+set theme=/boot/grub/themes/agentic-braise/theme.txt
+export theme
+"""
+for name in ("grub.cfg", "loopback.cfg"):
+    cfg = Path(sys.argv[1]) / name
+    if not cfg.is_file():
+        continue
+    text = cfg.read_text(encoding="utf-8")
+    if "agentic-braise/theme.txt" in text:
+        continue
+    if "loadfont unicode\n" in text:
+        text = text.replace("loadfont unicode\n", "loadfont unicode\n" + block, 1)
+    else:
+        text = block + text
+    cfg.write_text(text, encoding="utf-8")
+PYGRUB
+fi
 log_df "après modification GRUB/isolinux"
 cmdline_dirs=()
 if [[ -d "$EXTRACT/boot/grub" ]]; then
