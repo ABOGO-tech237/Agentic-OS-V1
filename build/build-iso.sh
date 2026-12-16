@@ -596,8 +596,11 @@ grep -qs 'Try or Install Agentic OS' "$EXTRACT/boot/grub/grub.cfg" || {
   exit 1
 }
 
-# console=tty0 en dernier : /dev/console redevient l'ecran, sinon Plymouth
-# bascule sur le serie et l'ecran reste noir. hostname=agentic : nom de la
+# console=tty0 en dernier : /dev/console redevient l'ecran. Plymouth force le
+# plugin texte « details » des qu'une console serie est active (plymouth-debug.log :
+# « serial consoles detected, managing them with details forced ») :
+# plymouth.ignore-serial-consoles garde le theme graphique sur l'ecran.
+# userfullname=Agentic : nom affiche de l'utilisateur live. hostname=agentic : nom de la
 # machine live (casper), au lieu de « xubuntu ».
 log "cmdline live : console=tty0 hostname=agentic"
 for cfg in "$EXTRACT"/boot/grub/*.cfg "$EXTRACT"/isolinux/*.cfg; do
@@ -605,7 +608,7 @@ for cfg in "$EXTRACT"/boot/grub/*.cfg "$EXTRACT"/isolinux/*.cfg; do
   grep -q 'console=ttyS0,115200n8' "$cfg" || continue
   grep -q 'hostname=agentic' "$cfg" && continue
   chmod u+w "$cfg"
-  sed -i 's/console=ttyS0,115200n8/console=ttyS0,115200n8 console=tty0 hostname=agentic/g' "$cfg"
+  sed -i 's/console=ttyS0,115200n8/console=ttyS0,115200n8 console=tty0 hostname=agentic userfullname=Agentic plymouth.ignore-serial-consoles/g' "$cfg"
 done
 grep -qs 'console=tty0 hostname=agentic' "$EXTRACT/boot/grub/grub.cfg" || {
   log "cmdline live : console=tty0 hostname=agentic absent de grub.cfg"

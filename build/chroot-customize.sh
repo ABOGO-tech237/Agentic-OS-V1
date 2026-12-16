@@ -420,3 +420,8 @@ if [[ "$(installed_status openssh-server)" == "install ok installed" ]]; then
 fi
 
 log "chroot personnalisé"
+
+# Fuseau horaire par defaut : Africa/Douala (Calamares le redemande a l'installation).
+ln -sf /usr/share/zoneinfo/Africa/Douala "$ROOTFS/etc/localtime"
+printf 'Africa/Douala\n' >"$ROOTFS/etc/timezone"
+log "fuseau horaire : Africa/Douala"

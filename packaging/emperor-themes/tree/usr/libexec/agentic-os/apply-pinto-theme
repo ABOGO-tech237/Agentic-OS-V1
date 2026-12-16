@@ -282,3 +282,11 @@ if [[ -d "$XU" ]]; then
   cp -a "$X/." "$XU/"
   echo "apply-pinto-theme: xdg-xubuntu OK"
 fi
+
+# apply-braise-theme (lance avant) cree des xfconf dans /etc/skel avec les icones
+# elementary : le profil de l'utilisateur live gagne sur /etc/xdg. On y pose la
+# configuration Pinto pour que les tuiles et l'icone emperor-ia soient utilisees.
+SKX=$SKEL/xfconf/xfce-perchannel-xml
+mkdir -p "$SKX"
+cp -f "$XML"/*.xml "$SKX/"
+echo "apply-pinto-theme: skel xfconf OK"
