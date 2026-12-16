@@ -4,6 +4,10 @@ set -eu
 if [ -x /usr/libexec/agentic-os/apply-braise-theme ]; then
   /usr/libexec/agentic-os/apply-braise-theme
 fi
+# Identite Pinto v5 par-dessus (panneau, dock, icones, xfwm4, Thunar, greeter).
+if [ -x /usr/libexec/agentic-os/apply-pinto-theme ]; then
+  /usr/libexec/agentic-os/apply-pinto-theme /
+fi
 
 theme=/usr/share/plymouth/themes/agentic-braise/agentic-braise.plymouth
 if [ -f "$theme" ] && command -v update-alternatives >/dev/null 2>&1; then

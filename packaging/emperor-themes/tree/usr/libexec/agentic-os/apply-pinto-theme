@@ -273,3 +273,12 @@ cat > "$XML/thunar.xml" <<'EOF'
 </channel>
 EOF
 echo "apply-pinto-theme: thunar OK"
+
+# Session Xubuntu : XDG_CONFIG_DIRS=/etc/xdg/xdg-xubuntu:/etc/xdg. Les fichiers de
+# xdg-xubuntu passent avant /etc/xdg (icones elementary, panneau Xubuntu) : on y
+# recopie la configuration Pinto pour qu'elle gagne dans la session live.
+XU=$ROOT/etc/xdg/xdg-xubuntu/xfce4
+if [[ -d "$XU" ]]; then
+  cp -a "$X/." "$XU/"
+  echo "apply-pinto-theme: xdg-xubuntu OK"
+fi
