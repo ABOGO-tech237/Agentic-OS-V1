@@ -1,0 +1,7 @@
+/* xfce4-notifyd — Agentic-Braise (Pinto, ecran 01) */
+#XfceNotifyWindow { background-color: #141418; border: 1px solid #3a3a40; border-radius: 10px 10px 10px 4px; color: #f5f4f3; padding: 4px; }
+#XfceNotifyWindow:hover { background-color: #1c1c21; }
+#XfceNotifyWindow #summary { font-weight: 700; color: #f5f4f3; }
+#XfceNotifyWindow #body { color: #b0b0b7; }
+#XfceNotifyWindow button { background-color: #1c1c21; border: 1px solid #29292d; color: #f5f4f3; }
+#XfceNotifyWindow progressbar progress { background-color: #ff2a35; }

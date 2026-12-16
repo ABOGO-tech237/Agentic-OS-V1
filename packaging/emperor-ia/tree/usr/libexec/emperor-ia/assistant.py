@@ -792,13 +792,44 @@ def default_model_dir() -> Path:
     return Path.home() / ".local/share/emperor-ia/models"
 
 
+SYSTEM_MODEL_DIR = Path("/usr/share/emperor-ia/models")
+
+
+def resolve_model() -> tuple[Path | None, str]:
+    """Modèle que le serveur chargera, dans le même ordre que start-server :
+    EMPEROR_IA_MODEL, puis le modèle système choisi selon la RAM, puis l'ancien lien utilisateur."""
+    forced = os.environ.get("EMPEROR_IA_MODEL", "").strip()
+    if forced:
+        path = Path(forced)
+        return (path if path.is_file() and not path.is_symlink() else None), "EMPEROR_IA_MODEL"
+    try:
+        pins = load_pins()
+        want = choose_model_id(mem_total_kib())
+        system = SYSTEM_MODEL_DIR / str(pins[want]["filename"])
+        if system.is_file():
+            return system, f"systeme {want}"
+        for ident, spec in pins.items():
+            other = SYSTEM_MODEL_DIR / str(spec["filename"])
+            if other.is_file():
+                return other, f"systeme {ident} (repli)"
+    except CliError:
+        pass
+    legacy = default_model_dir() / "active.gguf"
+    if legacy.is_file():
+        return legacy, "utilisateur"
+    return None, "aucun"
+
+
 def command_status() -> int:
     host, port, ctx = load_server()
-    model = default_model_dir() / "active.gguf"
+    model, origin = resolve_model()
     print(f"hote={host}")
     print(f"port={port}")
     print(f"contexte={ctx}")
-    print(f"modele={'present' if model.is_file() else 'absent'}")
+    print(f"modele={'present' if model else 'absent'}")
+    if model:
+        print(f"modele_fichier={model}")
+    print(f"modele_origine={origin}")
     url = f"http://{host}:{port}/health"
     headers = {}
     try:
@@ -822,6 +853,13 @@ def self_test() -> int:
             failures.append(message)
 
     check(choose_model_id(SEVEN_GIB_KIB - 1) == "1.7b", "RAM sous 7 Gio doit choisir 1.7b")
+    saved_model = os.environ.get("EMPEROR_IA_MODEL")
+    os.environ["EMPEROR_IA_MODEL"] = "/nonexistent/model.gguf"
+    check(resolve_model() == (None, "EMPEROR_IA_MODEL"), "EMPEROR_IA_MODEL absent non signalé")
+    if saved_model is None:
+        os.environ.pop("EMPEROR_IA_MODEL", None)
+    else:
+        os.environ["EMPEROR_IA_MODEL"] = saved_model
     check(choose_model_id(SEVEN_GIB_KIB) == "4b", "RAM de 7 Gio doit choisir 4b")
     check(choose_model_id(8 * 1024 * 1024) == "4b", "RAM de 8 Gio doit choisir 4b")
     check(valid_package("xfce4-terminal"), "paquet légitime refusé")

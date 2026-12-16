@@ -1,13 +1,12 @@
 [Desktop Entry]
 Type=X-GNOME-Metatheme
 Name=Agentic-Braise
-Comment=Thème sombre Braise pour Agentic OS
+Comment=Greybird-dark remappe a la palette Braise de Pinto (Agentic OS)
 Encoding=UTF-8
 
 [X-GNOME-Metatheme]
 GtkTheme=Agentic-Braise
 MetacityTheme=Agentic-Braise
-IconTheme=elementary-xfce-dark
+IconTheme=Agentic-Braise
 CursorTheme=Adwaita
-CursorSize=24
 ButtonLayout=:minimize,maximize,close

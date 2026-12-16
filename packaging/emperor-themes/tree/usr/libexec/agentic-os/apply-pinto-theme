@@ -1,0 +1,257 @@
+#!/bin/bash
+# apply-pinto-theme : pose l'identite Agentic OS (design Pinto v5) sur une racine Xubuntu.
+# Usage : apply-pinto-theme [RACINE]
+# Base libre : Greybird-dark (GPL-2+ / CC-BY-SA-3.0+) remappe Braise, icones Papirus-Dark (GPL-3)
+# sous les tuiles de Pinto, curseur Adwaita, polices Montserrat / Urbanist / JetBrains Mono (OFL).
+set -euo pipefail
+ROOT=${1:-/}
+ROOT=${ROOT%/}
+X=$ROOT/etc/xdg/xfce4
+XML=$X/xfconf/xfce-perchannel-xml
+SKEL=$ROOT/etc/skel/.config/xfce4
+WALL=/usr/share/backgrounds/agentic-os/braise-1920x1080.png
+mkdir -p "$XML" "$SKEL/panel" "$X/terminal"
+
+cat > "$XML/xsettings.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xsettings" version="1.0">
+  <property name="Net" type="empty">
+    <property name="ThemeName" type="string" value="Agentic-Braise"/>
+    <property name="IconThemeName" type="string" value="Agentic-Braise"/>
+  </property>
+  <property name="Gtk" type="empty">
+    <property name="FontName" type="string" value="Montserrat Medium 10"/>
+    <property name="MonospaceFontName" type="string" value="JetBrains Mono 10"/>
+    <property name="CursorThemeName" type="string" value="Adwaita"/>
+    <property name="CursorThemeSize" type="int" value="24"/>
+    <property name="DecorationLayout" type="string" value=":minimize,maximize,close"/>
+  </property>
+  <property name="Xft" type="empty">
+    <property name="Antialias" type="int" value="1"/>
+    <property name="HintStyle" type="string" value="hintslight"/>
+    <property name="RGBA" type="string" value="none"/>
+    <property name="DPI" type="int" value="96"/>
+  </property>
+</channel>
+EOF
+
+cat > "$XML/xfwm4.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfwm4" version="1.0">
+  <property name="general" type="empty">
+    <property name="theme" type="string" value="Agentic-Braise"/>
+    <property name="title_font" type="string" value="Montserrat SemiBold 10"/>
+    <property name="title_alignment" type="string" value="center"/>
+    <property name="button_layout" type="string" value="|HMC"/>
+    <property name="use_compositing" type="bool" value="true"/>
+    <property name="show_frame_shadow" type="bool" value="true"/>
+    <property name="show_popup_shadow" type="bool" value="true"/>
+    <property name="workspace_count" type="int" value="1"/>
+  </property>
+</channel>
+EOF
+
+{
+  echo '<?xml version="1.0" encoding="UTF-8"?>'
+  echo '<channel name="xfce4-desktop" version="1.0">'
+  echo '  <property name="backdrop" type="empty"><property name="screen0" type="empty">'
+  for m in monitor0 monitorscreen monitorVirtual-1 monitorVirtual1 monitoreDP-1 monitorHDMI-1 monitorDP-1 monitorVGA-1 monitorLVDS-1; do
+    echo "    <property name=\"$m\" type=\"empty\"><property name=\"workspace0\" type=\"empty\">"
+    echo "      <property name=\"color-style\" type=\"int\" value=\"0\"/>"
+    echo "      <property name=\"image-style\" type=\"int\" value=\"5\"/>"
+    echo "      <property name=\"last-image\" type=\"string\" value=\"$WALL\"/>"
+    echo "    </property></property>"
+  done
+  echo '  </property></property>'
+  cat <<'EOF'
+  <property name="desktop-icons" type="empty">
+    <property name="style" type="int" value="2"/>
+    <property name="icon-size" type="uint" value="52"/>
+    <property name="font-size" type="double" value="9"/>
+    <property name="use-custom-font-size" type="bool" value="true"/>
+    <property name="file-icons" type="empty">
+      <property name="show-home" type="bool" value="true"/>
+      <property name="show-filesystem" type="bool" value="true"/>
+      <property name="show-trash" type="bool" value="true"/>
+      <property name="show-removable" type="bool" value="false"/>
+    </property>
+  </property>
+</channel>
+EOF
+} > "$XML/xfce4-desktop.xml"
+
+cat > "$XML/xfce4-panel.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-panel" version="1.0">
+  <property name="configver" type="int" value="2"/>
+  <property name="panels" type="array">
+    <value type="int" value="1"/>
+    <value type="int" value="2"/>
+    <property name="dark-mode" type="bool" value="true"/>
+    <property name="panel-1" type="empty">
+      <property name="position" type="string" value="p=6;x=0;y=0"/>
+      <property name="length" type="double" value="100"/>
+      <property name="position-locked" type="bool" value="true"/>
+      <property name="size" type="uint" value="34"/>
+      <property name="icon-size" type="uint" value="17"/>
+      <property name="background-style" type="uint" value="1"/>
+      <property name="background-rgba" type="array">
+        <value type="double" value="0.043"/><value type="double" value="0.043"/><value type="double" value="0.051"/><value type="double" value="0.88"/>
+      </property>
+      <property name="plugin-ids" type="array">
+        <value type="int" value="1"/><value type="int" value="2"/><value type="int" value="3"/><value type="int" value="4"/>
+        <value type="int" value="5"/><value type="int" value="6"/><value type="int" value="7"/><value type="int" value="8"/>
+      </property>
+    </property>
+    <property name="panel-2" type="empty">
+      <property name="position" type="string" value="p=10;x=0;y=0"/>
+      <property name="length" type="double" value="1"/>
+      <property name="length-adjust" type="bool" value="true"/>
+      <property name="position-locked" type="bool" value="true"/>
+      <property name="size" type="uint" value="58"/>
+      <property name="icon-size" type="uint" value="42"/>
+      <property name="background-style" type="uint" value="1"/>
+      <property name="background-rgba" type="array">
+        <value type="double" value="0.078"/><value type="double" value="0.078"/><value type="double" value="0.094"/><value type="double" value="0.92"/>
+      </property>
+      <property name="plugin-ids" type="array">
+        <value type="int" value="11"/><value type="int" value="12"/><value type="int" value="13"/><value type="int" value="14"/>
+        <value type="int" value="15"/><value type="int" value="16"/><value type="int" value="17"/>
+      </property>
+    </property>
+  </property>
+  <property name="plugins" type="empty">
+    <property name="plugin-1" type="string" value="whiskermenu"/>
+    <property name="plugin-2" type="string" value="tasklist">
+      <property name="grouping" type="uint" value="0"/>
+      <property name="flat-buttons" type="bool" value="true"/>
+      <property name="show-handle" type="bool" value="false"/>
+    </property>
+    <property name="plugin-3" type="string" value="separator">
+      <property name="expand" type="bool" value="true"/>
+      <property name="style" type="uint" value="0"/>
+    </property>
+    <property name="plugin-4" type="string" value="systray">
+      <property name="square-icons" type="bool" value="true"/>
+    </property>
+    <property name="plugin-5" type="string" value="pulseaudio"/>
+    <property name="plugin-6" type="string" value="notification-plugin"/>
+    <property name="plugin-7" type="string" value="clock">
+      <property name="mode" type="uint" value="2"/>
+      <property name="digital-layout" type="uint" value="3"/>
+      <property name="digital-time-format" type="string" value="%a %-d %b, %H:%M"/>
+      <property name="digital-time-font" type="string" value="Montserrat SemiBold 10"/>
+    </property>
+    <property name="plugin-8" type="string" value="actions">
+      <property name="appearance" type="uint" value="1"/>
+      <property name="button-title" type="uint" value="0"/>
+      <property name="items" type="array">
+        <value type="string" value="+lock-screen"/><value type="string" value="+logout"/>
+        <value type="string" value="+restart"/><value type="string" value="+shutdown"/>
+      </property>
+    </property>
+    <property name="plugin-11" type="string" value="launcher"><property name="items" type="array"><value type="string" value="xfce4-terminal-emulator.desktop"/></property></property>
+    <property name="plugin-12" type="string" value="launcher"><property name="items" type="array"><value type="string" value="xfce4-file-manager.desktop"/></property></property>
+    <property name="plugin-13" type="string" value="launcher"><property name="items" type="array"><value type="string" value="xfce4-web-browser.desktop"/></property></property>
+    <property name="plugin-14" type="string" value="launcher"><property name="items" type="array"><value type="string" value="org.xfce.mousepad.desktop"/></property></property>
+    <property name="plugin-15" type="string" value="launcher"><property name="items" type="array"><value type="string" value="xfce-settings-manager.desktop"/></property></property>
+    <property name="plugin-16" type="string" value="separator"><property name="style" type="uint" value="1"/></property>
+    <property name="plugin-17" type="string" value="launcher"><property name="items" type="array"><value type="string" value="emperor-ia.desktop"/></property></property>
+  </property>
+</channel>
+EOF
+
+cat > "$XML/xfce4-notifyd.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-notifyd" version="1.0">
+  <property name="theme" type="string" value="Agentic-Braise"/>
+  <property name="notify-location" type="string" value="top-right"/>
+  <property name="initial-opacity" type="double" value="1"/>
+  <property name="expire-timeout" type="int" value="30"/>
+</channel>
+EOF
+
+for pair in 11:xfce4-terminal-emulator 12:xfce4-file-manager 13:xfce4-web-browser 14:org.xfce.mousepad 15:xfce-settings-manager 17:emperor-ia; do
+  id=${pair%%:*}; f=${pair#*:}.desktop
+  mkdir -p "$SKEL/panel/launcher-$id"
+  if [[ -f "$ROOT/usr/share/applications/$f" ]]; then cp "$ROOT/usr/share/applications/$f" "$SKEL/panel/launcher-$id/$f"; fi
+done
+
+cat > "$SKEL/panel/whiskermenu-1.rc" <<'EOF'
+favorites=xfce4-terminal-emulator.desktop,emperor-ia.desktop,xfce4-file-manager.desktop,xfce4-web-browser.desktop,org.xfce.mousepad.desktop,emperor-ia-reglages.desktop,emperor-ia-journal.desktop,xfce-settings-manager.desktop
+button-icon=/usr/share/agentic-os/menu-logo.png
+show-button-title=false
+show-button-icon=true
+launcher-show-name=true
+launcher-show-description=true
+item-icon-size=2
+category-icon-size=-1
+view-mode=1
+position-search-alternate=false
+position-commands-alternate=false
+position-categories-alternate=false
+position-profile-alternate=false
+profile-shape=1
+menu-width=560
+menu-height=520
+menu-opacity=100
+command-settings=xfce4-settings-manager
+show-command-settings=true
+command-lockscreen=xflock4
+show-command-lockscreen=true
+command-logoutuser=xfce4-session-logout --logout --fast
+show-command-logoutuser=true
+show-command-switchuser=false
+show-command-menueditor=false
+EOF
+
+for t in "$X/terminal/terminalrc" "$SKEL/terminal/terminalrc"; do
+  mkdir -p "$(dirname "$t")"
+  cat > "$t" <<'EOF'
+[Configuration]
+FontName=JetBrains Mono 11
+FontUseSystem=FALSE
+ColorForeground=#F5F4F3
+ColorBackground=#0F0F12
+ColorCursor=#FF2A35
+ColorCursorUseDefault=FALSE
+ColorBold=#F5F4F3
+ColorBoldUseDefault=FALSE
+ColorPalette=#141418;#FF5A62;#4FB286;#E8A33D;#7EB6E0;#C7A3C4;#8FD0C6;#F5F4F3;#8A8A93;#FF2A35;#7DCCAA;#F0C06A;#9CC7EA;#E7C4DE;#B7E0D8;#FFFFFF
+ColorSelection=#3A0A0E
+ColorSelectionUseDefault=FALSE
+TabActivityColor=#FF2A35
+MiscMenubarDefault=TRUE
+MiscToolbarDefault=FALSE
+MiscBordersDefault=TRUE
+MiscCursorShape=TERMINAL_CURSOR_SHAPE_BLOCK
+MiscCursorBlinks=FALSE
+ScrollingBar=TERMINAL_SCROLLBAR_RIGHT
+MiscDefaultGeometry=96x28
+EOF
+done
+
+mkdir -p "$ROOT/etc/lightdm"
+cat > "$ROOT/etc/lightdm/lightdm-gtk-greeter.conf" <<'EOF'
+[greeter]
+background=/usr/share/backgrounds/agentic-os/braise-centre-1920x1080.png
+user-background=false
+theme-name=Agentic-Braise
+icon-theme-name=Agentic-Braise
+cursor-theme-name=Adwaita
+font-name=Montserrat Medium 11
+xft-antialias=true
+xft-hintstyle=hintslight
+default-user-image=/usr/share/agentic-os/avatar-a.png
+indicators=~host;~spacer;~layout;~a11y;~clock;~power
+clock-format=%a %-d %b, %H:%M
+position=50%,center 50%,center
+round-user-image=false
+panel-position=top
+EOF
+
+if [[ -d "$ROOT/usr/share/plymouth/themes/agentic-braise" ]]; then
+  mkdir -p "$ROOT/etc/plymouth"
+  printf '[Daemon]\nTheme=agentic-braise\nShowDelay=0\nDeviceTimeout=8\n' > "$ROOT/etc/plymouth/plymouthd.conf"
+fi
+echo "apply-pinto-theme: OK ($ROOT)"

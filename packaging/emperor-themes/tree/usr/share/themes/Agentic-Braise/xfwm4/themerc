@@ -1,14 +1,18 @@
-button_offset=2
-button_spacing=2
-maximized_offset=0
+# Agentic-Braise xfwm4 : titre centre, boutons a droite, filet rouge 2 px (Pinto v5)
 active_text_color=#F5F4F3
-inactive_text_color=#B0B0B7
+inactive_text_color=#8E8E96
+title_alignment=center
+full_width_title=true
 title_shadow_active=false
 title_shadow_inactive=false
-full_width_title=true
-title_alignment=center
 title_vertical_offset_active=1
 title_vertical_offset_inactive=1
-button_layout=O|HMC
-shadow_opacity=0
-show_app_icon=false
+button_offset=6
+button_spacing=2
+shadow_delta_height=2
+shadow_delta_width=0
+shadow_delta_x=0
+shadow_delta_y=-6
+shadow_opacity=45
+frame_border_top=0
+maximized_offset=0
