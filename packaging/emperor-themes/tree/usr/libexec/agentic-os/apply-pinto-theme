@@ -290,3 +290,8 @@ SKX=$SKEL/xfconf/xfce-perchannel-xml
 mkdir -p "$SKX"
 cp -f "$XML"/*.xml "$SKX/"
 echo "apply-pinto-theme: skel xfconf OK"
+
+# Avatar de l'utilisateur (menu Whisker, greeter) : ~/.face vient de /etc/skel.
+if [[ -f "$ROOT/usr/share/agentic-os/avatar-a.png" ]]; then
+  cp -f "$ROOT/usr/share/agentic-os/avatar-a.png" "$ROOT/etc/skel/.face"
+fi

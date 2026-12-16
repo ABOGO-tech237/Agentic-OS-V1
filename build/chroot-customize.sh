@@ -254,6 +254,7 @@ export DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 LC_ALL=C.UTF-8
 apt-get install -y --no-install-recommends \
   xfce4-terminal \
   papirus-icon-theme \
+  mousepad \
   docker.io \
   vlc \
   calamares \
