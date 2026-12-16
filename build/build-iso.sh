@@ -596,6 +596,22 @@ grep -qs 'Try or Install Agentic OS' "$EXTRACT/boot/grub/grub.cfg" || {
   exit 1
 }
 
+# console=tty0 en dernier : /dev/console redevient l'ecran, sinon Plymouth
+# bascule sur le serie et l'ecran reste noir. hostname=agentic : nom de la
+# machine live (casper), au lieu de « xubuntu ».
+log "cmdline live : console=tty0 hostname=agentic"
+for cfg in "$EXTRACT"/boot/grub/*.cfg "$EXTRACT"/isolinux/*.cfg; do
+  [[ -f "$cfg" ]] || continue
+  grep -q 'console=ttyS0,115200n8' "$cfg" || continue
+  grep -q 'hostname=agentic' "$cfg" && continue
+  chmod u+w "$cfg"
+  sed -i 's/console=ttyS0,115200n8/console=ttyS0,115200n8 console=tty0 hostname=agentic/g' "$cfg"
+done
+grep -qs 'console=tty0 hostname=agentic' "$EXTRACT/boot/grub/grub.cfg" || {
+  log "cmdline live : console=tty0 hostname=agentic absent de grub.cfg"
+  exit 1
+}
+
 # Plymouth de la session live : le theme est lu dans la couche haute $UPPER,
 # car l'overlay est deja demonte a ce stade. L'initrd casper n'est pas signe.
 if [[ -f "$UPPER/usr/share/plymouth/themes/agentic-braise/agentic-braise.plymouth" ]]; then
