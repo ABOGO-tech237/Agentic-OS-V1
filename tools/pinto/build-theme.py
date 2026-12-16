@@ -177,7 +177,7 @@ def button(kind, active, state):
     elif kind == "close":
         d.line([(cx - r, cy - r), (cx + r, cy + r)], fill=c, width=w); d.line([(cx - r, cy + r), (cx + r, cy - r)], fill=c, width=w)
     elif kind == "menu":
-        d.rectangle([cx - r, cy - r, cx + r, cy + r], outline=c, width=w)
+        pass  # icone de la fenetre dessinee par xfwm4 lui-meme quand show_app_icon (layout O...)
     im = im.resize((28, TH), Image.LANCZOS)
     d2 = ImageDraw.Draw(im)
     d2.rectangle([0, TH - 1, 27, TH - 1], fill=LINE)
@@ -289,6 +289,62 @@ def install_art():
     for lic in Path("/workspace/agentic-os-ui/LICENCES").glob("*"):
         shutil.copy(lic, fonts / lic.name)
 
+
+# ---------- icones monochromes (places, mimetypes, actions) : tous les noms de Papirus, Dessin de Pinto ----------
+def build_mono():
+    import common as C
+    base = TREE / "usr/share/icons/Agentic-Braise"
+    P = Path("/workspace/agentic-os-pinto/rootfs/usr/share/icons/Papirus-Dark")
+    def glyph(g, sw="1.8"):
+        return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#B0B0B7" '
+                'stroke-width="%s" stroke-linecap="round" stroke-linejoin="round">%s</svg>' % (sw, g))
+    folder = C.I["folder"]
+    file_ = C.I["file"]
+    kinds = {
+        "folder": glyph(folder),
+        "file": glyph(file_),
+        "text": glyph(file_ + '<path d="M8 13h8M8 17h6"/>'),
+        "image": glyph(C.I["image"]),
+        "music": glyph(C.I["music"]),
+        "code": glyph(C.I["code"]),
+    }
+    def kind_for(name):
+        n = name.lower()
+        if n.startswith("folder") or n.startswith("user-") or n.startswith("inode-directory"): return "folder"
+        if any(k in n for k in ("image", "picture", "photo", "illustrator")): return "image"
+        if any(k in n for k in ("audio", "music", "sound", "media-playback")): return "music"
+        if any(k in n for k in ("script", "x-python", "text-x-", "html", "css", "json", "shell")): return "code"
+        if any(k in n for k in ("text", "document", "pdf", "office", "writer", "markdown", "readme", "x-generic")): return "text"
+        return "file"
+    written = 0
+    first = True
+    for cat, extra in (("places", []), ("mimetypes", []), ("actions", ["xfsm-lock", "xfsm-lock-symbolic", "system-lock-screen", "changes-allow", "changes-prevent"]),
+                       ("devices", []), ("status", [])):
+        names = set(extra)
+        for d in P.iterdir():
+            sub = d / cat
+            if sub.is_dir():
+                for f in sub.iterdir():
+                    names.add(re.sub(r"\.(svg|png)$", "", f.name))
+        out = base / "scalable" / cat
+        out.mkdir(parents=True, exist_ok=True)
+        for n in names:
+            if (out / f"{n}.svg").exists():
+                continue
+            if cat == "actions":
+                if n in ("xfsm-lock", "xfsm-lock-symbolic", "system-lock-screen", "system-lock-screen-symbolic", "lock", "changes-prevent"):
+                    (out / f"{n}.svg").write_text(glyph(C.I["lock"]).replace("#B0B0B7", "#F5F4F3"), encoding="utf-8"); written += 1
+                continue
+            k = kind_for(n)
+            (out / f"{n}.svg").write_text(kinds[k], encoding="utf-8"); written += 1
+    idx = base / "index.theme"
+    t = idx.read_text(encoding="utf-8")
+    t = t.replace("Directories=scalable/apps,scalable/places,scalable/devices,scalable/actions",
+                  "Directories=scalable/apps,scalable/places,scalable/devices,scalable/actions,scalable/mimetypes,scalable/status")
+    t = t.rstrip("\n") + "\n\n[scalable/mimetypes]\nSize=24\nMinSize=8\nMaxSize=512\nType=Scalable\nContext=MimeTypes\n\n[scalable/status]\nSize=24\nMinSize=8\nMaxSize=512\nType=Scalable\nContext=Status\n"
+    idx.write_text(t + "\n", encoding="utf-8")
+    print("MONO", written)
+
 if __name__ == "__main__":
-    build_gtk(); build_xfwm4(); build_icons(); install_art()
+    build_gtk(); build_xfwm4(); build_icons(); build_mono(); install_art()
     print("THEME_OK", sum(1 for _ in THEME.rglob("*")), "fichiers")

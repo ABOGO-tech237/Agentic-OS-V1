@@ -42,7 +42,7 @@ cat > "$XML/xfwm4.xml" <<'EOF'
     <property name="theme" type="string" value="Agentic-Braise"/>
     <property name="title_font" type="string" value="Montserrat SemiBold 10"/>
     <property name="title_alignment" type="string" value="center"/>
-    <property name="button_layout" type="string" value="|HMC"/>
+    <property name="button_layout" type="string" value="O|HMC"/>
     <property name="use_compositing" type="bool" value="true"/>
     <property name="show_frame_shadow" type="bool" value="true"/>
     <property name="show_popup_shadow" type="bool" value="true"/>
@@ -228,6 +228,7 @@ MiscCursorShape=TERMINAL_CURSOR_SHAPE_BLOCK
 MiscCursorBlinks=FALSE
 ScrollingBar=TERMINAL_SCROLLBAR_RIGHT
 MiscDefaultGeometry=96x28
+TitleMode=TERMINAL_TITLE_REPLACE
 EOF
 done
 
@@ -255,3 +256,20 @@ if [[ -d "$ROOT/usr/share/plymouth/themes/agentic-braise" ]]; then
   printf '[Daemon]\nTheme=agentic-braise\nShowDelay=0\nDeviceTimeout=8\n' > "$ROOT/etc/plymouth/plymouthd.conf"
 fi
 echo "apply-pinto-theme: OK ($ROOT)"
+
+# Thunar (Pinto 04) : vue en liste, barre de chemin en fil d'Ariane, barre latérale en raccourcis
+mkdir -p "$XML" "$SKEL"
+cat > "$XML/thunar.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="thunar" version="1.0">
+  <property name="last-view" type="string" value="ThunarDetailsView"/>
+  <property name="last-location-bar" type="string" value="ThunarLocationButtons"/>
+  <property name="last-side-pane" type="string" value="ThunarShortcutsPane"/>
+  <property name="last-details-view-zoom-level" type="string" value="THUNAR_ZOOM_LEVEL_100_PERCENT"/>
+  <property name="last-show-hidden" type="bool" value="false"/>
+  <property name="misc-date-style" type="string" value="THUNAR_DATE_STYLE_SIMPLE"/>
+  <property name="misc-folders-first" type="bool" value="true"/>
+  <property name="shortcuts-icon-size" type="string" value="THUNAR_ICON_SIZE_SMALLER"/>
+</channel>
+EOF
+echo "apply-pinto-theme: thunar OK"
