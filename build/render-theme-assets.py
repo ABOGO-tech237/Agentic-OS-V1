@@ -989,6 +989,9 @@ def _glyph(pixels: list[list[str]], color: str, kind: str) -> None:
 
 def write_xfwm(dest: Path) -> None:
     dest.mkdir(parents=True, exist_ok=True)
+    # Design Pinto : decorations xfwm4 deja livrees dans tree/, on ne les regenere pas.
+    if (dest / "themerc").exists():
+        return
     pieces = {
         "top-left": (CORNER, TITLE_H, "tl"),
         "top-right": (CORNER, TITLE_H, "tr"),
@@ -1090,6 +1093,9 @@ def render_into(root: Path, include_calamares: bool = False) -> list[Path]:
 
     def put(rel: str, data: bytes) -> None:
         path = root / rel
+        # Design Pinto : les fichiers deja livres dans tree/ (fonds, logos) ne sont pas reecrits.
+        if path.exists():
+            return
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
         written.append(path)

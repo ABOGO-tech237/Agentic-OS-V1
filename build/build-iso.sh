@@ -40,7 +40,7 @@ done
 [[ -n "$SOURCE_ISO" && -n "$OUTPUT" && -n "$WORK" && -n "$SUMS" && -n "$SUMS_SIG" && -n "$EMPEROR_ZIP" && -n "$MODELS_DIR" ]] || usage
 
 require_root
-require_cmd xorriso unsquashfs mksquashfs python3 sha256sum awk findmnt mount umount dpkg-deb dpkg-query
+require_cmd zstd cpio xorriso unsquashfs mksquashfs python3 sha256sum awk findmnt mount umount dpkg-deb dpkg-query
 
 mkdir -p "$WORK" "$(dirname "$OUTPUT")"
 WORK=$(cd "$WORK" && pwd)
@@ -577,6 +577,36 @@ bash "$SCRIPT_DIR/prune-proprietary-pool.sh" \
 
 log "ajout de console=ttyS0,115200n8"
 python3 "$SCRIPT_DIR/iso_tools.py" patch-tree "$EXTRACT"
+
+log "menu GRUB : Agentic OS a la place de Xubuntu"
+for cfg in "$EXTRACT"/boot/grub/*.cfg "$EXTRACT"/isolinux/*.cfg; do
+  [[ -f "$cfg" ]] || continue
+  chmod u+w "$cfg"
+  sed -i -e 's/Try or Install Xubuntu/Try or Install Agentic OS/g' \
+         -e 's/Xubuntu (safe graphics)/Agentic OS (safe graphics)/g' \
+         -e 's/\(menuentry[[:space:]]*[\"'"'"'][^\"'"'"']*\)Xubuntu/\1Agentic OS/g' "$cfg"
+done
+if grep -Rqs 'Xubuntu' "$EXTRACT/boot/grub"/*.cfg; then
+  log "menu GRUB : Xubuntu encore present"
+  grep -Rns 'Xubuntu' "$EXTRACT/boot/grub"/*.cfg >&2 || true
+  exit 1
+fi
+grep -qs 'Try or Install Agentic OS' "$EXTRACT/boot/grub/grub.cfg" || {
+  log "menu GRUB : entree Try or Install Agentic OS absente"
+  exit 1
+}
+
+# Plymouth de la session live : le theme est lu dans la couche haute $UPPER,
+# car l'overlay est deja demonte a ce stade. L'initrd casper n'est pas signe.
+if [[ -f "$UPPER/usr/share/plymouth/themes/agentic-braise/agentic-braise.plymouth" ]]; then
+  log "initrd live : theme Plymouth agentic-braise"
+  chmod u+w "$EXTRACT/casper/initrd"
+  python3 "$SCRIPT_DIR/plymouth-initrd.py" "$EXTRACT/casper/initrd" \
+    "$UPPER/usr/share/plymouth/themes/agentic-braise"
+else
+  log "initrd live : theme agentic-braise absent de $UPPER"
+  exit 1
+fi
 log_df "après modification GRUB/isolinux"
 cmdline_dirs=()
 if [[ -d "$EXTRACT/boot/grub" ]]; then
