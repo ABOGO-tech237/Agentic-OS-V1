@@ -2102,3 +2102,7 @@ vte-terminal, .xfce4-terminal vte-terminal { padding: 6px 10px; }/* LightDM GTK 
 .lightdm-gtk-greeter #login_window #content_frame {
   padding-top: 58px;
 }
+
+/* Dock Pinto : coins arrondis. La regle ne vise que le panneau detache du bas
+   (le dock) ; la barre du haut, collee aux bords, reste droite. */
+.xfce4-panel.floating { border-radius: 16px; border: 1px solid #29292d; }

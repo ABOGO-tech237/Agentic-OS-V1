@@ -524,7 +524,7 @@ if ! grep -q '^theme-name=Agentic-Braise$' "$VROOT/merged/etc/lightdm/lightdm-gt
   log "thème : le greeter n'utilise pas Agentic-Braise"
   exit 1
 fi
-if ! grep -Eq 'braise(-centre)?-1920x1080[.]png' "$VROOT/merged/etc/lightdm/lightdm-gtk-greeter.conf"; then
+if ! grep -Eq 'braise(-centre|-greeter)?-1920x1080[.]png' "$VROOT/merged/etc/lightdm/lightdm-gtk-greeter.conf"; then
   log "thème : le fond du greeter n'est pas posé"
   exit 1
 fi

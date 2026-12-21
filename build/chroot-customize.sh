@@ -426,3 +426,16 @@ log "chroot personnalisé"
 ln -sf /usr/share/zoneinfo/Africa/Douala "$ROOTFS/etc/localtime"
 printf 'Africa/Douala\n' >"$ROOTFS/etc/timezone"
 log "fuseau horaire : Africa/Douala"
+
+# Interface en francais : paquets de langue francais (base + GNOME, qui portent
+# les traductions GTK/XFCE) et LANG=fr_FR.UTF-8. Casper (14locales) reprend le
+# LANG de /etc/default/locale quand la ligne de commande ne fixe pas de langue.
+log "langue : francais"
+chroot "$ROOTFS" /bin/bash -s <<'EOS'
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 LC_ALL=C.UTF-8
+apt-get install -y --no-install-recommends language-pack-fr language-pack-gnome-fr
+locale-gen fr_FR.UTF-8
+apt-get clean
+EOS
+printf 'LANG=fr_FR.UTF-8\n' >"$ROOTFS/etc/default/locale"
