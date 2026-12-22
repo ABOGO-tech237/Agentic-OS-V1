@@ -318,6 +318,10 @@ mkdir -p "$ROOT/etc/skel/Bureau" "$ROOT/etc/skel/Modèles" "$ROOT/etc/skel/Docum
   "$ROOT/etc/skel/Téléchargements" "$ROOT/etc/skel/Images" "$ROOT/etc/skel/Musique" \
   "$ROOT/etc/skel/Vidéos" "$ROOT/etc/skel/Public"
 printf 'fr_FR\n' > "$ROOT/etc/skel/.config/user-dirs.locale"
+# Filet : service utilisateur lance avant xdg-user-dirs.service (voir ensure-user-dirs).
+mkdir -p "$ROOT/etc/systemd/user/graphical-session-pre.target.wants"
+ln -sfn /usr/lib/systemd/user/agentic-user-dirs.service \
+  "$ROOT/etc/systemd/user/graphical-session-pre.target.wants/agentic-user-dirs.service"
 if [[ -f "$ROOT/etc/skel/.bashrc" ]] && ! grep -q "AGENTIC_PROMPT" "$ROOT/etc/skel/.bashrc"; then
   cat >> "$ROOT/etc/skel/.bashrc" <<'EOF'
 # AGENTIC_PROMPT
