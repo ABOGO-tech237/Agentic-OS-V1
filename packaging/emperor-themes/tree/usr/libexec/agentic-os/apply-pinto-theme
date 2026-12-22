@@ -311,6 +311,13 @@ XDG_MUSIC_DIR="$HOME/Musique"
 XDG_PICTURES_DIR="$HOME/Images"
 XDG_VIDEOS_DIR="$HOME/Vidéos"
 EOF
+# Les dossiers francais doivent exister : sinon xdg-user-dirs-update (session)
+# remet chaque dossier sur $HOME/, le bureau devient le dossier personnel et
+# xdg-xubuntu-templates y copie ses 3 modeles (vus sur le bureau live v6).
+mkdir -p "$ROOT/etc/skel/Bureau" "$ROOT/etc/skel/Modèles" "$ROOT/etc/skel/Documents" \
+  "$ROOT/etc/skel/Téléchargements" "$ROOT/etc/skel/Images" "$ROOT/etc/skel/Musique" \
+  "$ROOT/etc/skel/Vidéos" "$ROOT/etc/skel/Public"
+printf 'fr_FR\n' > "$ROOT/etc/skel/.config/user-dirs.locale"
 if [[ -f "$ROOT/etc/skel/.bashrc" ]] && ! grep -q "AGENTIC_PROMPT" "$ROOT/etc/skel/.bashrc"; then
   cat >> "$ROOT/etc/skel/.bashrc" <<'EOF'
 # AGENTIC_PROMPT
