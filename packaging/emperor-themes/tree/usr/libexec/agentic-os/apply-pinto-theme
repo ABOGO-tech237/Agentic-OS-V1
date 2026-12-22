@@ -9,7 +9,7 @@ ROOT=${ROOT%/}
 X=$ROOT/etc/xdg/xfce4
 XML=$X/xfconf/xfce-perchannel-xml
 SKEL=$ROOT/etc/skel/.config/xfce4
-WALL=/usr/share/backgrounds/agentic-os/braise-1920x1080.png
+WALL=/usr/share/backgrounds/agentic-os/braise-1920x1080.jpg
 mkdir -p "$XML" "$SKEL/panel" "$X/terminal"
 
 cat > "$XML/xsettings.xml" <<'EOF'
@@ -104,15 +104,15 @@ cat > "$XML/xfce4-panel.xml" <<'EOF'
       </property>
     </property>
     <property name="panel-2" type="empty">
-      <property name="position" type="string" value="p=10;x=0;y=0"/>
+      <property name="position" type="string" value="p=0;x=960;y=1012"/>
       <property name="length" type="double" value="1"/>
       <property name="length-adjust" type="bool" value="true"/>
       <property name="position-locked" type="bool" value="true"/>
-      <property name="size" type="uint" value="58"/>
-      <property name="icon-size" type="uint" value="42"/>
+      <property name="size" type="uint" value="56"/>
+      <property name="icon-size" type="uint" value="38"/>
       <property name="background-style" type="uint" value="1"/>
       <property name="background-rgba" type="array">
-        <value type="double" value="0.078"/><value type="double" value="0.078"/><value type="double" value="0.094"/><value type="double" value="0.92"/>
+        <value type="double" value="0.0"/><value type="double" value="0.0"/><value type="double" value="0.0"/><value type="double" value="0.0"/>
       </property>
       <property name="plugin-ids" type="array">
         <value type="int" value="11"/><value type="int" value="12"/><value type="int" value="13"/><value type="int" value="14"/>
@@ -184,23 +184,26 @@ show-button-title=false
 show-button-icon=true
 launcher-show-name=true
 launcher-show-description=true
-item-icon-size=2
+item-icon-size=3
 category-icon-size=-1
 view-mode=1
 position-search-alternate=false
 position-commands-alternate=false
 position-categories-alternate=false
 position-profile-alternate=false
-profile-shape=1
-menu-width=560
-menu-height=520
+profile-shape=0
+menu-width=610
+menu-height=436
 menu-opacity=100
 command-settings=xfce4-settings-manager
 show-command-settings=true
 command-lockscreen=xflock4
 show-command-lockscreen=true
 command-logoutuser=xfce4-session-logout --logout --fast
+show-command-logout=false
 show-command-logoutuser=true
+command-shutdown=xfce4-session-logout --halt --fast
+show-command-shutdown=true
 show-command-switchuser=false
 show-command-menueditor=false
 EOF
@@ -211,8 +214,8 @@ for t in "$X/terminal/terminalrc" "$SKEL/terminal/terminalrc"; do
 [Configuration]
 FontName=JetBrains Mono 11
 FontUseSystem=FALSE
-ColorForeground=#F5F4F3
-ColorBackground=#0F0F12
+ColorForeground=#F4F4F7
+ColorBackground=#0E0E12
 ColorCursor=#FF2A35
 ColorCursorUseDefault=FALSE
 ColorBold=#F5F4F3
@@ -221,12 +224,12 @@ ColorPalette=#141418;#FF5A62;#4FB286;#E8A33D;#7EB6E0;#C7A3C4;#8FD0C6;#F5F4F3;#8A
 ColorSelection=#3A0A0E
 ColorSelectionUseDefault=FALSE
 TabActivityColor=#FF2A35
-MiscMenubarDefault=TRUE
+MiscMenubarDefault=FALSE
 MiscToolbarDefault=FALSE
 MiscBordersDefault=TRUE
 MiscCursorShape=TERMINAL_CURSOR_SHAPE_BLOCK
 MiscCursorBlinks=FALSE
-ScrollingBar=TERMINAL_SCROLLBAR_RIGHT
+ScrollingBar=TERMINAL_SCROLLBAR_NONE
 MiscDefaultGeometry=96x28
 TitleMode=TERMINAL_TITLE_REPLACE
 EOF
@@ -235,16 +238,16 @@ done
 mkdir -p "$ROOT/etc/lightdm"
 cat > "$ROOT/etc/lightdm/lightdm-gtk-greeter.conf" <<'EOF'
 [greeter]
-background=/usr/share/backgrounds/agentic-os/braise-greeter-1920x1080.png
+background=/usr/share/backgrounds/agentic-os/braise-greeter-1920x1080.jpg
 user-background=false
 theme-name=Agentic-Braise
 icon-theme-name=Agentic-Braise
 cursor-theme-name=Adwaita
-font-name=Montserrat Medium 11
+font-name=Montserrat Medium 10
 xft-antialias=true
 xft-hintstyle=hintslight
 default-user-image=/usr/share/agentic-os/avatar-a.png
-indicators=~host;~spacer;~session;~layout;~a11y;~clock;~power
+indicators=~spacer;~session;~layout;~a11y;~clock;~power
 clock-format=%a %-d %b, %H:%M
 position=50%,center 50%,center
 round-user-image=false
@@ -265,7 +268,7 @@ cat > "$XML/thunar.xml" <<'EOF'
   <property name="last-view" type="string" value="ThunarDetailsView"/>
   <property name="last-location-bar" type="string" value="ThunarLocationButtons"/>
   <property name="last-side-pane" type="string" value="ThunarShortcutsPane"/>
-  <property name="last-details-view-zoom-level" type="string" value="THUNAR_ZOOM_LEVEL_100_PERCENT"/>
+  <property name="last-details-view-zoom-level" type="string" value="THUNAR_ZOOM_LEVEL_50_PERCENT"/>
   <property name="last-show-hidden" type="bool" value="false"/>
   <property name="misc-date-style" type="string" value="THUNAR_DATE_STYLE_SIMPLE"/>
   <property name="misc-folders-first" type="bool" value="true"/>
@@ -295,3 +298,30 @@ echo "apply-pinto-theme: skel xfconf OK"
 if [[ -f "$ROOT/usr/share/agentic-os/avatar-a.png" ]]; then
   cp -f "$ROOT/usr/share/agentic-os/avatar-a.png" "$ROOT/etc/skel/.face"
 fi
+
+# Localisation FR Bureau + prompt terminal colore Agentic OS (Bello r2)
+mkdir -p "$ROOT/etc/skel/.config"
+cat > "$ROOT/etc/skel/.config/user-dirs.dirs" <<'EOF'
+XDG_DESKTOP_DIR="$HOME/Bureau"
+XDG_DOWNLOAD_DIR="$HOME/Téléchargements"
+XDG_TEMPLATES_DIR="$HOME/Modèles"
+XDG_PUBLICSHARE_DIR="$HOME/Public"
+XDG_DOCUMENTS_DIR="$HOME/Documents"
+XDG_MUSIC_DIR="$HOME/Musique"
+XDG_PICTURES_DIR="$HOME/Images"
+XDG_VIDEOS_DIR="$HOME/Vidéos"
+EOF
+if [[ -f "$ROOT/etc/skel/.bashrc" ]] && ! grep -q "AGENTIC_PROMPT" "$ROOT/etc/skel/.bashrc"; then
+  cat >> "$ROOT/etc/skel/.bashrc" <<'EOF'
+# AGENTIC_PROMPT
+PS1='\[\e[1;38;2;244;244;247m\]\u\[\e[0;38;2;161;161;178m\]@\[\e[1;38;2;255;42;53m\]\h\[\e[0;38;2;161;161;178m\]:\[\e[0;38;2;244;244;247m\]\w\[\e[1;38;2;255;42;53m\] ❯ \[\e[0m\]'
+EOF
+fi
+
+# Padding interne VTE garanti dans /etc/skel/.config/gtk-3.0/gtk.css (Bello r3)
+mkdir -p "$ROOT/etc/skel/.config/gtk-3.0"
+cat > "$ROOT/etc/skel/.config/gtk-3.0/gtk.css" <<'EOF'
+VteTerminal, TerminalScreen, vte-terminal {
+  padding: 14px 16px 14px 16px;
+}
+EOF

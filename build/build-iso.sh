@@ -500,8 +500,8 @@ theme_files=(
   usr/share/agentic-os/logo-symbol.png
   usr/share/agentic-os/logo-lockup.svg
   usr/share/backgrounds/agentic-os/braise.svg
-  usr/share/backgrounds/agentic-os/braise-1920x1080.png
-  usr/share/backgrounds/agentic-os/braise-3840x2160.png
+  usr/share/backgrounds/agentic-os/braise-1920x1080.jpg
+  usr/share/backgrounds/agentic-os/braise-3840x2160.jpg
   usr/share/plymouth/themes/agentic-braise/agentic-braise.plymouth
   usr/share/plymouth/themes/agentic-braise/agentic-braise.script
   usr/share/plymouth/themes/agentic-braise/logo.png
@@ -524,7 +524,7 @@ if ! grep -q '^theme-name=Agentic-Braise$' "$VROOT/merged/etc/lightdm/lightdm-gt
   log "thème : le greeter n'utilise pas Agentic-Braise"
   exit 1
 fi
-if ! grep -Eq 'braise(-centre|-greeter)?-1920x1080[.]png' "$VROOT/merged/etc/lightdm/lightdm-gtk-greeter.conf"; then
+if ! grep -Eq 'braise(-centre|-greeter)?-1920x1080[.](png|jpg)' "$VROOT/merged/etc/lightdm/lightdm-gtk-greeter.conf"; then
   log "thème : le fond du greeter n'est pas posé"
   exit 1
 fi

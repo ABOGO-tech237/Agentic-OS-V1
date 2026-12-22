@@ -2,7 +2,7 @@
 static char *right_inactive[] = {
 /* columns rows colors chars-per-pixel */
 "1 16 1 1 ",
-"  c #29292D",
+"  c #22222C",
 /* pixels */
 " ",
 " ",

@@ -2,7 +2,7 @@
 static char *bottom_left_active[] = {
 /* columns rows colors chars-per-pixel */
 "1 1 1 1 ",
-"  c #29292D",
+"  c #2C2C38",
 /* pixels */
 " "
 };

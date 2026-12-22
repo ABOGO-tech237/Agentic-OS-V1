@@ -14,7 +14,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 THEME = "Agentic-Braise"
-WALL = "/usr/share/backgrounds/agentic-os/braise-1920x1080.png"
+WALL = "/usr/share/backgrounds/agentic-os/braise-1920x1080.jpg"
 LOGO = "/usr/share/agentic-os/logo-symbol.png"
 TERMINAL = (
     "[Configuration]\n"

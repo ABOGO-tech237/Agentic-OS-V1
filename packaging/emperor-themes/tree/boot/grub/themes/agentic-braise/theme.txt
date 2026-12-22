@@ -1,52 +1,52 @@
-# Agentic OS - theme GRUB Braise (design Pinto). Desktop : fond sombre, boucle rouge.
-desktop-image: "background.png"
-desktop-color: "#0B0B0D"
+# Agentic OS - theme GRUB Braise (Design Systeme Dark unifie r3)
+desktop-image: "background.jpg"
+desktop-color: "#141418"
 title-text: ""
-terminal-font: "Montserrat Medium 16"
+terminal-font: "Montserrat Regular 16"
 terminal-box: "terminal_*.png"
 
 + image {
-  left = 50%-120
-  top = 14%
-  width = 240
-  height = 48
+  left = 50%-160
+  top = 18%
+  width = 320
+  height = 64
   file = "logo.png"
 }
 
 + boot_menu {
-  left = 28%
-  top = 56%
-  width = 44%
-  height = 26%
-  item_font = "Montserrat Medium 22"
-  item_color = "#B0B0B7"
-  selected_item_color = "#F5F4F3"
+  left = 26%
+  top = 408
+  width = 48%
+  height = 280
+  item_font = "Montserrat Regular 22"
+  item_color = "#D0D0DE"
+  selected_item_color = "#FFFFFF"
   selected_item_pixmap_style = "select_*.png"
-  item_height = 44
-  item_padding = 14
-  item_spacing = 6
+  item_height = 50
+  item_padding = 18
+  item_spacing = 8
   icon_width = 0
   icon_height = 0
   scrollbar = false
 }
 
 + label {
+  id = "__timeout__"
   left = 0
-  top = 90%
+  top = 890
   width = 100%
   align = "center"
-  color = "#6B6B70"
-  font = "Montserrat Medium 16"
-  text = "Fleches : choisir    Entree : demarrer    e : modifier    c : ligne de commande"
+  color = "#E8E8F2"
+  font = "Montserrat Regular 16"
+  text = "Démarrage automatique dans %d s"
 }
 
 + label {
-  id = "__timeout__"
   left = 0
-  top = 85%
+  top = 944
   width = 100%
   align = "center"
-  color = "#B0B0B7"
-  font = "Montserrat Medium 16"
-  text = "Demarrage automatique dans %d s"
+  color = "#C8C8D4"
+  font = "Montserrat Regular 16"
+  text = "Flèches : choisir  ·  Entrée : démarrer  ·  e : modifier  ·  c : ligne de commande"
 }

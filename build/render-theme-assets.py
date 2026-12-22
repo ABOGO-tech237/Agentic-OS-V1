@@ -1110,6 +1110,9 @@ def render_into(root: Path, include_calamares: bool = False) -> list[Path]:
     put("usr/share/plymouth/themes/agentic-braise/surface.png", png_1px(SURFACE))
     put("usr/share/plymouth/themes/agentic-braise/border.png", png_1px(BORDER))
     for tw, th in ((1920, 1080), (3840, 2160)):
+        # ds-r3 : fonds livres en JPEG (braise-*.jpg), ne pas regenerer l'ancien PNG.
+        if (root / f"usr/share/backgrounds/agentic-os/braise-{tw}x{th}.jpg").exists():
+            continue
         wall, ww, hh = render_wallpaper(tw, th)
         put(
             f"usr/share/backgrounds/agentic-os/braise-{tw}x{th}.png",

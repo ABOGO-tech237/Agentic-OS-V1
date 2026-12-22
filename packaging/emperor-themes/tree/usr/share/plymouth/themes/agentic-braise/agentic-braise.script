@@ -1,20 +1,19 @@
-# agentic-braise.script : demarrage Agentic OS (Pinto, ecran 13)
-# Fond #0B0B0D, symbole infini de 300 px a 44 % de la hauteur, barre 220 x 3 px sous le logo (ecart 34 px).
-Window.SetBackgroundTopColor(0.043, 0.043, 0.051);
-Window.SetBackgroundBottomColor(0.043, 0.043, 0.051);
+# agentic-braise.script : demarrage Agentic OS (Design Systeme Dark unifie)
+Window.SetBackgroundTopColor(0.078, 0.078, 0.094);
+Window.SetBackgroundBottomColor(0.047, 0.047, 0.063);
 
 sw = Window.GetWidth();
 sh = Window.GetHeight();
 logo.image = Image("logo.png");
 logo.sprite = Sprite(logo.image);
 logo.x = Window.GetX() + sw / 2 - logo.image.GetWidth() / 2;
-logo.y = Window.GetY() + sh * 0.44 - logo.image.GetHeight() / 2 - 20;
+logo.y = Window.GetY() + sh * 0.45 - logo.image.GetHeight() / 2;
 logo.sprite.SetPosition(logo.x, logo.y, 10);
 
 track.image = Image("track.png");
 track.sprite = Sprite(track.image);
 bar.x = Window.GetX() + sw / 2 - track.image.GetWidth() / 2;
-bar.y = logo.y + logo.image.GetHeight() + 24;
+bar.y = logo.y + 332;
 track.sprite.SetPosition(bar.x, bar.y, 10);
 
 fill.image = Image("fill.png");
@@ -23,24 +22,23 @@ fill.sprite.SetPosition(bar.x, bar.y, 11);
 
 fun progress_cb(duration, progress) {
   w = Math.Int(track.image.GetWidth() * progress);
-  if (w < 1) w = 1;
+  if (w < 8) w = 8;
   fill.sprite.SetImage(fill.image.Scale(w, fill.image.GetHeight()));
 }
 Plymouth.SetBootProgressFunction(progress_cb);
 
-# Invite de mot de passe : rectangle #141418, bord #29292D, texte #F5F4F3
 fun display_password_cb(prompt, bullets) {
   box.image = Image("entry.png");
   box.sprite = Sprite(box.image);
-  box.sprite.SetPosition(Window.GetX() + sw / 2 - box.image.GetWidth() / 2, bar.y + 40, 20);
+  box.sprite.SetPosition(Window.GetX() + sw / 2 - box.image.GetWidth() / 2, bar.y + 52, 20);
   t = "";
   for (i = 0; i < bullets; i++) t += "•";
-  label.image = Image.Text(prompt, 0.96, 0.957, 0.953, 1, "Montserrat 11");
+  label.image = Image.Text(prompt, 0.957, 0.957, 0.969, 1, "Montserrat 11");
   label.sprite = Sprite(label.image);
-  label.sprite.SetPosition(Window.GetX() + sw / 2 - label.image.GetWidth() / 2, bar.y + 16, 21);
-  dots.image = Image.Text(t, 0.96, 0.957, 0.953, 1, "Montserrat 14");
+  label.sprite.SetPosition(Window.GetX() + sw / 2 - label.image.GetWidth() / 2, bar.y + 28, 21);
+  dots.image = Image.Text(t, 0.957, 0.957, 0.969, 1, "Montserrat 14");
   dots.sprite = Sprite(dots.image);
-  dots.sprite.SetPosition(Window.GetX() + sw / 2 - box.image.GetWidth() / 2 + 14, bar.y + 50, 21);
+  dots.sprite.SetPosition(Window.GetX() + sw / 2 - box.image.GetWidth() / 2 + 14, bar.y + 62, 21);
 }
 fun display_normal_cb() {
   box.sprite = NULL; label.sprite = NULL; dots.sprite = NULL;
@@ -49,8 +47,8 @@ Plymouth.SetDisplayPasswordFunction(display_password_cb);
 Plymouth.SetDisplayNormalFunction(display_normal_cb);
 
 fun message_cb(text) {
-  msg.image = Image.Text(text, 0.69, 0.69, 0.72, 1, "Montserrat 10");
+  msg.image = Image.Text(text, 0.659, 0.659, 0.729, 1, "Montserrat 10");
   msg.sprite = Sprite(msg.image);
-  msg.sprite.SetPosition(Window.GetX() + sw / 2 - msg.image.GetWidth() / 2, sh - 60, 30);
+  msg.sprite.SetPosition(Window.GetX() + sw / 2 - msg.image.GetWidth() / 2, sh - 56, 30);
 }
 Plymouth.SetMessageFunction(message_cb);

@@ -1,11 +1,13 @@
 /* XPM */
 static char *title_5_inactive[] = {
 /* columns rows colors chars-per-pixel */
-"16 32 2 1 ",
-"  c #101013",
-". c #29292D",
+"16 34 2 1 ",
+"  c #141418",
+". c #22222C",
 /* pixels */
 "................",
+"                ",
+"                ",
 "                ",
 "                ",
 "                ",
