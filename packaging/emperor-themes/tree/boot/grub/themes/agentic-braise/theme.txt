@@ -1,7 +1,10 @@
 # Agentic OS - theme GRUB Braise (Design Systeme Dark r4)
 # Liste simple sans cadre ni carte, posee dans la zone sombre sous le grand infini.
 desktop-image: "background.jpg"
-desktop-color: "#141418"
+desktop-image-scale-method: "fitwidth"
+desktop-image-v-align: "top"
+desktop-image-h-align: "center"
+desktop-color: "#07060B"
 title-text: ""
 terminal-font: "Montserrat Medium 16"
 terminal-box: "terminal_*.png"
