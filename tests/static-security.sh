@@ -26,6 +26,12 @@ list_tracked() {
     if [[ "$f" =~ $EXCLUDE_RE ]]; then
       continue
     fi
+    # Un lien n'a pas de contenu propre : sa cible, si elle est dans le dépôt,
+    # est contrôlée sous son propre nom. Les icônes Agentic-Braise pointent
+    # vers Papirus-Dark, absent du dépôt : grep y échouait (code 2).
+    if [[ -L "$f" ]]; then
+      continue
+    fi
     printf '%s\n' "$f"
   done < <(git ls-files)
 }
