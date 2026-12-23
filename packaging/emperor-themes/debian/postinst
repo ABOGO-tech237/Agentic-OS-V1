@@ -40,6 +40,16 @@ export AGENTIC_GREETER AGENTIC_ECRAN_CONNEXION
 # restent des echecs.
 AGENTIC_THEME_TOLERANT=1
 export AGENTIC_THEME_TOLERANT
+# Service utilisateur agentic-user-dirs : lien d'activation posé à la première
+# installation seulement. Ensuite, un lien retiré ou une unité masquée par
+# l'administrateur restent ainsi. Les appels directs d'apply-pinto-theme, sans
+# AGENTIC_USER_DIRS, gardent leur comportement.
+if [ "$premiere_installation" = oui ]; then
+  AGENTIC_USER_DIRS=poser
+else
+  AGENTIC_USER_DIRS=conserver
+fi
+export AGENTIC_USER_DIRS
 
 if [ -x /usr/libexec/agentic-os/apply-braise-theme ]; then
   /usr/libexec/agentic-os/apply-braise-theme

@@ -59,7 +59,12 @@ if [[ "$premiere_installation" == oui ]]; then
   enable_unit apparmor.service
 fi
 
-if [[ -f /usr/lib/systemd/system/agentic-os-cursor-setup.timer ]]; then
+# Lien du minuteur Cursor créé à la première installation seulement : ensuite,
+# un lien retiré par l'arrêt final du minuteur (Cursor installé, voir
+# agentic-os-cursor-setup) ou par l'administrateur n'est pas recréé, et un
+# minuteur masqué (/etc/systemd/system/agentic-os-cursor-setup.timer -> /dev/null)
+# reste masqué.
+if [[ "$premiere_installation" == oui && -f /usr/lib/systemd/system/agentic-os-cursor-setup.timer ]]; then
   mkdir -p /etc/systemd/system/timers.target.wants
   ln -sfn /usr/lib/systemd/system/agentic-os-cursor-setup.timer \
     /etc/systemd/system/timers.target.wants/agentic-os-cursor-setup.timer
