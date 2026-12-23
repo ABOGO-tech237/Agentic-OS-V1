@@ -39,6 +39,7 @@ if (stopping) {
 fun progress_cb(duration, progress) {
   w = Math.Int(track.image.GetWidth() * progress);
   if (w < 8) w = 8;
+  # SetImage ne change pas l'opacite : la barre masquee pendant la saisie le reste.
   fill.sprite.SetImage(fill.image.Scale(w, fill.image.GetHeight()));
 }
 Plymouth.SetBootProgressFunction(progress_cb);
@@ -57,29 +58,52 @@ fun status_show() {
 status_show();
 
 # Mot de passe (phrase de passe d'un disque chiffre)
+asking = 0;
+MAX_DOTS = 32;
 box.sprite = Sprite(); box.sprite.SetOpacity(0);
 label.sprite = Sprite(); label.sprite.SetOpacity(0);
 dots.sprite = Sprite(); dots.sprite.SetOpacity(0);
 fun display_password_cb(prompt, bullets) {
+  asking = 1;
   logo.sprite.SetImage(logo.nu);
+  # Pendant la saisie : ni statut, ni consigne, ni barre.
+  status.sprite.SetOpacity(0);
+  if (consigne.on) {
+    msg.sprite.SetOpacity(0);
+    msg.sprite2.SetOpacity(0);
+  }
+  track.sprite.SetOpacity(0);
+  fill.sprite.SetOpacity(0);
   box.image = Image("entry.png");
   box.sprite.SetImage(box.image);
   box.sprite.SetOpacity(1);
   box.sprite.SetPosition(Window.GetX() + sw / 2 - box.image.GetWidth() / 2, bar.y + 52, 20);
   t = "";
-  for (i = 0; i < bullets; i++) t += "•";
+  n = bullets;
+  if (n > MAX_DOTS) n = MAX_DOTS;
+  for (i = 0; i < n; i++) t += "•";
   label.image = Image.Text(prompt, 0.957, 0.957, 0.969, 1, "Montserrat 11");
   label.sprite.SetImage(label.image);
   label.sprite.SetOpacity(1);
-  label.sprite.SetPosition(Window.GetX() + sw / 2 - label.image.GetWidth() / 2, bar.y + 28, 21);
+  label.sprite.SetPosition(Window.GetX() + sw / 2 - label.image.GetWidth() / 2, bar.y + 16, 21);
   dots.image = Image.Text(t, 0.957, 0.957, 0.969, 1, "Montserrat 14");
   dots.sprite.SetImage(dots.image);
   dots.sprite.SetOpacity(1);
-  dots.sprite.SetPosition(Window.GetX() + sw / 2 - box.image.GetWidth() / 2 + 14, bar.y + 62, 21);
+  dots.y = bar.y + 52 + (box.image.GetHeight() - dots.image.GetHeight()) / 2;
+  dots.sprite.SetPosition(Window.GetX() + sw / 2 - box.image.GetWidth() / 2 + 14, dots.y, 21);
+  if (n == 0) dots.sprite.SetOpacity(0);
 }
 fun display_normal_cb() {
+  asking = 0;
   box.sprite.SetOpacity(0); label.sprite.SetOpacity(0); dots.sprite.SetOpacity(0);
   if (boot) logo.sprite.SetImage(logo.image);
+  # Barre : etat d'avant la saisie (visible sauf a l'arret et au redemarrage).
+  if (!stopping) {
+    track.sprite.SetOpacity(1);
+    fill.sprite.SetOpacity(1);
+  }
+  if (consigne.on) consigne_draw();
+  else status_show();
 }
 Plymouth.SetDisplayPasswordFunction(display_password_cb);
 Plymouth.SetDisplayNormalFunction(display_normal_cb);
@@ -94,14 +118,20 @@ fun message_clear() {
   msg.sprite.SetOpacity(0); msg.sprite2.SetOpacity(0);
   if (consigne.on) {
     consigne.on = 0;
-    status_show();
+    # Pendant une saisie, le statut ne doit pas reapparaitre sous l'invite.
+    if (!asking) status_show();
   }
 }
 
 fun consigne_show() {
   # La consigne remplace le statut.
-  status.sprite.SetOpacity(0);
   consigne.on = 1;
+  if (asking) return;
+  consigne_draw();
+}
+
+fun consigne_draw() {
+  status.sprite.SetOpacity(0);
   l1 = "Retirez la clé USB ou le DVD, puis appuyez sur Entrée.";
   img1 = Image.Text(l1, 0.961, 0.957, 0.953, 1, "Montserrat SemiBold 16");
   top = bar.y + 24;
@@ -124,7 +154,7 @@ fun consigne_show() {
 fun message_cb(text) {
   message_clear();
   if (text == "") return;
-  if (text == CASPER) {
+  if (text == CASPER && stopping) {
     consigne_show();
     return;
   }

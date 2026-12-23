@@ -9,6 +9,8 @@ un sprite et qui est utilisé dans une fonction doit donc être créé au niveau
 Contrôles :
   - chaque « nom.sprite » utilisé dans une fonction a « nom.sprite = ... » au niveau global ;
   - logo-nu.png présent à côté du script, même taille que logo.png ;
+  - la consigne de retrait n'est affichee que si stopping ;
+  - les points du mot de passe sont limites par MAX_DOTS (1 a 32) ;
   - la constante CASPER du script est exactement le MSG de casper-stop, si casper-stop est fourni.
 
 Usage : check-plymouth-arret.py SCRIPT [CASPER_STOP]
@@ -107,6 +109,24 @@ def check(script, casper_stop=None):
         errors.append(f"logo-nu.png absent : {nu}")
     elif (theme / "logo.png").is_file() and png_size(nu) != png_size(theme / "logo.png"):
         errors.append("logo-nu.png n'a pas la taille de logo.png")
+    # Consigne de retrait reservee a l'arret et au redemarrage.
+    calls = [body for name, body in funcs if re.search(r"\bconsigne_(show|draw)\s*\(", body)
+             and name not in ("consigne_show",)]
+    cond = re.search(r"if\s*\(([^)]*CASPER[^)]*)\)\s*\{\s*consigne_show\s*\(", glob + "\n".join(b for _, b in funcs))
+    if not cond:
+        errors.append("appel de consigne_show sous condition introuvable")
+    elif not re.search(r"\bstopping\b", cond.group(1)):
+        errors.append(f"la consigne n'est pas reservee a l'arret : condition « {cond.group(1).strip()} »")
+    # Points du mot de passe limites.
+    m = re.search(r"^\s*MAX_DOTS\s*=\s*(\d+)\s*;", glob, re.M)
+    if not m:
+        errors.append("MAX_DOTS introuvable au niveau global")
+    elif not 1 <= int(m.group(1)) <= 32:
+        errors.append(f"MAX_DOTS = {m.group(1)} hors de 1..32")
+    pwd = [body for name, body in funcs if name == "display_password_cb"]
+    if not pwd or not re.search(r"if\s*\(\s*n\s*>\s*MAX_DOTS\s*\)\s*n\s*=\s*MAX_DOTS", pwd[0]) \
+            or not re.search(r"for\s*\([^)]*i\s*<\s*n\s*;", pwd[0]):
+        errors.append("display_password_cb ne limite pas les points a MAX_DOTS")
     if casper_stop is not None:
         cs = Path(casper_stop)
         if not cs.is_file():
@@ -167,6 +187,10 @@ def self_test():
     case("casper-modifie", base, casper_text='MSG="Please remove the medium, then press ENTER: "\n')
     case("casper-sans-msg", base, casper_text="# rien\n")
     case("constante-modifiee", base.replace('CASPER = "Please', 'CASPER = "Please '))
+    case("consigne-hors-arret", base.replace("text == CASPER && stopping", "text == CASPER"))
+    case("sans-limite-points", base.replace("  if (n > MAX_DOTS) n = MAX_DOTS;\n", ""))
+    case("limite-points-trop-haute", base.replace("MAX_DOTS = 32;", "MAX_DOTS = 40;"))
+    case("boucle-points-non-limitee", base.replace("for (i = 0; i < n; i++)", "for (i = 0; i < bullets; i++)"))
     if failures:
         for f in failures:
             print(f"autotest : {f}", file=sys.stderr)

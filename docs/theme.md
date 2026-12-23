@@ -67,6 +67,7 @@ Dans `emperor-themes` :
 - `usr/share/agentic-os/fonds/braise.svg`, `braise-3840x2160.jpg` et `braise-greeter-1920x1080.jpg` (hors de la liste des fonds)
 - `usr/share/backgrounds/agentic-os/` : fonds proposés dans Paramètres > Bureau : `braise-1920x1080.jpg` (défaut), `agentic-os-a-plat.jpg`, `agentic-os-uni-sombre.jpg`, `lac-de-lave-nyiragongo.jpg`, `crepuscule-yaounde.jpg`, `pont-ada-noir-et-blanc.jpg`, `eruption-de-nuit.jpg`
 - `usr/share/plymouth/themes/agentic-braise/` — script, logo, invite
+  - `logo-nu.png` est dérivé de `logo.png` : même image 760x420, transparente à partir de la ligne 345 (le texte « Démarrage d'Agentic OS… » est retiré). Il sert à l'arrêt, au redémarrage, aux modes de mise à jour et pendant la saisie d'un mot de passe. `render-theme-assets.py` ne le régénère pas ; si `logo.png` change, le refaire à la main.
 - `usr/share/xfce4/terminal/colorschemes/agentic-braise.theme`
 - `usr/libexec/agentic-os/apply-braise-theme` — pose les réglages
 - `usr/libexec/agentic-os/greeter-hold` et `greeter-marker` — visibles seulement avec la credential `agentic.ci`
