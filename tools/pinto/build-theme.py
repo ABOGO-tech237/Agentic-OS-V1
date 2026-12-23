@@ -170,8 +170,8 @@ def corner(active, right):
 def button(kind, active, state):
     S = 4; W, H = 28 * S, TH * S
     im = Image.new("RGBA", (W, H), (BG if active else BG_IN)); d = ImageDraw.Draw(im)
-    if state == "prelight": d.rounded_rectangle([1 * S, 5 * S, 27 * S, 27 * S], 4 * S, fill=(220, 30, 40, 255) if kind == "close" else (34, 34, 40, 255))
-    if state == "pressed": d.rounded_rectangle([1 * S, 5 * S, 27 * S, 27 * S], 4 * S, fill=(176, 28, 36, 255) if kind == "close" else (44, 44, 50, 255))
+    if state == "prelight": d.rounded_rectangle([1 * S, 5 * S, 27 * S, 27 * S], 4 * S, (34, 34, 40, 255))
+    if state == "pressed": d.rounded_rectangle([1 * S, 5 * S, 27 * S, 27 * S], 4 * S, (44, 44, 50, 255))
     c = TX if state in ("prelight", "pressed") else (TX2 if active else (110, 110, 116, 255))
     cx, cy, r, w = 14 * S, 16 * S, int(5.5 * S), int(1.6 * S)
     if kind == "hide": d.line([(cx - r, cy + 3 * S), (cx + r, cy + 3 * S)], fill=c, width=w)
@@ -217,7 +217,7 @@ def build_xfwm4():
 # Demande d'Emmanuel : plus d'icones redessinees. Agentic-Braise herite de Papirus-Dark et ne
 # contient que (1) le logo infini officiel (apps) et (2) des liens symboliques vers les
 # dossiers rouges de Papirus-Dark (places). apps, places, devices, mimetypes, actions et status
-# viennent de Papirus-Dark. L'avatar utilisateur est /usr/share/agentic-os/avatar-a.png.
+# viennent de Papirus-Dark. L'avatar utilisateur est la silhouette avatar-default de Papirus.
 PAPIRUS = Path(os.environ.get("PAPIRUS_DARK", "/workspace/agentic-os-pinto/rootfs/usr/share/icons/Papirus-Dark"))
 LOGO_NAMES = ["emperor-ia", "agentic-os", "start-here", "org.xfce.panel.whiskermenu", "xfce4-whiskermenu"]
 FOLDER_COLORS = {"adwaita", "black", "blue", "bluegrey", "breeze", "brown", "carmine", "cyan", "darkcyan",
@@ -287,7 +287,6 @@ def install_art():
     Image.open(ASSETS / "braise-3840x2160.png").convert("RGB").quantize(256, dither=Image.FLOYDSTEINBERG).save(WALL / "braise-3840x2160.png", optimize=True)
     logo = TREE / "usr/share/agentic-os"; logo.mkdir(parents=True, exist_ok=True)
     shutil.copy(ASSETS / "symbole-512.png", logo / "logo-symbol.png")
-    shutil.copy(ASSETS / "avatar-a.png", logo / "avatar-a.png")
     shutil.copy(ASSETS / "greeter-entete.png", logo / "greeter-entete.png")
     for n in ("agentic-os-symbole.svg", "agentic-os-logo-sombre.svg"):
         shutil.copy(Path("/workspace/agentic-os-ui/logo") / n, logo / n)

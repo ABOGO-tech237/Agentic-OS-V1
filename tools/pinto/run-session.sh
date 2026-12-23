@@ -20,10 +20,10 @@ install)
   echo agentic > $R/etc/hostname
   grep -q agentic $R/etc/hosts || echo "127.0.1.1 agentic" >> $R/etc/hosts
   if ! chroot $R id armand >/dev/null 2>&1; then chroot $R useradd -m -s /bin/bash -c Armand armand; fi
-  # re-copie la config skel (elle a pu changer) et l'avatar
+  # re-copie la config skel (elle a pu changer)
   rm -rf $R/home/armand/.config/xfce4
   cp -a $R/etc/skel/.config $R/home/armand/
-  cp $R/usr/share/agentic-os/avatar-a.png $R/home/armand/.face
+  # avatar : silhouette avatar-default de Papirus (pas de ~/.face)
   mkdir -p "$R/home/armand/Documents/Cours et rapports" $R/home/armand/Images $R/home/armand/Téléchargements $R/home/armand/Musique $R/home/armand/Vidéos $R/home/armand/Bureau
   chroot $R chown -R armand:armand /home/armand
   echo 'LANG=fr_FR.UTF-8' > $R/etc/default/locale

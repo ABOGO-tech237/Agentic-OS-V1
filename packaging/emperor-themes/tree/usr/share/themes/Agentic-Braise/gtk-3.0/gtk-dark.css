@@ -2110,7 +2110,7 @@ menubar {
   border-bottom: 1px solid #2C2C38;
   padding: 1px 4px;
 }
-menubar > menuitem { padding: 4px 10px; border-radius: 5px; color: #D4D4DF; }
+menubar > menuitem { padding: 4px 10px; border-radius: 3px; color: #D4D4DF; }
 menubar > menuitem:hover { background-color: #22222C; color: #F4F4F7; }
 toolbar, .primary-toolbar, .thunar toolbar {
   background-color: #1B1B22;
@@ -2123,7 +2123,7 @@ toolbar, .primary-toolbar, .thunar toolbar {
   background-color: #22222C;
   background-image: none;
   border: 1px solid #2C2C38;
-  border-radius: 6px;
+  border-radius: 3px;
   color: #D4D4DF;
   padding: 3px 10px;
   margin: 0 2px;
@@ -2144,10 +2144,10 @@ menu, .menu, .context-menu, popover, popover.background {
   background-color: #1B1B22;
   color: #F4F4F7;
   border: 1px solid #2C2C38;
-  border-radius: 8px;
+  border-radius: 3px;
   padding: 4px;
 }
-menu menuitem, .menu menuitem { padding: 6px 12px; border-radius: 5px; color: #F4F4F7; }
+menu menuitem, .menu menuitem { padding: 6px 12px; border-radius: 3px; color: #F4F4F7; }
 menu menuitem:hover, .menu menuitem:hover {
   background-color: #22222C;
   color: #F4F4F7;
@@ -2158,7 +2158,7 @@ button {
   background-color: #1B1B22;
   background-image: none;
   border: 1px solid #2C2C38;
-  border-radius: 7px;
+  border-radius: 3px;
   color: #F4F4F7;
   box-shadow: none;
 }
@@ -2180,7 +2180,7 @@ entry {
   background-image: none;
   color: #F4F4F7;
   border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 8px;
+  border-radius: 3px;
   padding: 6px 12px;
   caret-color: #FF2A35;
 }
@@ -2196,7 +2196,7 @@ scrollbar slider:hover { background-color: rgba(161, 161, 178, 0.48); }
 scrollbar slider:active { background-color: #FF2A35; }
 scrollbar button { min-width: 0; min-height: 0; padding: 0; border: none; background: transparent; }
 
-tooltip, tooltip.background { background-color: #1B1B22; border: 1px solid #2C2C38; border-radius: 6px; color: #F4F4F7; }
+tooltip, tooltip.background { background-color: #1B1B22; border: 1px solid #2C2C38; border-radius: 3px; color: #F4F4F7; }
 
 /* ---- Panneau superieur XFCE (Points 7, 8, 9) ---- */
 .xfce4-panel,
@@ -2232,16 +2232,16 @@ window#panel-1.xfce4-panel.background {
   background-image: none;
   border: none;
   border-bottom: none;
-  border-radius: 7px;
+  border-radius: 0;
   color: #F4F4F7;
   box-shadow: none;
   outline: none;
 }
 .xfce4-panel button { padding: 0 7px; margin: 3px 2px; }
 .xfce4-panel button:hover { background-color: rgba(255, 255, 255, 0.09); color: #FFFFFF; }
-#whiskermenu-button { padding: 0 10px; margin: 3px 8px; border-radius: 8px; }
+#whiskermenu-button { padding: 0 10px; margin: 3px 8px; border-radius: 0; }
 #whiskermenu-button:checked, #whiskermenu-button:active { background-color: rgba(255, 255, 255, 0.10); }
-.xfce4-panel .tasklist button { color: #A1A1B2; min-width: 185px; padding: 0 12px; margin: 3px 4px; border-radius: 7px; }
+.xfce4-panel .tasklist button { color: #A1A1B2; min-width: 185px; padding: 0 12px; margin: 3px 4px; border-radius: 0; }
 .xfce4-panel .tasklist button:checked {
   background-color: #22222C;
   color: #F4F4F7;
@@ -2256,18 +2256,19 @@ window#panel-1.xfce4-panel.background {
 /* Pilules horloge & utilisateur : 11-12px de marge horizontale mesuree (Point 7) */
 .xfce4-panel #clock-button {
   font-weight: 600;
-  background-color: rgba(255, 255, 255, 0.07);
-  border-radius: 7px;
+  background-color: transparent;
+  border-radius: 0;
   padding: 0 12px;
   margin: 4px 6px 4px 8px;
 }
+.xfce4-panel #clock-button:hover, .xfce4-panel #actions-button:hover { background-color: rgba(255, 255, 255, 0.07); }
 .xfce4-panel #clock-button label {
   padding: 0 11px;
 }
 .xfce4-panel #actions-button {
   font-weight: 600;
-  background-color: rgba(255, 255, 255, 0.07);
-  border-radius: 7px;
+  background-color: transparent;
+  border-radius: 0;
   padding: 0 12px;
   margin: 4px 8px 4px 0px;
 }
@@ -2286,8 +2287,8 @@ window.xfce4-panel.panel-2.background,
 .xfce4-panel.panel-2 {
   background-color: #1C1C22;
   background-image: none;
-  border: 1px solid #383846;
-  border-radius: 16px;
+  border: none;
+  border-radius: 3px;
   box-shadow: none;
   padding: 2px 8px;
 }
@@ -2296,7 +2297,7 @@ window.xfce4-panel.panel-2.background,
 #panel-2 button,
 .xfce4-panel.panel-2 button,
 .xfce4-panel.floating button {
-  border-radius: 11px;
+  border-radius: 3px;
   padding: 4px;
   margin: 2px 4px;
 }
@@ -2314,7 +2315,7 @@ window.xfce4-panel.panel-2.background,
   background-color: #141418;
   color: #F4F4F7;
   border: 1px solid #2C2C38;
-  border-radius: 14px;
+  border-radius: 3px;
 }
 #whiskermenu-window * {
   outline: none;
@@ -2328,7 +2329,7 @@ window.xfce4-panel.panel-2.background,
 #whiskermenu-window entry {
   background-color: #1D1D25;
   border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 9px;
+  border-radius: 3px;
   padding: 7px 14px;
   color: #F4F4F7;
   box-shadow: none;
@@ -2341,7 +2342,7 @@ window.xfce4-panel.panel-2.background,
 #whiskermenu-window button {
   background-color: transparent;
   border: none;
-  border-radius: 8px;
+  border-radius: 3px;
   color: #B4B4C4;
   padding: 6px 10px;
 }
@@ -2362,7 +2363,6 @@ window.xfce4-panel.panel-2.background,
 #whiskermenu-window treeview.view, #whiskermenu-window iconview {
   background-color: #141418;
   color: #F4F4F7;
-  -GtkTreeView-horizontal-separator: 12;
   -GtkTreeView-vertical-separator: 4;
   border: none;
   outline: none;
@@ -2384,7 +2384,7 @@ XfdesktopIconView.view, .xfdesktop-icon-view.view {
 .xfdesktop-icon-view.view:active, XfdesktopIconView.view:active,
 .xfdesktop-icon-view.view:selected, XfdesktopIconView.view:selected {
   background-color: #2A2A33;
-  border-radius: 10px;
+  border-radius: 3px;
 }
 
 /* ---- xfce4-terminal : padding 14px 16px + zero trait pointille (Point 14) ---- */
@@ -2416,7 +2416,7 @@ VteTerminal, TerminalScreen, vte-terminal, .xfce4-terminal vte-terminal {
 .lightdm-gtk-greeter #panel_window menubar { background-color: transparent; border: none; }
 .lightdm-gtk-greeter #panel_window menubar > menuitem {
   color: #E4E4EE;
-  border-radius: 7px;
+  border-radius: 3px;
   padding: 5px 12px;
   font-weight: 500;
 }
@@ -2430,7 +2430,7 @@ VteTerminal, TerminalScreen, vte-terminal, .xfce4-terminal vte-terminal {
 .lightdm-gtk-greeter #login_window {
   background-color: #141418;
   border: 1px solid #2C2C38;
-  border-radius: 16px;
+  border-radius: 3px;
   background-image: url("/usr/share/agentic-os/greeter-entete.png");
   background-repeat: no-repeat;
   background-position: center 24px;
@@ -2471,7 +2471,7 @@ VteTerminal, TerminalScreen, vte-terminal, .xfce4-terminal vte-terminal {
 .lightdm-gtk-greeter #login_window entry {
   background-color: #0E0E12;
   border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 9px;
+  border-radius: 3px;
   padding: 8px 14px;
   color: #F4F4F7;
   caret-color: #FF2A35;
@@ -2486,7 +2486,7 @@ VteTerminal, TerminalScreen, vte-terminal, .xfce4-terminal vte-terminal {
   background-color: #FF2A35;
   background-image: none;
   border: 1px solid #FF2A35;
-  border-radius: 9px;
+  border-radius: 3px;
   color: #FFFFFF;
   font-weight: 600;
   padding: 9px 26px;
@@ -2592,7 +2592,7 @@ headerbar, .titlebar {
 .xfdesktop-icon-view.view:active, XfdesktopIconView.view:active,
 .xfdesktop-icon-view.view:selected, XfdesktopIconView.view:selected {
   background-color: #2A2A33;
-  border-radius: 10px;
+  border-radius: 3px;
   box-shadow: none;
 }
 XfdesktopIconView.view .label:selected { background-color: #2A2A33; color: #F4F4F7; box-shadow: none; }
@@ -2617,34 +2617,6 @@ XfdesktopIconView.view .label:selected { background-color: #2A2A33; color: #F4F4
   outline-color: rgba(255, 255, 255, 0.38);
 }
 button:focus-visible, .view:focus-visible, treeview.view:focus-visible, row:focus-visible, menuitem:focus-visible { outline-color: rgba(255, 255, 255, 0.38); }
-
-/* ---- Dock : liseré 1 px (la bordure CSS n'est pas peinte sur la fenetre du panneau) ---- */
-window#panel-2.xfce4-panel.background,
-.xfce4-panel#panel-2.background,
-.xfce4-panel#panel-2,
-#panel-2.background,
-#panel-2,
-window.xfce4-panel.panel-2.background,
-.xfce4-panel.panel-2.background,
-.xfce4-panel.panel-2 {
-  background-color: #58586C;
-  border: none;
-  box-shadow: inset 0 0 0 40px #1C1C22;
-}
-
-/* ---- Whisker : avatar 34-36 px (cadre CSS autour de .face) ; ecart icone-texte 10-12 px ---- */
-#whiskermenu-window #profile-picture,
-#whiskermenu-window .profile-picture {
-  min-width: 34px;
-  min-height: 34px;
-  padding: 2px;
-  border: 1px solid #3A3A48;
-  border-radius: 10px;
-  background-color: #1B1B22;
-}
-#whiskermenu-window treeview.view, #whiskermenu-window iconview {
-  -GtkTreeView-horizontal-separator: 18;
-}
 
 /* ---- Point D : aucun trait pointille undershoot/overshoot ---- */
 scrolledwindow undershoot.top, scrolledwindow undershoot.bottom,

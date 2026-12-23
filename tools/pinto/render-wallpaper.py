@@ -32,9 +32,5 @@ async def main():
         head = ("<div style='%s;gap:12px'>%s<span style=\"font-family:Urbanist;font-weight:800;font-size:22px;color:#F5F4F3\">Agentic "
                 "<span style='font-weight:500;color:#B0B0B7'>OS</span></span></div>") % (center, C.logo_symbol(54, stroke=20, grad_id="g12", gap=6))
         await shot(b, head, 240, 48, "greeter-entete.png", 1, True)
-        # Avatar « A » (Pinto 12)
-        av = ("<div style='%s'><div style=\"width:88px;height:88px;border-radius:20px 20px 20px 7px;background:#1C1C21;border:1px solid rgba(255,255,255,.17);"
-              "display:grid;place-items:center;font-family:Urbanist;font-weight:800;font-size:40px;color:#F5F4F3\">A</div></div>") % center
-        await shot(b, av, 96, 96, "avatar-a.png", 1, True)
         await b.close()
 asyncio.run(main())
