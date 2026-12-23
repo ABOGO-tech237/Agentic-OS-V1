@@ -2379,8 +2379,12 @@ tooltip, tooltip.background { background-color: #1B1B22; border: 1px solid #2C2C
   background-image: none;
   color: #F4F4F7;
   border: none;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: none;
+}
+.xfce4-panel.panel-1,
+#XfcePanelWindow.panel-1 {
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+  padding-bottom: 1px;
 }
 /* Suppression de TOUS les petits traits gris isoles sous les boutons/icones (Point 8) */
 .xfce4-panel button,
@@ -2438,20 +2442,20 @@ tooltip, tooltip.background { background-color: #1B1B22; border: 1px solid #2C2C
 }
 
 /* ---- Dock inferieur visible #1C1C22 + bordure 1px + coins 16px (Point 5) ---- */
+window.xfce4-panel.panel-2,
+.xfce4-panel.panel-2,
+.xfce4-panel.panel-2.background,
+#XfcePanelWindow.panel-2,
 window.xfce4-panel.floating,
-.xfce4-panel.floating,
-.xfce4-panel.floating.background,
-#XfcePanelWindow.floating {
+.xfce4-panel.floating {
   background-color: transparent;
   background-image: none;
   border: none;
-  border-bottom: none;
   box-shadow: none;
 }
-.xfce4-panel.floating > *,
-.xfce4-panel.floating > widget,
-.xfce4-panel.floating > box,
-#XfcePanelWindow.floating > * {
+.xfce4-panel.panel-2 > *,
+#XfcePanelWindow.panel-2 > *,
+.xfce4-panel.floating > * {
   background-color: #1C1C22;
   background-image: none;
   border: 1px solid #383846;
@@ -2459,11 +2463,13 @@ window.xfce4-panel.floating,
   padding: 4px 10px;
   margin: 0;
 }
+.xfce4-panel.panel-2 button,
 .xfce4-panel.floating button {
   border-radius: 11px;
   padding: 4px;
   margin: 2px 4px;
 }
+.xfce4-panel.panel-2 button:hover,
 .xfce4-panel.floating button:hover {
   background-color: rgba(255, 255, 255, 0.10);
   box-shadow: inset 0 -2px 0 #FF2A35;
