@@ -9,7 +9,8 @@ set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
-OLD_REF=21ee6d2e35f69d5b873f3a8488ef1f0c86055335
+# shellcheck source=essais/reglages-21ee6d2/sources-anciennes.inc
+source "$SCRIPT_DIR/essais/reglages-21ee6d2/sources-anciennes.inc"
 
 if [[ "${1:-}" != --self-test || $# -ne 1 ]]; then
   echo "usage: $0 --self-test" >&2
@@ -206,13 +207,9 @@ build_debs() {
   reversion "$WORK/nouveau_0.2.0.deb" 0.2.1 "$WORK/nouveau_0.2.1.deb"
   # Ancien paquet = 21ee6d2 (git), sinon sources courantes : impossible ici,
   # le cas négatif exige l'ancien code ; sans git, on s'arrête.
-  if git -C "$REPO_ROOT" cat-file -e "$OLD_REF^{commit}" 2>/dev/null; then
-    git -C "$REPO_ROOT" archive "$OLD_REF" build packaging | tar -x -C "$src"
-    OLD_SOURCE="git archive ${OLD_REF:0:7}"
-  else
-    echo "check-reglages-terminal autotest : commit ${OLD_REF:0:7} introuvable (git absent ou historique incomplet)" >&2
-    exit 1
-  fi
+  # 21ee6d2 par git archive si le commit est accessible, sinon sources
+  # courantes + copies figées (voir build/essais/reglages-21ee6d2/).
+  preparer_sources_anciennes "$src"
   bash "$src/build/package-emperor.sh" "$dst" >"$WORK/build-ancien.log" 2>&1
   cp "$dst/emperor-config_0.2.0_all.deb" "$WORK/ancien_0.2.0.deb"
   cp "$WORK/debs-nouveau/emperor-themes_0.2.0_all.deb" "$WORK/themes.deb"
@@ -388,7 +385,7 @@ scenario_negatif() {
   done
 }
 
-for c in dpkg-deb git tar awk md5sum stat mktemp update-alternatives; do
+for c in dpkg-deb git tar awk gzip cmp md5sum stat mktemp update-alternatives; do
   command -v "$c" >/dev/null || { echo "check-reglages-terminal autotest : commande manquante : $c" >&2; exit 1; }
 done
 

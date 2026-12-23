@@ -1,0 +1,21 @@
+Copies figées des fichiers de paquets de 21ee6d2
+===============================================
+
+Ce dossier contient, compressés par gzip mais identiques une fois décompressés
+(octet pour octet), les quatre fichiers de
+paquets du commit 21ee6d2e35f69d5b873f3a8488ef1f0c86055335 (integration-v8)
+qui ont été modifiés ensuite par le lot « réglages préservés » :
+
+  emperor-config__debian__postinst.fige.gz   packaging/emperor-config/debian/postinst
+  emperor-themes__debian__postinst.fige.gz   packaging/emperor-themes/debian/postinst
+  emperor-themes__apply-braise-theme.fige.gz   packaging/emperor-themes/tree/usr/libexec/agentic-os/apply-braise-theme
+  emperor-themes__apply-pinto-theme.fige.gz    packaging/emperor-themes/tree/usr/libexec/agentic-os/apply-pinto-theme
+
+Ils servent uniquement aux contrôles build/check-reglages-*.sh et
+build/check-theme-postinst.sh, pour reconstruire l'ancien paquet quand
+21ee6d2 n'est pas dans l'historique (clone superficiel de GitHub Actions,
+ou fusion par squash). Ce n'est pas du code livré : la compression gzip évite
+que shellcheck les prenne pour des scripts, et rien ici n'entre dans un
+paquet .deb ni dans l'ISO.
+
+La logique commune est dans sources-anciennes.inc (sans shebang, même raison).
