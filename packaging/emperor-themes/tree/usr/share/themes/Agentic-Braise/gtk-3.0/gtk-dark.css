@@ -2490,7 +2490,6 @@ VteTerminal, TerminalScreen, vte-terminal, .xfce4-terminal vte-terminal {
   color: #FFFFFF;
   font-weight: 600;
   padding: 9px 26px;
-  min-width: 356px;
 }
 .lightdm-gtk-greeter #login_window #login_button:hover { background-color: #FF4550; border-color: #FF4550; }
 
@@ -2627,4 +2626,33 @@ scrolledwindow overshoot.left, scrolledwindow overshoot.right {
   background-color: transparent;
   border: none;
   box-shadow: none;
+}
+
+/* ---- LightDM : boite classique du greeter (coins 3 px, bordure 1 px #2C2C38, sans grande ombre) ---- */
+.lightdm-gtk-greeter #login_window {
+  border: 1px solid #2C2C38;
+  border-radius: 3px;
+  box-shadow: none;
+}
+/* Le degrade vient de la regle de base "button#login_button" (gtk.css l.2147, specificite superieure
+   a "#login_button") : on la neutralise avec la meme specificite. Taille normale, a droite. */
+.lightdm-gtk-greeter #login_window button#login_button,
+.lightdm-gtk-greeter #login_window button#login_button:focus,
+.lightdm-gtk-greeter #login_window button#login_button:backdrop,
+.lightdm-gtk-greeter #login_window button#login_button.suggested-action {
+  background-color: #FF2A35;
+  background-image: none;
+  border: 1px solid #FF2A35;
+  border-radius: 3px;
+  color: #FFFFFF;
+  box-shadow: none;
+  padding: 5px 16px;
+  min-width: 0;
+  min-height: 0;
+}
+.lightdm-gtk-greeter #login_window button#login_button:hover,
+.lightdm-gtk-greeter #login_window button#login_button:active {
+  background-color: #FF4550;
+  background-image: none;
+  border-color: #FF4550;
 }
