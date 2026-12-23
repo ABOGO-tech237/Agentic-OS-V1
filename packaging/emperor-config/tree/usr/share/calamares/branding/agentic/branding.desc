@@ -27,10 +27,10 @@ images:
   productWelcome: "welcome.png"
 
 style:
-  sidebarBackground: "#141418"
-  sidebarText: "#F5F4F3"
-  sidebarTextSelect: "#FFFFFF"
-  sidebarTextHighlight: "#D8222B"
+  SidebarBackground: "#141418"
+  SidebarText: "#B0B0B7"
+  SidebarTextCurrent: "#F5F4F3"
+  SidebarBackgroundCurrent: "#2C2C38"
 
 # Diaporama de la page d'installation : liste d'images (pas de QML).
 # Sans la clé slideshow, Calamares 3.3.14 s'arrête au lancement

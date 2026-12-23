@@ -2,8 +2,12 @@
 """Contrôle de la configuration Calamares d'un rootfs (ou d'une copie).
 
 usage : check-calamares.py ROOT VERSION_ISO [DOSSIER_MODULES_CALAMARES]
+        check-calamares.py --self-test
 
 Échoue (code 1) si :
+- une clé du bloc style n'est pas l'une des quatre clés lues par Calamares
+  (SidebarBackground, SidebarBackgroundCurrent, SidebarText,
+  SidebarTextCurrent) ;
 - une clé obligatoire du branding manque (slideshow, componentName, strings,
   images) ;
 - le diaporama désigne un fichier absent (image ou .qml) ;
@@ -172,6 +176,9 @@ def load_yaml_text(text):
 errors = []
 
 
+STYLE_KEYS = ("SidebarBackground", "SidebarBackgroundCurrent", "SidebarText", "SidebarTextCurrent")
+
+
 def err(msg):
     errors.append(msg)
 
@@ -268,6 +275,12 @@ def main():
         if key in strings and not str(strings[key]).endswith(" " + version):
             err(f"branding.desc : strings.{key} = {strings[key]!r}, doit finir par ' {version}'")
 
+    # Style de la barre latérale : Calamares 3.3.14 ne lit que ces quatre
+    # clés (Branding.cpp, validateStyleEntries) ; toute autre clé, par
+    # exemple l'ancien nom sidebarTextSelect, est ignorée avec un simple
+    # avertissement et la couleur voulue n'est pas appliquée.
+    check_style(desc)
+
     # --- modules --------------------------------------------------------
     if len(sys.argv) == 4:
         moddirs = [sys.argv[3]]
@@ -362,6 +375,18 @@ def main():
             checked_once.add("machineid")
             check_machineid(conf_path)
     return report()
+
+
+def check_style(desc):
+    style = desc.get("style")
+    if style is None:
+        return
+    if not isinstance(style, dict):
+        err("branding.desc : style n'est pas un dictionnaire")
+        return
+    for key in style:
+        if key not in STYLE_KEYS:
+            err(f"branding.desc : clé de style inconnue de Calamares : {key}")
 
 
 def check_bootloader(path, root):
@@ -506,5 +531,31 @@ def report():
     return 0
 
 
+def self_test():
+    global errors
+    cases = [
+        ("style Braise", {"style": {k: "#000000" for k in STYLE_KEYS}}, 0),
+        ("sans bloc style", {}, 0),
+        ("ancien nom sidebarTextSelect", {"style": {"sidebarTextSelect": "#FFFFFF"}}, 1),
+        ("ancienne clé sidebarBackground", {"style": {"sidebarBackground": "#141418"}}, 1),
+        ("style non dictionnaire", {"style": "sombre"}, 1),
+    ]
+    bad = 0
+    for name, desc, want in cases:
+        errors = []
+        check_style(desc)
+        got = 1 if errors else 0
+        if got != want:
+            print(f"check-calamares autotest : cas « {name} » : {got}, attendu {want}", file=sys.stderr)
+            bad += 1
+    errors = []
+    if bad:
+        return 1
+    print("check-calamares autotest ok")
+    return 0
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--self-test"]:
+        sys.exit(self_test())
     sys.exit(main())
