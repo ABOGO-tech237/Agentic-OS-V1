@@ -16,6 +16,9 @@ usage : check-calamares.py ROOT VERSION_ISO [DOSSIER_MODULES_CALAMARES]
 - bootloader.conf n'a pas les clés nécessaires à GRUB (UEFI et BIOS).
 - locale.conf est absent, ou ne fixe pas region "Africa" et zone "Douala",
   ou active un service geoip.
+- partition.conf n'a pas de partitionLayout avec une racine / ext4 à 100% ;
+- mount.conf n'a pas les montages /proc, /sys, /dev, /run et efivarfs ;
+- machineid.conf ne demande pas la création de /etc/machine-id.
 Les modules sont cherchés par défaut sous ROOT/usr/lib/*/calamares/modules.
 """
 import glob
@@ -288,10 +291,11 @@ def main():
             instances[(inst["module"], inst["id"])] = inst
 
     # Modules qui échouent ou ne font rien sans leur fichier de configuration.
-    needs_conf = {"unpackfs", "shellprocess", "bootloader", "grubcfg"}
+    needs_conf = {"unpackfs", "shellprocess", "bootloader", "grubcfg", "partition", "mount", "machineid"}
     sequence = settings.get("sequence") or []
     seen = []
     locale_checked = False
+    checked_once = set()
     for step in sequence:
         if not isinstance(step, dict):
             continue
@@ -338,6 +342,15 @@ def main():
             check_locale(conf_path)
         if module == "unpackfs" and conf_path is not None:
             check_unpackfs(conf_path)
+        if module == "partition" and conf_path is not None and "partition" not in checked_once:
+            checked_once.add("partition")
+            check_partition(conf_path)
+        if module == "mount" and conf_path is not None and "mount" not in checked_once:
+            checked_once.add("mount")
+            check_mount(conf_path)
+        if module == "machineid" and conf_path is not None and "machineid" not in checked_once:
+            checked_once.add("machineid")
+            check_machineid(conf_path)
     return report()
 
 
@@ -385,6 +398,60 @@ def check_locale(path):
     geoip = conf.get("geoip")
     if isinstance(geoip, dict) and geoip.get("style") not in (None, "none"):
         err(f"locale.conf : geoip.style doit être absent ou 'none' (lu : {geoip.get('style')!r})")
+
+
+def check_partition(path):
+    # Sans partitionLayout explicite, le Calamares Ubuntu 3.3.14 de l'ISO
+    # ne crée pas la racine lors de « Effacer le disque ».
+    conf = load_yaml(path)
+    if not isinstance(conf, dict):
+        err(f"{path} : partition.conf illisible")
+        return
+    layout = conf.get("partitionLayout")
+    if not isinstance(layout, list) or not layout:
+        err("partition.conf : partitionLayout absent ou vide, la racine / ne serait pas créée")
+        return
+    roots = [e for e in layout if isinstance(e, dict) and e.get("mountPoint") == "/"]
+    if not roots:
+        err("partition.conf : aucune entrée de partitionLayout montée sur /")
+        return
+    root = roots[0]
+    if str(root.get("size", "")).strip() != "100%":
+        err(f"partition.conf : la racine / doit prendre 100% de l'espace restant (lu : {root.get('size')!r})")
+    if root.get("filesystem") not in (None, "ext4"):
+        err(f"partition.conf : la racine / doit être en ext4 (lu : {root.get('filesystem')!r})")
+    if root.get("onlyPresentWithEncryption") is True:
+        err("partition.conf : la racine / ne doit pas être réservée au chiffrement")
+    table = conf.get("defaultPartitionTableType")
+    if table not in (None, "", "msdos"):
+        err(f"partition.conf : defaultPartitionTableType {table!r} : en BIOS, GPT exige une partition bios_grub")
+
+
+def check_mount(path):
+    conf = load_yaml(path)
+    if not isinstance(conf, dict):
+        err(f"{path} : mount.conf illisible")
+        return
+    mounts = conf.get("extraMounts")
+    if not isinstance(mounts, list):
+        err("mount.conf : extraMounts absent")
+        return
+    present = {m.get("mountPoint") for m in mounts if isinstance(m, dict)}
+    for mp in ("/proc", "/sys", "/dev", "/run", "/sys/firmware/efi/efivars"):
+        if mp not in present:
+            err(f"mount.conf : montage {mp} absent de extraMounts")
+    for m in mounts:
+        if isinstance(m, dict) and m.get("mountPoint") == "/sys/firmware/efi/efivars" and m.get("efi") is not True:
+            err("mount.conf : efivarfs doit être réservé à l'UEFI (efi: true)")
+
+
+def check_machineid(path):
+    conf = load_yaml(path)
+    if not isinstance(conf, dict):
+        err(f"{path} : machineid.conf illisible")
+        return
+    if conf.get("systemd") is not True:
+        err("machineid.conf : systemd doit valoir true, sinon aucun /etc/machine-id n'est créé")
 
 
 def check_unpackfs(path):
