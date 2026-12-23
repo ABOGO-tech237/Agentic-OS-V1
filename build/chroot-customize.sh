@@ -400,32 +400,6 @@ if [[ -e "$ROOTFS/usr/lib/systemd/system/zfs-share.service" || -e "$ROOTFS/lib/s
   log "zfs-share.service masqué"
 fi
 
-for pkg in emperor-menu emperor-themes emperor-config emperor-updater agentic-os-identity \
-  xfce4-terminal docker.io vlc calamares ufw apparmor curl; do
-  if ! chroot "$ROOTFS" dpkg-query -W -f='${Status}' "$pkg" | grep -q 'install ok installed'; then
-    log "paquet absent après personnalisation : $pkg"
-    exit 1
-  fi
-done
-installed_status() {
-  chroot "$ROOTFS" dpkg-query -W -f='${Status}' "$1" 2>/dev/null || true
-}
-# Lot B2 : snapd doit être absent avant de quitter le chroot.
-if [[ "$(installed_status snapd)" == "install ok installed" ]]; then
-  log "snapd est encore installé"
-  exit 1
-fi
-if [[ "$(installed_status flatpak)" == "install ok installed" ]]; then
-  log "flatpak est encore installé"
-  exit 1
-fi
-if [[ "$(installed_status openssh-server)" == "install ok installed" ]]; then
-  log "openssh-server est installé ; ce retrait n'est pas dans la liste partagée ni dans un ADR"
-  exit 1
-fi
-
-log "chroot personnalisé"
-
 # Fuseau horaire par defaut : Africa/Douala (Calamares le redemande a l'installation).
 ln -sf /usr/share/zoneinfo/Africa/Douala "$ROOTFS/etc/localtime"
 printf 'Africa/Douala\n' >"$ROOTFS/etc/timezone"
@@ -461,3 +435,29 @@ PYMIME
   grep -q 'xml:lang="fr">Dossier' "$MIME_DIR" || { echo "ERREUR: traduction fr de inode/directory non ajoutee" >&2; exit 1; }
   log "type MIME des dossiers : traduction francaise ajoutee"
 fi
+
+for pkg in emperor-menu emperor-themes emperor-config emperor-updater agentic-os-identity \
+  xfce4-terminal docker.io vlc calamares ufw apparmor curl; do
+  if ! chroot "$ROOTFS" dpkg-query -W -f='${Status}' "$pkg" | grep -q 'install ok installed'; then
+    log "paquet absent après personnalisation : $pkg"
+    exit 1
+  fi
+done
+installed_status() {
+  chroot "$ROOTFS" dpkg-query -W -f='${Status}' "$1" 2>/dev/null || true
+}
+# Lot B2 : snapd doit être absent avant de quitter le chroot.
+if [[ "$(installed_status snapd)" == "install ok installed" ]]; then
+  log "snapd est encore installé"
+  exit 1
+fi
+if [[ "$(installed_status flatpak)" == "install ok installed" ]]; then
+  log "flatpak est encore installé"
+  exit 1
+fi
+if [[ "$(installed_status openssh-server)" == "install ok installed" ]]; then
+  log "openssh-server est installé ; ce retrait n'est pas dans la liste partagée ni dans un ADR"
+  exit 1
+fi
+
+log "chroot personnalisé"
