@@ -35,14 +35,14 @@ Comment: Titre d'origine : « Lava Lake of Mount Nyiragongo in DR Congo - 2018 �
  Modifications : recadrage 16:9 (4288x2412, depuis y=436), réduction Lanczos en
  1920x1080, réencodage JPEG progressif. Aucun autre effet.
 
-Files: usr/share/backgrounds/agentic-os/crepuscule-cameroun.jpg
-Copyright: 2022 Meukiedje
-License: CC0-1.0
-Source: https://commons.wikimedia.org/wiki/File:Cr%C3%A9puscule_au_Cameroun.jpg
-Comment: Titre d'origine : « Crépuscule au Cameroun », 4608x3456, prise le
- 2022-09-17 (T-Mobile REVVL V+ 5G).
- Modifications : recadrage 16:9 (4608x2592, depuis y=864), réduction Lanczos en
- 1920x1080, réencodage JPEG progressif. Exposition inchangée.
+Files: usr/share/backgrounds/agentic-os/crepuscule-yaounde.jpg
+Copyright: 2017 Shaowu Fan
+License: CC-BY-3.0
+Source: https://commons.wikimedia.org/wiki/File:Bastos_under_the_moon.jpg
+Comment: Titre d'origine : « Bastos under the moon », quartier Bastos, Yaoundé,
+ 3968x2976, prise en avril 2017 (Huawei VIE-L29).
+ Modifications : recadrage 16:9 (3968x2232, depuis y=744), réduction Lanczos en
+ 1920x1080, réencodage JPEG progressif. Aucun autre effet.
 
 Files: usr/share/backgrounds/agentic-os/pont-ada-noir-et-blanc.jpg
 Copyright: 2021 Petar Milošević
@@ -62,13 +62,6 @@ Comment: Titre d'origine : « Eruption at Night », éruption du Kīlauea 2021, 
  6000x3515, prise le 2021-12-11 (Nikon D5500).
  Modifications : recadrage 16:9 (6000x3375, depuis y=70), réduction Lanczos en
  1920x1080, réencodage JPEG progressif. Aucun autre effet.
-
-License: CC0-1.0
- To the extent possible under law, the author has waived all copyright and
- related or neighboring rights to this work under the Creative Commons CC0
- Public Domain Dedication.
- .
- Texte officiel : https://creativecommons.org/publicdomain/zero/1.0/legalcode
 
 License: CC-BY-2.0
  Creative Commons Attribution 2.0 Generic.
