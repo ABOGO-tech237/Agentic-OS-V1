@@ -133,6 +133,7 @@ jobs:
           bash packaging/emperor-config/tree/usr/libexec/agentic-os/check-installed-boot --self-test
           bash build/check-live-screen.sh --self-test
           bash build/check-plymouth-arret.sh --self-test
+          python3 build/check-iso-md5.py --self-test
           python3 build/check-calamares.py --self-test
           bash build/check-identity.sh --self-test
           bash build/lotb-probe --self-test

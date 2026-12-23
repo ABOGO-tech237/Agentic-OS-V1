@@ -732,7 +732,11 @@ log_df "avant md5sum"
 MD5_TMP="$WORK/md5sum.txt"
 (
   cd "$EXTRACT"
-  find . -type f -print0 | LC_ALL=C sort -z | xargs -0 md5sum
+  # ./boot/grub/i386-pc/eltorito.img est exclu : xorriso le réécrit ensuite
+  # (-boot-info-table --grub2-boot-info), et le md5sum.txt de l'ISO source
+  # Xubuntu ne le liste pas non plus. Seul ce chemin exact est exclu.
+  find . -type f ! -path './boot/grub/i386-pc/eltorito.img' -print0 \
+    | LC_ALL=C sort -z | xargs -0 md5sum
 ) >"$MD5_TMP"
 mv "$MD5_TMP" "$EXTRACT/md5sum.txt"
 log_df "après md5sum"
@@ -773,6 +777,11 @@ done < <(find "$EXTRACT" -type f -printf '%s %p\n')
 log "niveau ISO 9660 lu sur l'image : $iso_level"
 xorriso -indev "$OUTPUT" -report_el_torito plain >"$OUT_DIR/xorriso-report.txt"
 log "rapport xorriso : $OUT_DIR/xorriso-report.txt"
+
+# Contrôle de md5sum.txt sur l'ISO finale, après la dernière écriture par xorriso.
+log "contrôle de md5sum.txt dans l'ISO finale"
+python3 "$SCRIPT_DIR/check-iso-md5.py" "$OUTPUT"
+log "md5sum.txt conforme au contenu de l'ISO finale"
 
 sha256sum "$OUTPUT" | tee "$OUT_DIR/SHA256SUMS"
 stat -c '%s' "$OUTPUT" | tee "$OUT_DIR/iso-size.txt"
