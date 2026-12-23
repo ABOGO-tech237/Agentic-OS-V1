@@ -129,6 +129,8 @@ jobs:
           bash packaging/emperor-config/tree/usr/sbin/agentic-os-cursor-setup --self-test
           bash packaging/emperor-updater/tree/usr/bin/emperor-updater --self-test
           bash packaging/emperor-config/tree/usr/libexec/agentic-os/apply-live-whiteouts --self-test
+          bash packaging/emperor-config/tree/usr/libexec/agentic-os/prepare-installed-boot --self-test
+          bash packaging/emperor-config/tree/usr/libexec/agentic-os/check-installed-boot --self-test
           bash build/check-live-screen.sh --self-test
           python3 build/check-calamares.py --self-test
           bash build/check-identity.sh --self-test

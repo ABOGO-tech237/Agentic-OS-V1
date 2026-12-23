@@ -25,6 +25,11 @@ usage : check-calamares.py ROOT VERSION_ISO [DOSSIER_MODULES_CALAMARES]
 - mount.conf n'a pas les montages /proc, /sys, /dev, /run et efivarfs ;
 - machineid.conf ne demande pas la création de /etc/machine-id.
 - fstab.conf est absent, ou laisse /tmp en tmpfs sur SSD.
+- shellprocess@installed-boot ou shellprocess@check-installed-boot manque,
+  est mal placée (installed-boot avant unpackfs ou whiteouts, ou après
+  initramfs ; check-installed-boot avant initramfs ou après grubcfg ou
+  bootloader), tourne hors de la cible, appelle son script avec un préfixe
+  « - », ou son script est absent ou non exécutable.
 - /etc/systemd/system/tmp.mount n'est pas un lien vers /dev/null : systemd
   active tmp.mount par défaut (lien dans local-fs.target.wants), et /tmp
   serait alors en tmpfs malgré fstab.conf.
@@ -327,6 +332,13 @@ def main():
 
     check_tmp_mount(p("etc/systemd/system/tmp.mount"))
 
+    exec_items = []
+    for step in sequence:
+        if isinstance(step, dict):
+            for x in step.get("exec") or []:
+                exec_items.append(str(x))
+    check_installed_boot(exec_items, instances, root)
+
     for phase, item in seen:
         if "@" in item:
             module, ident = item.split("@", 1)
@@ -398,6 +410,169 @@ def check_welcome_style(desc):
     # Agentic OS ». Absent, Calamares prend false (Branding.cpp).
     if desc.get("welcomeStyleCalamares", False) is not False:
         err("branding.desc : welcomeStyleCalamares doit valoir false, sinon le titre de bienvenue cite Calamares")
+
+
+INSTALLED_BOOT = {
+    # instance : (script, doit être avant initramfs ?)
+    "installed-boot": ("/usr/libexec/agentic-os/prepare-installed-boot", True),
+    "check-installed-boot": ("/usr/libexec/agentic-os/check-installed-boot", False),
+}
+
+
+def check_installed_boot(exec_items, instances, root, instances_list=None):
+    """Étapes qui empêchent l'initrd du disque de démarrer en mode live.
+
+    installed-boot : après unpackfs et shellprocess@whiteouts, avant
+    initramfs. check-installed-boot : après initramfs, avant grubcfg et
+    bootloader. Chaque instance lance son script dans la cible, sans
+    préfixe « - » qui ferait ignorer un échec.
+    """
+    def idx(name):
+        return [i for i, x in enumerate(exec_items) if x == name]
+
+    for ident, (script, before_initramfs) in INSTALLED_BOOT.items():
+        item = f"shellprocess@{ident}"
+        pos = idx(item)
+        if not pos:
+            err(f"settings.conf : étape {item} absente de la séquence exec")
+            continue
+        if len(pos) > 1:
+            err(f"settings.conf : étape {item} présente {len(pos)} fois")
+        at = pos[0]
+        if before_initramfs:
+            for prev in ("unpackfs", "shellprocess@whiteouts"):
+                p_ = idx(prev)
+                if p_ and at < p_[0]:
+                    err(f"settings.conf : {item} est placée avant {prev}")
+            p_ = idx("initramfs")
+            if p_ and at > p_[0]:
+                err(f"settings.conf : {item} est placée après initramfs")
+        else:
+            p_ = idx("initramfs")
+            if p_ and at < p_[0]:
+                err(f"settings.conf : {item} est placée avant initramfs")
+            for nxt in ("grubcfg", "bootloader"):
+                p_ = idx(nxt)
+                if p_ and at > p_[0]:
+                    err(f"settings.conf : {item} est placée après {nxt}")
+        inst = instances.get(("shellprocess", ident))
+        if inst is None:
+            err(f"settings.conf : instance non déclarée : {item}")
+            continue
+        conf_name = inst.get("config") or "shellprocess.conf"
+        conf_path = os.path.join(root, "etc/calamares/modules", conf_name)
+        conf = load_yaml(conf_path) if os.path.isfile(conf_path) else None
+        if not isinstance(conf, dict):
+            err(f"{item} : configuration absente ou illisible : {conf_name}")
+            continue
+        if conf.get("dontChroot", False) is not False:
+            err(f"{conf_name} : dontChroot doit être faux, le script doit tourner dans la cible")
+        cmds = conf.get("script")
+        if isinstance(cmds, str):
+            cmds = [cmds]
+        if not isinstance(cmds, list) or not cmds:
+            err(f"{conf_name} : liste script absente")
+            continue
+        called = False
+        for c in cmds:
+            if isinstance(c, dict):
+                c = c.get("command", "")
+            c = str(c).strip()
+            if c.lstrip("-").strip() == script or c.lstrip("-").strip().startswith(script + " "):
+                called = True
+                if c.startswith("-"):
+                    err(f"{conf_name} : le préfixe « - » ferait ignorer l'échec de {script}")
+        if not called:
+            err(f"{conf_name} : n'appelle pas {script}")
+        sp = os.path.join(root, script.lstrip("/"))
+        if not os.path.isfile(sp):
+            err(f"{item} : script absent : {script}")
+        elif not os.access(sp, os.X_OK):
+            err(f"{item} : script non exécutable : {script}")
+
+
+def self_test_installed_boot():
+    global errors
+    import tempfile
+    import shutil
+    base_exec = ["partition", "mount", "unpackfs", "shellprocess@whiteouts",
+                 "shellprocess@installed-boot", "machineid", "initramfscfg",
+                 "initramfs", "shellprocess@check-installed-boot", "grubcfg",
+                 "bootloader", "umount"]
+    scripts = {k: v[0] for k, v in INSTALLED_BOOT.items()}
+
+    def build(tmp, exec_items, tweak=None):
+        mods = os.path.join(tmp, "etc/calamares/modules")
+        os.makedirs(mods, exist_ok=True)
+        for ident, script in scripts.items():
+            cmd = script
+            dont = "false"
+            if tweak and tweak[0] == ident:
+                cmd = tweak[1] if tweak[1] is not None else cmd
+                dont = tweak[2] if len(tweak) > 2 and tweak[2] else dont
+            with open(os.path.join(mods, f"shellprocess_{ident}.conf"), "w") as fh:
+                fh.write(f"---\ndontChroot: {dont}\ntimeout: 60\nscript:\n  - \"{cmd}\"\n")
+            sp = os.path.join(tmp, script.lstrip("/"))
+            os.makedirs(os.path.dirname(sp), exist_ok=True)
+            with open(sp, "w") as fh:
+                fh.write("#!/bin/bash\n")
+            os.chmod(sp, 0o755)
+        insts = {("shellprocess", i): {"module": "shellprocess", "id": i,
+                                       "config": f"shellprocess_{i}.conf"} for i in scripts}
+        return exec_items, insts
+
+    def without(item):
+        return [x for x in base_exec if x != item]
+
+    def moved(item, before):
+        lst = without(item)
+        lst.insert(lst.index(before), item)
+        return lst
+
+    def after(item, ref):
+        lst = without(item)
+        lst.insert(lst.index(ref) + 1, item)
+        return lst
+
+    cases = [
+        ("séquence conforme", base_exec, None, None, 0),
+        ("installed-boot absent", without("shellprocess@installed-boot"), None, None, 1),
+        ("installed-boot avant unpackfs", moved("shellprocess@installed-boot", "unpackfs"), None, None, 1),
+        ("installed-boot avant whiteouts", moved("shellprocess@installed-boot", "shellprocess@whiteouts"), None, None, 1),
+        ("installed-boot après initramfs", after("shellprocess@installed-boot", "initramfs"), None, None, 1),
+        ("installed-boot : échec ignoré par « - »",
+         base_exec, ("installed-boot", "-/usr/libexec/agentic-os/prepare-installed-boot"), None, 1),
+        ("installed-boot hors de la cible", base_exec, ("installed-boot", None, "true"), None, 1),
+        ("prepare-installed-boot absent", base_exec, None, ("absent", "installed-boot"), 1),
+        ("prepare-installed-boot non exécutable", base_exec, None, ("noexec", "installed-boot"), 1),
+        ("check-installed-boot absent", without("shellprocess@check-installed-boot"), None, None, 1),
+        ("check-installed-boot avant initramfs", moved("shellprocess@check-installed-boot", "initramfs"), None, None, 1),
+        ("check-installed-boot après grubcfg", after("shellprocess@check-installed-boot", "grubcfg"), None, None, 1),
+        ("check-installed-boot : échec ignoré par « - »",
+         base_exec, ("check-installed-boot", "-/usr/libexec/agentic-os/check-installed-boot"), None, 1),
+        ("check-installed-boot absent du disque", base_exec, None, ("absent", "check-installed-boot"), 1),
+        ("check-installed-boot non exécutable", base_exec, None, ("noexec", "check-installed-boot"), 1),
+    ]
+    bad = 0
+    for name, ex, tweak, fs, want in cases:
+        tmp = tempfile.mkdtemp()
+        try:
+            exec_items, insts = build(tmp, list(ex), tweak)
+            if fs:
+                sp = os.path.join(tmp, scripts[fs[1]].lstrip("/"))
+                if fs[0] == "absent":
+                    os.remove(sp)
+                else:
+                    os.chmod(sp, 0o644)
+            errors = []
+            check_installed_boot(exec_items, insts, tmp)
+            got = 1 if errors else 0
+            if got != want:
+                print(f"check-calamares autotest : cas « {name} » : {got}, attendu {want} {errors}", file=sys.stderr)
+                bad += 1
+        finally:
+            shutil.rmtree(tmp)
+    return bad
 
 
 def check_bootloader(path, root):
@@ -571,6 +746,7 @@ def self_test():
         if got != want:
             print(f"check-calamares autotest : cas « {name} » : {got}, attendu {want}", file=sys.stderr)
             bad += 1
+    bad += self_test_installed_boot()
     errors = []
     if bad:
         return 1

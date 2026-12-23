@@ -1,0 +1,96 @@
+#!/bin/bash
+# Système installé : vérifie, après initramfs et avant grubcfg/bootloader,
+# que l'initrd de la cible ne démarre pas en mode live (casper).
+# Lancé par Calamares dans la cible (shellprocess@check-installed-boot).
+# Échec = installation arrêtée. GNU GPL v3.
+set -uo pipefail
+
+fail() { echo "agentic-os: vérification de l'initrd du système installé : $*" >&2; exit 1; }
+
+check_root() {
+  local root=${1%/} img real list conf found=0 rc tmp
+  command -v lsinitramfs >/dev/null 2>&1 || fail "lsinitramfs absent de la cible, installation arrêtée"
+  command -v unmkinitramfs >/dev/null 2>&1 || fail "unmkinitramfs absent de la cible, installation arrêtée"
+  shopt -s nullglob
+  for img in "$root"/boot/initrd.img-*; do
+    real=$(readlink -f -- "$img") || fail "$img : lien illisible, installation arrêtée"
+    [[ -f "$real" && -s "$real" ]] || fail "$img absent ou vide, installation arrêtée"
+    found=$((found + 1))
+    list=$(lsinitramfs -- "$real" 2>&1); rc=$?
+    if [[ $rc -ne 0 ]]; then
+      fail "$img : lsinitramfs en erreur (code $rc), installation arrêtée : ${list:0:300}"
+    fi
+    if [[ -z "$list" ]] || ! grep -qx 'init' <<< "$list"; then
+      fail "$img : contenu illisible ou incomplet (pas de script init), installation arrêtée"
+    fi
+    if grep -Eq '(^|/)conf/conf\.d/default-boot-to-casper\.conf$' <<< "$list"; then
+      fail "$img contient conf/conf.d/default-boot-to-casper.conf : il démarrerait en mode live, installation arrêtée"
+    fi
+    tmp=$(mktemp -d) || fail "dossier temporaire impossible"
+    # unmkinitramfs de initramfs-tools-bin 0.151ubuntu1 (3cpio) rend 1 même
+    # sur une archive saine : le code de retour ne suffit pas. On exige que
+    # le script init extrait soit présent.
+    unmkinitramfs "$real" "$tmp/x" > "$tmp/err" 2>&1; rc=$?
+    if [[ ! -f "$tmp/x/init" ]]; then
+      fail "$img : extraction impossible ou incomplète (code $rc), installation arrêtée : $(head -c 300 "$tmp/err")"
+    fi
+    while IFS= read -r -d '' conf; do
+      if grep -Eq "^[[:space:]]*(export[[:space:]]+)?BOOT=[\"']?casper" "$conf"; then
+        rm -rf "$tmp"
+        fail "$img fixe BOOT=casper dans ${conf#"$tmp"/x/} : il démarrerait en mode live, installation arrêtée"
+      fi
+    done < <(find "$tmp/x" -path '*/conf/*' -type f -print0)
+    rm -rf "$tmp"
+    echo "agentic-os: $img ne démarre pas en mode live"
+  done
+  if [[ $found -eq 0 ]]; then
+    fail "aucun /boot/initrd.img-* dans la cible, installation arrêtée"
+  fi
+}
+
+if [[ "${1:-}" == "--self-test" ]]; then
+  command -v lsinitramfs >/dev/null 2>&1 || { echo "lsinitramfs absent de l'hôte" >&2; exit 1; }
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  bad=0
+  mk() { # $1 : contenu de default-boot-to-casper.conf, vide = fichier absent
+    rm -rf "$tmp/i"; mkdir -p "$tmp/i/conf/conf.d" "$tmp/r/boot"
+    echo '#!/bin/sh' > "$tmp/i/init"
+    if [[ -n "$1" ]]; then printf '%s\n' "$1" > "$tmp/i/conf/conf.d/default-boot-to-casper.conf"; fi
+    (cd "$tmp/i" && find . | cpio -o -H newc 2>/dev/null | zstd -q -f -o "$tmp/r/boot/initrd.img-test")
+  }
+  expect() {
+    AGENTIC_TARGET_ROOT="$tmp/r" bash "$0" > "$tmp/out" 2>&1; local rc=$?
+    local got=0; [[ $rc -ne 0 ]] && got=1
+    if [[ $got != "$2" ]]; then echo "cas « $1 » : échec=$got, attendu $2" >&2; cat "$tmp/out" >&2; bad=1; fi
+  }
+  mk ""
+  expect "initrd sain" 0
+  mk "export BOOT=casper"
+  expect "default-boot-to-casper.conf présent" 1
+  mk ""
+  printf 'BOOT=casper\n' > "$tmp/i/conf/conf.d/autre.conf"
+  (cd "$tmp/i" && find . | cpio -o -H newc 2>/dev/null | zstd -q -f -o "$tmp/r/boot/initrd.img-test")
+  expect "BOOT=casper dans un autre fichier de conf/" 1
+  mk ""
+  head -c 60 "$tmp/r/boot/initrd.img-test" > "$tmp/t" && mv "$tmp/t" "$tmp/r/boot/initrd.img-test"
+  expect "initrd tronqué" 1
+  rm -f "$tmp/r/boot/initrd.img-test"
+  expect "aucun initrd" 1
+  ln -s initrd.img-absent "$tmp/r/boot/initrd.img-test"
+  expect "lien cassé" 1
+  [[ $bad -eq 0 ]] || exit 1
+  echo "check-installed-boot autotest ok"
+  exit 0
+fi
+
+[[ $# -eq 0 ]] || fail "argument inattendu : $1"
+
+if [[ -n "${AGENTIC_TARGET_ROOT:-}" ]]; then
+  check_root "$AGENTIC_TARGET_ROOT"
+  exit 0
+fi
+if [[ -d /cdrom/casper ]]; then
+  fail "lancé dans la session live et non dans la cible, installation arrêtée"
+fi
+check_root ""
