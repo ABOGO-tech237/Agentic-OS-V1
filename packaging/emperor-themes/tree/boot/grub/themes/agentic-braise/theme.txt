@@ -15,9 +15,9 @@ terminal-box: "terminal_*.png"
 }
 
 + boot_menu {
-  left = 847
-  top = 724
-  width = 620
+  left = 50%-240
+  top = 100%-356
+  width = 480
   height = 280
   item_font = "Montserrat Medium 22"
   item_color = "#D0D0DE"
@@ -34,7 +34,7 @@ terminal-box: "terminal_*.png"
 + label {
   id = "__timeout__"
   left = 0
-  top = 976
+  top = 100%-104
   width = 100%
   align = "center"
   color = "#E8E8F2"
@@ -44,7 +44,7 @@ terminal-box: "terminal_*.png"
 
 + label {
   left = 0
-  top = 1022
+  top = 100%-58
   width = 100%
   align = "center"
   color = "#C8C8D4"
