@@ -61,6 +61,8 @@ def a_plat(inner):
     # Axe horizontal a la hauteur du logo, du bord droit du logo jusqu'au bord droit.
     # Rien a gauche du logo : la moitie gauche reste vide pour les icones.
     parts.append(trace([(1600, 470), (1920, 470)]))
+    # Point de depart du trait, meme pastille que les autres terminaisons.
+    parts.append(pad(1600, 470))
     # Deux traits paralleles au-dessus, venant du bord droit, coudes a 45 degres.
     parts.append(trace([(1920, 190), (1660, 190), (1580, 270), (1400, 270)]))
     parts.append(pad(1400, 270))
