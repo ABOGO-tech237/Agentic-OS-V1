@@ -4,20 +4,33 @@
 # le service s'applique au démarrage réel.
 set -euo pipefail
 
-conf=/etc/ufw/ufw.conf
-if [[ -f "$conf" ]]; then
-  if grep -q '^ENABLED=' "$conf"; then
-    sed -i 's/^ENABLED=.*/ENABLED=yes/' /etc/ufw/ufw.conf
-  else
-    printf '\nENABLED=yes\n' >>/etc/ufw/ufw.conf
-  fi
+# Première installation : « configure » sans second argument (dpkg n'a encore
+# jamais configuré ce paquet, y compris quand un premier configure a échoué et
+# qu'il est relancé : vérifié avec dpkg 1.22). Le paquet pose alors ses valeurs.
+# Mise à jour, réinstallation, reconfiguration ou passage depuis l'ancien
+# paquet : le second argument est une version, et l'état en place (choix de
+# l'administrateur) est respecté.
+premiere_installation=non
+if [[ "${1:-}" == configure && -z "${2:-}" ]]; then
+  premiere_installation=oui
 fi
 
-def=/etc/default/ufw
-if [[ -f "$def" ]]; then
-  sed -i 's/^DEFAULT_INPUT_POLICY=.*/DEFAULT_INPUT_POLICY="DROP"/' "$def"
-  sed -i 's/^DEFAULT_FORWARD_POLICY=.*/DEFAULT_FORWARD_POLICY="DROP"/' "$def"
-  sed -i 's/^DEFAULT_OUTPUT_POLICY=.*/DEFAULT_OUTPUT_POLICY="ACCEPT"/' "$def"
+if [[ "$premiere_installation" == oui ]]; then
+  conf=/etc/ufw/ufw.conf
+  if [[ -f "$conf" ]]; then
+    if grep -q '^ENABLED=' "$conf"; then
+      sed -i 's/^ENABLED=.*/ENABLED=yes/' /etc/ufw/ufw.conf
+    else
+      printf '\nENABLED=yes\n' >>/etc/ufw/ufw.conf
+    fi
+  fi
+
+  def=/etc/default/ufw
+  if [[ -f "$def" ]]; then
+    sed -i 's/^DEFAULT_INPUT_POLICY=.*/DEFAULT_INPUT_POLICY="DROP"/' "$def"
+    sed -i 's/^DEFAULT_FORWARD_POLICY=.*/DEFAULT_FORWARD_POLICY="DROP"/' "$def"
+    sed -i 's/^DEFAULT_OUTPUT_POLICY=.*/DEFAULT_OUTPUT_POLICY="ACCEPT"/' "$def"
+  fi
 fi
 
 wrapper=/usr/bin/xfce4-terminal.wrapper
@@ -38,8 +51,13 @@ enable_unit() {
   ln -sfn "$src" "/etc/systemd/system/multi-user.target.wants/$unit"
 }
 
-enable_unit ufw.service
-enable_unit apparmor.service
+# Unités activées à la première installation seulement : ensuite, une unité
+# désactivée (lien absent) ou masquée (/etc/systemd/system/<unité> -> /dev/null)
+# par l'administrateur reste ainsi.
+if [[ "$premiere_installation" == oui ]]; then
+  enable_unit ufw.service
+  enable_unit apparmor.service
+fi
 
 if [[ -f /usr/lib/systemd/system/agentic-os-cursor-setup.timer ]]; then
   mkdir -p /etc/systemd/system/timers.target.wants
