@@ -214,6 +214,10 @@ def apply_terminal() -> None:
 
 
 def apply_greeter() -> None:
+    # AGENTIC_GREETER=conserver (postinst d'emperor-themes hors premiere
+    # installation) : le fichier de l'ecran de connexion n'est pas touche.
+    if os.environ.get("AGENTIC_GREETER") == "conserver":
+        return
     path = under("/etc/lightdm/lightdm-gtk-greeter.conf")
     updates = {
         "background": WALL,

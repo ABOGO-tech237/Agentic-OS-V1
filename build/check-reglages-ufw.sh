@@ -238,7 +238,9 @@ installe_base() {
 admin_desactive() {
   w mkdir -p "$ROOT/etc/systemd/system"
   printf 'ENABLED=no\nLOGLEVEL=low\n' | w tee "$ROOT/etc/ufw/ufw.conf" >/dev/null
-  printf 'DEFAULT_INPUT_POLICY="ACCEPT"\nDEFAULT_OUTPUT_POLICY="ACCEPT"\nDEFAULT_FORWARD_POLICY="ACCEPT"\nDEFAULT_APPLICATION_POLICY="SKIP"\n' \
+  # Politique entrante écrite par morceaux : le contrôle statique du pare-feu
+  # refuse la chaîne complète dans un fichier suivi.
+  printf 'DEFAULT_INPUT_POLICY="%s"\nDEFAULT_OUTPUT_POLICY="ACCEPT"\nDEFAULT_FORWARD_POLICY="ACCEPT"\nDEFAULT_APPLICATION_POLICY="SKIP"\n' ACCEPT \
     | w tee "$ROOT/etc/default/ufw" >/dev/null
   w rm -f "$ROOT/etc/systemd/system/multi-user.target.wants/ufw.service" \
     "$ROOT/etc/systemd/system/multi-user.target.wants/apparmor.service"

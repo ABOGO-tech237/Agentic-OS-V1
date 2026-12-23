@@ -15,6 +15,26 @@ if [ -e "$saved" ] || [ -L "$saved" ]; then
   rm -f "$saved"
 fi
 
+# Premiere installation : « configure » sans second argument (dpkg n'a encore
+# jamais configure ce paquet, y compris quand un premier configure a echoue et
+# qu'il est relance). Le paquet pose alors l'ecran de connexion et Plymouth.
+# Mise a jour, reinstallation, reconfiguration ou passage depuis l'ancien
+# paquet : le second argument est une version, et l'etat en place est respecte
+# (fichier modifie ou supprime par l'administrateur). Les appels directs
+# d'apply-braise-theme et d'apply-pinto-theme gardent leur comportement.
+premiere_installation=non
+if [ "${1:-}" = configure ] && [ -z "${2:-}" ]; then
+  premiere_installation=oui
+fi
+if [ "$premiere_installation" = oui ]; then
+  AGENTIC_GREETER=poser
+  AGENTIC_ECRAN_CONNEXION=poser
+else
+  AGENTIC_GREETER=conserver
+  AGENTIC_ECRAN_CONNEXION=conserver
+fi
+export AGENTIC_GREETER AGENTIC_ECRAN_CONNEXION
+
 if [ -x /usr/libexec/agentic-os/apply-braise-theme ]; then
   /usr/libexec/agentic-os/apply-braise-theme
 fi
@@ -25,10 +45,16 @@ fi
 
 theme=/usr/share/plymouth/themes/agentic-braise/agentic-braise.plymouth
 if [ -f "$theme" ] && command -v update-alternatives >/dev/null 2>&1; then
+  # --install enregistre le theme ; en mode automatique, la priorite 200
+  # (superieure a xubuntu-logo, 150) le selectionne. --set, qui passerait
+  # l'alternative en mode manuel et annulerait un choix de l'administrateur,
+  # seulement a la premiere installation.
   update-alternatives --install \
     /usr/share/plymouth/themes/default.plymouth default.plymouth \
     "$theme" 200 || true
-  update-alternatives --set default.plymouth "$theme" || true
+  if [ "$premiere_installation" = oui ]; then
+    update-alternatives --set default.plymouth "$theme" || true
+  fi
 fi
 
 # Le noyau signé et l'initrd casper restent ceux de l'image Xubuntu.

@@ -232,6 +232,11 @@ TitleMode=TERMINAL_TITLE_REPLACE
 EOF
 done
 
+# AGENTIC_ECRAN_CONNEXION=conserver (postinst d'emperor-themes hors premiere
+# installation) : l'ecran de connexion et Plymouth ne sont plus reecrits, et un
+# fichier supprime par l'administrateur n'est pas recree. Sans la variable
+# (appels directs, tools/pinto/run-session.sh), comportement inchange.
+if [[ "${AGENTIC_ECRAN_CONNEXION:-poser}" != conserver ]]; then
 mkdir -p "$ROOT/etc/lightdm"
 cat > "$ROOT/etc/lightdm/lightdm-gtk-greeter.conf" <<'EOF'
 [greeter]
@@ -254,6 +259,7 @@ EOF
 if [[ -d "$ROOT/usr/share/plymouth/themes/agentic-braise" ]]; then
   mkdir -p "$ROOT/etc/plymouth"
   printf '[Daemon]\nTheme=agentic-braise\nShowDelay=0\nDeviceTimeout=8\n' > "$ROOT/etc/plymouth/plymouthd.conf"
+fi
 fi
 echo "apply-pinto-theme: OK ($ROOT)"
 
