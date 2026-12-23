@@ -19,17 +19,17 @@ terminal-box: "terminal_*.png"
 
 + boot_menu {
   left = 50%-300
-  top = 100%-356
+  top = 100%-382
   width = 600
-  height = 280
+  height = 294
   item_font = "Montserrat SemiBold 22 Regular 22"
   item_color = "#D0D0DE"
   selected_item_color = "#FFFFFF"
   selected_item_pixmap_style = "select_*.png"
-  item_height = 46
-  item_padding = 22
+  item_height = 36
+  item_padding = 8
   item_icon_space = 11
-  item_spacing = 8
+  item_spacing = 4
   icon_width = 0
   icon_height = 0
   scrollbar = false
@@ -38,7 +38,7 @@ terminal-box: "terminal_*.png"
 + label {
   id = "__timeout__"
   left = 0
-  top = 100%-104
+  top = 100%-82
   width = 100%
   align = "center"
   color = "#E8E8F2"
@@ -48,7 +48,7 @@ terminal-box: "terminal_*.png"
 
 + label {
   left = 0
-  top = 100%-58
+  top = 100%-46
   width = 100%
   align = "center"
   color = "#C8C8D4"
