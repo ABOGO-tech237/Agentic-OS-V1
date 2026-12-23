@@ -211,58 +211,71 @@ def build_xfwm4():
         "button_spacing=2\nshadow_delta_height=2\nshadow_delta_width=0\nshadow_delta_x=0\n"
         "shadow_delta_y=-6\nshadow_opacity=45\nframe_border_top=0\nmaximized_offset=0\n", encoding="utf-8")
 
-# ---------- icones : surcouche Pinto sur Papirus-Dark ----------
-import sys
-sys.path.insert(0, "/workspace/agentic-os-ui/src")
+# ---------- icones : Papirus-Dark d'origine + dossiers rouges Papirus + logo officiel ----------
+# Demande d'Emmanuel : plus d'icones redessinees. Agentic-Braise herite de Papirus-Dark et ne
+# contient que (1) le logo infini officiel (apps) et (2) des liens symboliques vers les
+# dossiers rouges de Papirus-Dark (places). apps, places, devices, mimetypes, actions et status
+# viennent de Papirus-Dark. L'avatar utilisateur est /usr/share/agentic-os/avatar-a.png.
+PAPIRUS = Path(os.environ.get("PAPIRUS_DARK", "/workspace/agentic-os-pinto/rootfs/usr/share/icons/Papirus-Dark"))
+LOGO_NAMES = ["emperor-ia", "agentic-os", "start-here", "org.xfce.panel.whiskermenu", "xfce4-whiskermenu"]
+FOLDER_COLORS = {"adwaita", "black", "blue", "bluegrey", "breeze", "brown", "carmine", "cyan", "darkcyan",
+                 "deeporange", "green", "grey", "indigo", "magenta", "nordic", "orange", "palebrown",
+                 "paleorange", "pink", "red", "teal", "violet", "white", "yaru", "yellow"}
+
+def _resolve(p):
+    n = 0
+    while p.is_symlink() and n < 16:
+        t = os.readlink(p)
+        p = Path(t) if os.path.isabs(t) else (p.parent / t)
+        n += 1
+    return p
+
+def red_folder_map(papirus=PAPIRUS):
+    """Nom de dossier par defaut -> fichier rouge Papirus correspondant (d'apres les liens de Papirus 48x48)."""
+    src = papirus / "48x48" / "places"
+    out = {}
+    for f in sorted(src.iterdir()):
+        n = f.name[:-4] if f.name.endswith(".svg") else None
+        if not n:
+            continue
+        parts = n.split("-")
+        if len(parts) >= 2 and parts[0] in ("folder", "user") and parts[1] in FOLDER_COLORS:
+            continue  # variantes de couleur explicites : laissees telles quelles
+        target = _resolve(f).name
+        if "blue" not in target:
+            continue
+        red = target.replace("-blue-", "-red-").replace("-blue.", "-red.")
+        if not (src / red).exists():
+            raise SystemExit(f"cible rouge absente dans Papirus : {red} (pour {n})")
+        out[n] = red
+    return out
+
 def build_icons():
-    import common as C
     base = TREE / "usr/share/icons/Agentic-Braise"
-    if base.exists(): shutil.rmtree(base)
-    tile_dir = base / "scalable/apps"; places = base / "scalable/places"; dev = base / "scalable/devices"
-    for d in (tile_dir, places, dev): d.mkdir(parents=True)
-    def tile(glyph, red=False):
-        stroke = "#FF2A35" if red else "#F5F4F3"
-        border = "rgba(255,42,53,.55)" if red else "rgba(255,255,255,.17)"
-        # tuile Pinto : coin d'ancrage bas gauche, fond #141418, filet 1 px
-        return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 52 52" width="52" height="52">'
-                '<path d="M14 .5H38a13.5 13.5 0 0 1 13.5 13.5V38A13.5 13.5 0 0 1 38 51.5H5.5a5 5 0 0 1-5-5V14A13.5 13.5 0 0 1 14 .5z" '
-                'fill="#141418" fill-opacity=".92" stroke="%s"/>'
-                '<g transform="translate(13 13)" fill="none" stroke="%s" stroke-width="%s" stroke-linecap="round" stroke-linejoin="round">%s</g></svg>'
-                % (border, stroke, "2" if glyph.startswith("d_") else "1.8", C.I[glyph]))
-    def logo_tile():
-        sym = C.logo_symbol(34, stroke=20, grad_id="t", gap=7)
-        inner = sym.split(">", 1)[1].rsplit("</svg>", 1)[0]
-        return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 52 52" width="52" height="52">'
-                '<path d="M14 .5H38a13.5 13.5 0 0 1 13.5 13.5V38A13.5 13.5 0 0 1 38 51.5H5.5a5 5 0 0 1-5-5V14A13.5 13.5 0 0 1 14 .5z" fill="#141418" stroke="rgba(255,42,53,.55)"/>'
-                '<svg x="9" y="17" width="34" height="17" viewBox="0 0 240 120" overflow="visible">%s</svg></svg>' % inner)
-    def write(d, names, svg):
-        for n in names: (d / f"{n}.svg").write_text(svg, encoding="utf-8")
-    write(places, ["user-home", "user-home-symbolic", "folder-home"], tile("home"))
-    write(dev, ["drive-harddisk", "drive-harddisk-system", "drive-harddisk-root", "computer"], tile("drive"))
-    write(places, ["user-trash", "user-trash-full"], tile("trash"))
-    write(tile_dir, ["utilities-terminal", "org.xfce.terminal", "xfce4-terminal", "org.xfce.terminalemulator"], tile("term"))
-    write(tile_dir, ["system-file-manager", "org.xfce.thunar", "thunar", "org.xfce.filemanager"], tile("d_files"))
-    write(tile_dir, ["web-browser", "firefox", "org.xfce.webbrowser", "internet-web-browser"], tile("globe"))
-    write(tile_dir, ["accessories-text-editor", "org.xfce.mousepad", "mousepad"], tile("note"))
-    write(tile_dir, ["org.xfce.settings.manager", "xfce4-settings-manager"], tile("d_set"))
-    def line(glyph):
-        return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#F5F4F3" '
-                'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">%s</svg>' % C.I[glyph])
-    acts = base / "scalable/actions"; acts.mkdir(parents=True, exist_ok=True)
-    write(acts, ["preferences-desktop", "preferences-system", "preferences-desktop-symbolic"], line("sliders"))
-    write(acts, ["system-lock-screen", "system-lock-screen-symbolic"], line("lock"))
-    write(acts, ["system-log-out", "system-log-out-symbolic", "system-shutdown", "system-shutdown-symbolic", "xfsm-shutdown", "xfsm-logout"], line("power"))
-    write(acts, ["system-reboot", "xfsm-reboot", "system-restart"], line("restart"))
-    write(acts, ["system-users", "system-switch-user", "system-users-symbolic", "avatar-default"], line("user"))
-    write(tile_dir, ["emperor-ia", "agentic-os", "start-here", "org.xfce.panel.whiskermenu", "xfce4-whiskermenu"], logo_tile())
+    apps = base / "scalable/apps"
+    saved = {n: (apps / f"{n}.svg").read_bytes() for n in LOGO_NAMES if (apps / f"{n}.svg").exists()}
+    missing = [n for n in LOGO_NAMES if n not in saved]
+    if missing:
+        raise SystemExit(f"logo officiel introuvable : {missing}")
+    if base.exists():
+        shutil.rmtree(base)
+    apps.mkdir(parents=True)
+    for n, data in saved.items():
+        (apps / f"{n}.svg").write_bytes(data)
+    places = base / "scalable/places"
+    places.mkdir(parents=True)
+    for n, red in red_folder_map().items():
+        os.symlink(f"../../../Papirus-Dark/48x48/places/{red}", places / f"{n}.svg")
     (base / "index.theme").write_text(
-        "[Icon Theme]\nName=Agentic-Braise\nComment=Icones de Pinto (tuiles a coin d'ancrage) au-dessus de Papirus-Dark\n"
+        "[Icon Theme]\nName=Agentic-Braise\nComment=Papirus-Dark d'origine, dossiers rouges Papirus, logo officiel Agentic OS\n"
         "Inherits=Papirus-Dark,elementary-xfce-dark,Adwaita,hicolor\n"
-        "Directories=scalable/apps,scalable/places,scalable/devices,scalable/actions\n\n"
-        "[scalable/actions]\nSize=24\nMinSize=16\nMaxSize=512\nType=Scalable\nContext=Actions\n\n"
+        "Directories=scalable/apps,scalable/places\n\n"
         "[scalable/apps]\nSize=48\nMinSize=16\nMaxSize=512\nType=Scalable\nContext=Applications\n\n"
-        "[scalable/places]\nSize=48\nMinSize=16\nMaxSize=512\nType=Scalable\nContext=Places\n\n"
-        "[scalable/devices]\nSize=48\nMinSize=16\nMaxSize=512\nType=Scalable\nContext=Devices\n", encoding="utf-8")
+        "[scalable/places]\nSize=48\nMinSize=16\nMaxSize=512\nType=Scalable\nContext=Places\n", encoding="utf-8")
+
+def build_mono():
+    """Supprime : la surcouche monochrome dessinee n'existe plus (Papirus-Dark fournit ces icones)."""
+    return
 
 def install_art():
     WALL.mkdir(parents=True, exist_ok=True)
@@ -346,5 +359,5 @@ def build_mono():
     print("MONO", written)
 
 if __name__ == "__main__":
-    build_gtk(); build_xfwm4(); build_icons(); build_mono(); install_art()
+    build_gtk(); build_xfwm4(); build_icons(); install_art()
     print("THEME_OK", sum(1 for _ in THEME.rglob("*")), "fichiers")

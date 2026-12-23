@@ -1,15 +1,8 @@
 [Icon Theme]
 Name=Agentic-Braise
-Comment=Icones de Pinto (tuiles a coin d'ancrage) au-dessus de Papirus-Dark
+Comment=Papirus-Dark d'origine, dossiers rouges Papirus, logo officiel Agentic OS
 Inherits=Papirus-Dark,elementary-xfce-dark,Adwaita,hicolor
-Directories=scalable/apps,scalable/places,scalable/devices,scalable/actions,scalable/mimetypes,scalable/status
-
-[scalable/actions]
-Size=24
-MinSize=16
-MaxSize=512
-Type=Scalable
-Context=Actions
+Directories=scalable/apps,scalable/places
 
 [scalable/apps]
 Size=48
@@ -24,25 +17,3 @@ MinSize=16
 MaxSize=512
 Type=Scalable
 Context=Places
-
-[scalable/devices]
-Size=48
-MinSize=16
-MaxSize=512
-Type=Scalable
-Context=Devices
-
-[scalable/mimetypes]
-Size=24
-MinSize=8
-MaxSize=512
-Type=Scalable
-Context=MimeTypes
-
-[scalable/status]
-Size=24
-MinSize=8
-MaxSize=512
-Type=Scalable
-Context=Status
-
