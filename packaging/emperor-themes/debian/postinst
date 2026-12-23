@@ -34,6 +34,12 @@ else
   AGENTIC_ECRAN_CONNEXION=conserver
 fi
 export AGENTIC_GREETER AGENTIC_ECRAN_CONNEXION
+# Mode tolerant : un fichier de configuration illisible (XML invalide ou vide,
+# dossier a la place du fichier) ne fait pas echouer la configuration ; les
+# scripts avertissent et laissent ce fichier intact. Les autres erreurs
+# restent des echecs.
+AGENTIC_THEME_TOLERANT=1
+export AGENTIC_THEME_TOLERANT
 
 if [ -x /usr/libexec/agentic-os/apply-braise-theme ]; then
   /usr/libexec/agentic-os/apply-braise-theme
