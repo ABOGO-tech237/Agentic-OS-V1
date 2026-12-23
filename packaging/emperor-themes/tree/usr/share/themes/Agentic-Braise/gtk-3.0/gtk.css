@@ -3033,3 +3033,26 @@ menu separator, .menu separator, .context-menu separator,
   color: #FF5A62;
   text-shadow: none;
 }
+
+/* Ecran de verrouillage (xfce4-screensaver 4.20) uniquement. Son dialogue reprend les noms
+   de widgets de lightdm-gtk-greeter, mais son GtkOverlay racine porte le nom "screen"
+   (#screen), absent du greeter (screen_overlay) : les regles ci-dessous ne touchent pas
+   l'ecran de connexion. */
+/* Nom de machine dessine par-dessus la marque "Agentic OS" : masque. Ses libelles n'ont
+   qu'un id Builder, pas de nom CSS ; le nom de machine est le premier enfant du panneau,
+   la date est au centre. */
+.lightdm-gtk-greeter#screen #panel_window > label:first-child {
+  opacity: 0;
+}
+/* Bandeau neutre pour tous ses messages : invite "Mot de passe :", erreur PAM, information
+   et "Verification...". L'erreur partage son libelle avec les autres messages, sans classe
+   d'etat qui permette de la distinguer. */
+.lightdm-gtk-greeter#screen #login_window #greeter_infobar,
+.lightdm-gtk-greeter#screen #login_window #greeter_infobar > revealer,
+.lightdm-gtk-greeter#screen #login_window #greeter_infobar.error {
+  background-color: #22222C;
+}
+.lightdm-gtk-greeter#screen #login_window #greeter_infobar label,
+.lightdm-gtk-greeter#screen #login_window #greeter_infobar.error label {
+  color: #F5F4F3;
+}
