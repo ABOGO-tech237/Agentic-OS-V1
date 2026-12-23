@@ -33,8 +33,11 @@ if [[ "$premiere_installation" == oui ]]; then
   fi
 fi
 
+# Terminal par défaut (--set passe l'alternative en mode manuel) : posé à la
+# première installation seulement. Ensuite, le choix de l'administrateur
+# (autre terminal, ou retour au mode automatique) est respecté.
 wrapper=/usr/bin/xfce4-terminal.wrapper
-if [[ -x "$wrapper" ]]; then
+if [[ "$premiere_installation" == oui && -x "$wrapper" ]]; then
   update-alternatives --set x-terminal-emulator "$wrapper" || true
 fi
 
