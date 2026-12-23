@@ -65,6 +65,24 @@ build_one() {
     ln -sfn ../agentic-os-cursor-setup.timer \
       "$pkgroot/usr/lib/systemd/system/timers.target.wants/agentic-os-cursor-setup.timer"
     write_brand_pngs "$pkgroot/usr/share/calamares/branding/agentic"
+    # Version affichée par Calamares = version de l'ISO (AGENTIC_VERSION,
+    # défini dans build-iso.sh ; même valeur par défaut hors build-iso.sh).
+    python3 - "$pkgroot/usr/share/calamares/branding/agentic/branding.desc" "${AGENTIC_VERSION:-0.3.0-lotC}" <<'PYVER'
+import re, sys
+path, version = sys.argv[1], sys.argv[2]
+if not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+~-]*", version):
+    sys.exit(f"version ISO invalide pour branding.desc : {version!r}")
+text = open(path, encoding="utf-8").read()
+for key in ("version", "shortVersion"):
+    text, n = re.subn(rf'^(  {key}: ).*$', lambda m: m.group(1) + f'"{version}"', text, flags=re.M)
+    if n != 1:
+        sys.exit(f"branding.desc : clé {key} trouvée {n} fois")
+for key in ("versionedName", "shortVersionedName"):
+    text, n = re.subn(rf'^(  {key}: )"([^"]*?) ?[0-9][^"]*"$', lambda m: m.group(1) + f'"{m.group(2)} {version}"', text, flags=re.M)
+    if n != 1:
+        sys.exit(f"branding.desc : clé {key} trouvée {n} fois")
+open(path, "w", encoding="utf-8").write(text)
+PYVER
   fi
   (
     cd "$pkgroot"

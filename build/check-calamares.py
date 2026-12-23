@@ -1,0 +1,407 @@
+#!/usr/bin/env python3
+"""Contrôle de la configuration Calamares d'un rootfs (ou d'une copie).
+
+usage : check-calamares.py ROOT VERSION_ISO [DOSSIER_MODULES_CALAMARES]
+
+Échoue (code 1) si :
+- une clé obligatoire du branding manque (slideshow, componentName, strings,
+  images) ;
+- le diaporama désigne un fichier absent (image ou .qml) ;
+- une image du branding est absente ;
+- la version affichée (version, shortVersion, versionedName,
+  shortVersionedName) ne correspond pas à VERSION_ISO ;
+- settings.conf cite un module absent, ou un module de la séquence n'a pas
+  le fichier de configuration dont il a besoin ;
+- une instance déclare un fichier de configuration absent ;
+- bootloader.conf n'a pas les clés nécessaires à GRUB (UEFI et BIOS).
+- locale.conf est absent, ou ne fixe pas region "Africa" et zone "Douala",
+  ou active un service geoip.
+Les modules sont cherchés par défaut sous ROOT/usr/lib/*/calamares/modules.
+"""
+import glob
+import os
+import sys
+
+# Pas de dépendance à PyYAML : le runner GitHub ne l'installe pas.
+# Sous-ensemble YAML suffisant pour settings.conf, branding.desc et les .conf
+# des modules : dictionnaires et listes indentés, listes en ligne [a, b],
+# scalaires (chaînes entre guillemets, booléens, entiers), commentaires.
+class YamlError(Exception):
+    pass
+
+
+def _scalar(tok):
+    tok = tok.strip()
+    if tok == "":
+        return None
+    if len(tok) >= 2 and tok[0] == tok[-1] and tok[0] in ("'", '"'):
+        return tok[1:-1]
+    if tok.startswith("[") and tok.endswith("]"):
+        inner = tok[1:-1].strip()
+        return [] if not inner else [_scalar(x) for x in _split_flow(inner)]
+    low = tok.lower()
+    if low in ("true", "yes", "on"):
+        return True
+    if low in ("false", "no", "off"):
+        return False
+    if low in ("null", "~"):
+        return None
+    try:
+        return int(tok)
+    except ValueError:
+        return tok
+
+
+def _split_flow(inner):
+    out, cur, quote = [], "", None
+    for ch in inner:
+        if quote:
+            cur += ch
+            if ch == quote:
+                quote = None
+        elif ch in ("'", '"'):
+            quote = ch
+            cur += ch
+        elif ch == ",":
+            out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    out.append(cur)
+    return out
+
+
+def _strip_comment(line):
+    quote = None
+    for i, ch in enumerate(line):
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in ("'", '"'):
+            quote = ch
+        elif ch == "#" and (i == 0 or line[i - 1] in " \t"):
+            return line[:i]
+    return line
+
+
+def _is_item(text):
+    return text == "-" or text.startswith("- ")
+
+
+def load_yaml_text(text):
+    lines = []
+    for raw in text.splitlines():
+        if raw.strip() in ("---", "..."):
+            continue
+        body = _strip_comment(raw).rstrip()
+        if not body.strip():
+            continue
+        indent = len(body) - len(body.lstrip(" "))
+        lines.append([indent, body.strip()])
+    pos = 0
+
+    def is_mapping_item(item):
+        return ":" in item and not item.startswith(("'", '"', "["))
+
+    def parse_block(indent):
+        nonlocal pos
+        if _is_item(lines[pos][1]):
+            result = []
+            while pos < len(lines) and lines[pos][0] == indent and _is_item(lines[pos][1]):
+                item = lines[pos][1][1:].strip()
+                pos += 1
+                if item and is_mapping_item(item):
+                    sub = [[indent + 2, item]]
+                    while pos < len(lines) and lines[pos][0] > indent:
+                        sub.append(lines[pos])
+                        pos += 1
+                    result.append(parse_lines(sub))
+                elif item == "" and pos < len(lines) and lines[pos][0] > indent:
+                    result.append(parse_block(lines[pos][0]))
+                else:
+                    result.append(_scalar(item))
+            return result
+        result = {}
+        while pos < len(lines) and lines[pos][0] == indent and not _is_item(lines[pos][1]):
+            item = lines[pos][1]
+            if ":" not in item:
+                raise YamlError("ligne non reconnue : " + item)
+            key, _, value = item.partition(":")
+            key = _scalar(key)
+            pos += 1
+            if value.strip() == "":
+                if pos < len(lines) and (lines[pos][0] > indent or
+                                         (lines[pos][0] == indent and _is_item(lines[pos][1]))):
+                    result[key] = parse_block(lines[pos][0])
+                else:
+                    result[key] = None
+            else:
+                result[key] = _scalar(value)
+        return result
+
+    def parse_lines(sub):
+        nonlocal pos
+        saved_lines = list(lines)
+        saved_pos = pos
+        lines[:] = sub
+        pos = 0
+        try:
+            value = parse_block(sub[0][0])
+            if pos != len(lines):
+                raise YamlError("indentation inattendue : " + lines[pos][1])
+            return value
+        finally:
+            lines[:] = saved_lines
+            pos = saved_pos
+
+    if not lines:
+        return None
+    value = parse_block(lines[0][0])
+    if pos != len(lines):
+        raise YamlError("indentation inattendue : " + lines[pos][1])
+    return value
+
+
+errors = []
+
+
+def err(msg):
+    errors.append(msg)
+
+
+def load_yaml(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return load_yaml_text(fh.read())
+    except FileNotFoundError:
+        err(f"fichier absent : {path}")
+    except YamlError as exc:
+        err(f"YAML invalide : {path} : {exc}")
+    return None
+
+
+def main():
+    if len(sys.argv) not in (3, 4):
+        print(__doc__, file=sys.stderr)
+        return 2
+    root = sys.argv[1].rstrip("/") or "/"
+    version = sys.argv[2]
+
+    def p(rel):
+        return os.path.join(root, rel.lstrip("/"))
+
+    settings_path = p("etc/calamares/settings.conf")
+    settings = load_yaml(settings_path)
+    if not isinstance(settings, dict):
+        if settings is not None:
+            err(f"{settings_path} n'est pas un dictionnaire")
+        return report()
+
+    # --- branding -------------------------------------------------------
+    branding = settings.get("branding")
+    if not branding:
+        err("settings.conf : clé branding absente")
+        return report()
+    bdir = p(f"usr/share/calamares/branding/{branding}")
+    bpath = os.path.join(bdir, "branding.desc")
+    desc = load_yaml(bpath)
+    if not isinstance(desc, dict):
+        if desc is not None:
+            err(f"{bpath} n'est pas un dictionnaire")
+        return report()
+
+    for key in ("componentName", "strings", "images", "slideshow"):
+        if key not in desc:
+            err(f"branding.desc : clé obligatoire absente : {key}")
+    if desc.get("componentName", branding) != os.path.basename(bdir):
+        err("branding.desc : componentName différent du nom du dossier")
+
+    slideshow = desc.get("slideshow")
+    if "slideshow" in desc:
+        if isinstance(slideshow, list):
+            if not slideshow:
+                err("branding.desc : slideshow est une liste vide")
+            for item in slideshow:
+                if not isinstance(item, str) or not os.path.isfile(os.path.join(bdir, item)):
+                    err(f"branding.desc : image du diaporama absente : {item}")
+        elif isinstance(slideshow, str):
+            if not slideshow.lower().endswith(".qml"):
+                err(f"branding.desc : slideshow {slideshow} n'est pas un fichier .qml")
+            elif not os.path.isfile(os.path.join(bdir, slideshow)):
+                err(f"branding.desc : diaporama QML absent : {slideshow}")
+            api = desc.get("slideshowAPI")
+            if api not in (1, 2):
+                err(f"branding.desc : slideshowAPI doit valoir 1 ou 2 (lu : {api!r})")
+        else:
+            err("branding.desc : slideshow doit être une liste d'images ou un fichier .qml")
+
+    images = desc.get("images") or {}
+    if not isinstance(images, dict):
+        err("branding.desc : images n'est pas un dictionnaire")
+        images = {}
+    for key in ("productLogo", "productIcon", "productWelcome"):
+        if key not in images:
+            err(f"branding.desc : images.{key} absent")
+    for key, value in images.items():
+        if not isinstance(value, str) or not os.path.isfile(os.path.join(bdir, value)):
+            err(f"branding.desc : image absente : images.{key} = {value}")
+
+    strings = desc.get("strings") or {}
+    if not isinstance(strings, dict):
+        err("branding.desc : strings n'est pas un dictionnaire")
+        strings = {}
+    for key in ("productName", "shortProductName", "version", "shortVersion",
+                "versionedName", "shortVersionedName", "bootloaderEntryName"):
+        if key not in strings:
+            err(f"branding.desc : strings.{key} absent")
+    for key in ("version", "shortVersion"):
+        if key in strings and str(strings[key]) != version:
+            err(f"branding.desc : strings.{key} = {strings[key]!r}, attendu {version!r}")
+    for key in ("versionedName", "shortVersionedName"):
+        if key in strings and not str(strings[key]).endswith(" " + version):
+            err(f"branding.desc : strings.{key} = {strings[key]!r}, doit finir par ' {version}'")
+
+    # --- modules --------------------------------------------------------
+    if len(sys.argv) == 4:
+        moddirs = [sys.argv[3]]
+    else:
+        moddirs = sorted(glob.glob(p("usr/lib/*/calamares/modules")))
+    search = settings.get("modules-search") or ["local"]
+    local_dirs = []
+    for entry in search:
+        if entry == "local":
+            local_dirs.append(p("etc/calamares/modules"))
+        elif isinstance(entry, str):
+            local_dirs.append(p(entry))
+    module_roots = [d for d in local_dirs + moddirs if os.path.isdir(d)]
+
+    def module_dir(name):
+        for d in module_roots:
+            cand = os.path.join(d, name)
+            if os.path.isdir(cand):
+                return cand
+        return None
+
+    instances = {}
+    for inst in settings.get("instances") or []:
+        if isinstance(inst, dict) and "id" in inst and "module" in inst:
+            instances[(inst["module"], inst["id"])] = inst
+
+    # Modules qui échouent ou ne font rien sans leur fichier de configuration.
+    needs_conf = {"unpackfs", "shellprocess", "bootloader", "grubcfg"}
+    sequence = settings.get("sequence") or []
+    seen = []
+    locale_checked = False
+    for step in sequence:
+        if not isinstance(step, dict):
+            continue
+        for phase in ("show", "exec"):
+            for item in step.get(phase) or []:
+                seen.append((phase, str(item)))
+    if not seen:
+        err("settings.conf : séquence vide")
+
+    for phase, item in seen:
+        if "@" in item:
+            module, ident = item.split("@", 1)
+            inst = instances.get((module, ident))
+            if inst is None:
+                err(f"settings.conf : instance non déclarée : {item}")
+                continue
+            conf = inst.get("config") or f"{module}.conf"
+        else:
+            module, conf = item, f"{item}.conf"
+        mdir = module_dir(module)
+        if mdir is None:
+            err(f"settings.conf : module absent : {module}")
+            continue
+        conf_path = None
+        for d in local_dirs:
+            if os.path.isfile(os.path.join(d, conf)):
+                conf_path = os.path.join(d, conf)
+                break
+        if conf_path is None and os.path.isfile(os.path.join(mdir, conf)):
+            conf_path = os.path.join(mdir, conf)
+        if module in needs_conf and conf_path is None:
+            err(f"configuration absente pour le module {item} : {conf}")
+            continue
+        if "@" in item and conf_path is None:
+            declared = instances[(module, ident)].get("config")
+            if declared:
+                err(f"configuration absente pour l'instance {item} : {declared}")
+                continue
+        if module == "bootloader" and conf_path is not None:
+            check_bootloader(conf_path, root)
+        # Le module locale figure dans « show » et dans « exec » : un seul contrôle.
+        if module == "locale" and not locale_checked:
+            locale_checked = True
+            check_locale(conf_path)
+        if module == "unpackfs" and conf_path is not None:
+            check_unpackfs(conf_path)
+    return report()
+
+
+def check_bootloader(path, root):
+    conf = load_yaml(path)
+    if not isinstance(conf, dict):
+        err(f"{path} n'est pas un dictionnaire")
+        return
+    if conf.get("efiBootLoader") != "grub" and "efiBootLoaderVar" not in conf:
+        err(f"bootloader.conf : efiBootLoader doit valoir \"grub\" (lu : {conf.get('efiBootLoader')!r})")
+    if not conf.get("efiBootloaderId"):
+        err("bootloader.conf : efiBootloaderId absent (sinon le dossier EFI prend bootloaderEntryName)")
+    if "installEFIFallback" in conf and not isinstance(conf["installEFIFallback"], bool):
+        err("bootloader.conf : installEFIFallback doit être un booléen")
+    allowed = {"efiBootLoaderVar", "efiBootLoader", "kernelSearchPath", "kernelName",
+               "kernelParams", "kernelPattern", "loaderEntries", "refindKernelList",
+               "grubInstall", "grubMkconfig", "grubCfg", "grubProbe", "efiBootMgr",
+               "efiBootloaderId", "installEFIFallback"}
+    for key in conf:
+        if key not in allowed:
+            err(f"bootloader.conf : clé inconnue du schéma : {key}")
+    for key in ("grubInstall", "grubMkconfig", "grubProbe", "efiBootMgr"):
+        value = conf.get(key)
+        if not isinstance(value, str) or not value:
+            err(f"bootloader.conf : {key} absent")
+        elif root != "" and not os.path.exists(os.path.join(root, value.lstrip("/"))):
+            err(f"bootloader.conf : {key} introuvable dans la cible : {value}")
+    if not isinstance(conf.get("grubCfg"), str) or not conf.get("grubCfg"):
+        err("bootloader.conf : grubCfg absent")
+
+
+def check_locale(path):
+    # Sans locale.conf, Calamares 3.3.14 propose America/New_York.
+    if path is None:
+        err("configuration absente pour le module locale : locale.conf")
+        return
+    conf = load_yaml(path)
+    if not isinstance(conf, dict):
+        err(f"{path} : locale.conf illisible")
+        return
+    if conf.get("region") != "Africa":
+        err(f"locale.conf : region doit valoir 'Africa' (lu : {conf.get('region')!r})")
+    if conf.get("zone") != "Douala":
+        err(f"locale.conf : zone doit valoir 'Douala' (lu : {conf.get('zone')!r})")
+    geoip = conf.get("geoip")
+    if isinstance(geoip, dict) and geoip.get("style") not in (None, "none"):
+        err(f"locale.conf : geoip.style doit être absent ou 'none' (lu : {geoip.get('style')!r})")
+
+
+def check_unpackfs(path):
+    conf = load_yaml(path)
+    if not isinstance(conf, dict) or not conf.get("unpack"):
+        err(f"{path} : clé unpack absente")
+
+
+def report():
+    if errors:
+        for e in errors:
+            print(f"check-calamares : {e}", file=sys.stderr)
+        print(f"check-calamares : {len(errors)} erreur(s)", file=sys.stderr)
+        return 1
+    print("check-calamares : configuration Calamares conforme")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
