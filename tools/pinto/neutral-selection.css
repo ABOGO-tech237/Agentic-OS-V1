@@ -197,3 +197,26 @@ tooltip, tooltip.background, tooltip.csd decoration, popover.background,
 menu, .menu, .context-menu, .csd menu decoration { border-radius: 3px; }
 XfdesktopIconView.view, XfdesktopIconView.view:active, XfdesktopIconView.view:selected,
 .xfdesktop-icon-view.view:active, .xfdesktop-icon-view.view:selected { border-radius: 3px; }
+
+/* ---- Contraste : texte de progression, poignée du curseur, pastille de l'interrupteur ---- */
+progressbar text, progressbar text:backdrop { color: #D0D0DE; }
+scale slider, scale slider:hover, scale slider:active, scale slider:backdrop,
+scale slider:disabled, scale slider:backdrop:disabled {
+  background-color: #D0D0DE;
+  background-image: none;
+  border-color: #0E0E12;
+  box-shadow: none;
+  text-shadow: none;
+}
+switch slider, switch slider:hover, switch slider:checked, switch slider:backdrop,
+switch slider:disabled {
+  background-color: #F4F4F7;
+  background-image: none;
+  border-color: #0E0E12;
+  box-shadow: none;
+}
+/* Liens d'une fenêtre inactive : la base Greybird les passait en rouge #d8222b */
+*:link:backdrop, *:link:visited:backdrop, button:link:backdrop, button:visited:backdrop,
+button:link > label:backdrop, button:visited > label:backdrop {
+  color: #6fa4dc;
+}
