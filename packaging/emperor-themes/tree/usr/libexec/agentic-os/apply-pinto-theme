@@ -349,5 +349,7 @@ EOF
 if [[ -f "$ROOT/usr/share/applications/xfce-settings-manager.desktop" ]]; then
   sed -i 's/^Comment\[fr\]=.*/Comment[fr]=Régler le système/' "$ROOT/usr/share/applications/xfce-settings-manager.desktop"
 fi
-mkdir -p "$ROOT/etc/default"
-printf 'XKBMODEL="pc105"\nXKBLAYOUT="fr"\nXKBVARIANT=""\nXKBOPTIONS=""\n' > "$ROOT/etc/default/keyboard"
+# Clavier : ce script ne touche plus /etc/default/keyboard. Le postinst le lance a
+# chaque mise a jour et reconfiguration, ce qui remettait le clavier de
+# l'utilisateur en fr. La construction pose fr (build/chroot-customize.sh), et
+# Calamares ecrit le choix fait a l'installation.

@@ -564,6 +564,8 @@ bash "$SCRIPT_DIR/check-identity.sh" "$VROOT/merged"
 # rien dans /etc/skel ni dans les réglages xfconf système).
 bash "$SCRIPT_DIR/check-live-screen.sh" "$VROOT/merged"
 bash "$SCRIPT_DIR/check-plymouth-arret.sh" "$VROOT/merged"
+# Clavier : /etc/default/keyboard et /etc/X11/xorg.conf.d/00-keyboard.conf en fr.
+bash "$SCRIPT_DIR/check-clavier.sh" "$VROOT/merged"
 model_report=$(bash "$SCRIPT_DIR/verify-installed-models.sh" "$VROOT/merged")
 log "vérification de la pile réussie"
 {

@@ -1,6 +1,20 @@
 #!/bin/sh
 set -eu
 
+# Clavier : remet la copie faite par le preinst si dpkg a supprime l'ancien
+# fichier pendant la decompression (passage depuis le 0.2.0 d'origine), puis
+# retire cette copie. Un fichier present n'est jamais remplace. Le paquet ne
+# cree pas /etc/default/keyboard : c'est la construction de l'ISO qui pose fr.
+kb=/etc/X11/xorg.conf.d/00-keyboard.conf
+saved=/var/lib/emperor-themes/00-keyboard.conf.avant-mise-a-jour
+if [ -e "$saved" ] || [ -L "$saved" ]; then
+  if [ ! -e "$kb" ] && [ ! -L "$kb" ]; then
+    mkdir -p /etc/X11/xorg.conf.d
+    cp -a "$saved" "$kb"
+  fi
+  rm -f "$saved"
+fi
+
 if [ -x /usr/libexec/agentic-os/apply-braise-theme ]; then
   /usr/libexec/agentic-os/apply-braise-theme
 fi

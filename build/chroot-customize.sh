@@ -19,6 +19,17 @@ upgrade_block() {
   ' "$1"
 }
 
+# Clavier francais (AZERTY) par defaut de l'ISO : /etc/default/keyboard et
+# /etc/X11/xorg.conf.d/00-keyboard.conf. Ce dernier etait livre par
+# emperor-themes, qui l'ecrasait a chaque mise a jour ; il est desormais pose
+# ici seulement. Appelee sur le rootfs, et par build/check-clavier.sh.
+write_keyboard_fr() {
+  local root=${1%/}
+  mkdir -p "$root/etc/default" "$root/etc/X11/xorg.conf.d"
+  printf 'XKBMODEL="pc105"\nXKBLAYOUT="fr"\nXKBVARIANT=""\nXKBOPTIONS=""\n' >"$root/etc/default/keyboard"
+  install -m 0644 "$SCRIPT_DIR/00-keyboard.conf" "$root/etc/X11/xorg.conf.d/00-keyboard.conf"
+}
+
 if [[ "${1:-}" == "--self-test" ]]; then
   holds_are_clear "" || exit 1
   holds_are_clear $'\n\t' || exit 1
@@ -417,7 +428,7 @@ locale-gen fr_FR.UTF-8
 apt-get clean
 EOS
 printf 'LANG=fr_FR.UTF-8\n' >"$ROOTFS/etc/default/locale"
-printf 'XKBMODEL="pc105"\nXKBLAYOUT="fr"\nXKBVARIANT=""\nXKBOPTIONS=""\n' >"$ROOTFS/etc/default/keyboard"
+write_keyboard_fr "$ROOTFS"
 
 # Type MIME des dossiers en francais : shared-mime-info 2.4 ne fournit pas de
 # <comment xml:lang="fr"> pour inode/directory (et son catalogue .mo ne traduit que

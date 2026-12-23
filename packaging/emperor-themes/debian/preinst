@@ -1,0 +1,25 @@
+#!/bin/sh
+# Passage depuis emperor-themes 0.2.0 d'origine, qui livrait
+# /etc/X11/xorg.conf.d/00-keyboard.conf comme fichier ordinaire. Le nouveau
+# paquet ne le livre plus : dpkg supprimerait l'ancien fichier a la
+# decompression, meme modifie par l'utilisateur (reproduit). On en garde donc
+# une copie avant la decompression ; le postinst la remet si le fichier manque.
+# Rien n'est supprime ici.
+set -e
+
+kb=/etc/X11/xorg.conf.d/00-keyboard.conf
+saved=/var/lib/emperor-themes/00-keyboard.conf.avant-mise-a-jour
+
+case "$1" in
+  upgrade|install)
+    # install avec une ancienne version : paquet retire mais non purge.
+    if [ -n "${2:-}" ] && { [ -e "$kb" ] || [ -L "$kb" ]; }; then
+      if dpkg-query -L emperor-themes 2>/dev/null | grep -qxF "$kb"; then
+        mkdir -p /var/lib/emperor-themes
+        cp -a "$kb" "$saved"
+      fi
+    fi
+    ;;
+esac
+
+exit 0
