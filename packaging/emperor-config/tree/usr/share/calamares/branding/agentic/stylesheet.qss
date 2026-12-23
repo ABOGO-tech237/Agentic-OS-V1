@@ -1,0 +1,458 @@
+/* Installateur Agentic OS - feuille de style Calamares 3.3.14.
+   Noms d'objets releves dans la source 3.3.14 : mainApp, sidebarApp, sidebarMenuApp,
+   logoApp, aboutButton, viewManager, viewManagerStack, view-button-back/next/cancel,
+   partitionBarView, partitionLabel, summaryStep, summaryTitle, summaryItemTitle,
+   summaryItemBody, requirementsChecker. */
+
+* {
+    outline: none;
+}
+
+QWidget {
+    font-family: "Montserrat";
+    background-color: #141418;
+    color: #F5F4F3;
+    selection-background-color: #3A3A48;
+    selection-color: #FFFFFF;
+}
+
+QMainWindow, QDialog, QMessageBox {
+    background-color: #141418;
+}
+
+QLabel {
+    background-color: transparent;
+    color: #F5F4F3;
+}
+
+QLabel:disabled {
+    color: #8A8A94;
+}
+
+/* Barre laterale : couleurs du texte peintes par ProgressTreeDelegate depuis branding.desc. */
+#sidebarApp, #sidebarMenuApp {
+    background-color: #141418;
+    border: none;
+}
+
+#sidebarApp QTreeView, #sidebarMenuApp QTreeView,
+#sidebarApp QAbstractItemView, #sidebarMenuApp QAbstractItemView {
+    background-color: #141418;
+    border: none;
+}
+
+#aboutButton, #debugButton {
+    background-color: transparent;
+    border: 1px solid transparent;
+    color: #B0B0B7;
+}
+
+#aboutButton:hover, #debugButton:hover {
+    background-color: #22222C;
+    border-color: #2C2C38;
+}
+
+/* Champs de saisie */
+QLineEdit, QSpinBox, QDoubleSpinBox, QPlainTextEdit, QTextEdit {
+    background-color: #1C1C22;
+    color: #F5F4F3;
+    border: 1px solid #6A6A7C;
+    border-radius: 3px;
+    padding: 4px 6px;
+    selection-background-color: #3A3A48;
+    selection-color: #FFFFFF;
+}
+
+QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QPlainTextEdit:focus, QTextEdit:focus {
+    border: 1px solid #9A9AAC;
+}
+
+QLineEdit:disabled, QSpinBox:disabled, QPlainTextEdit:disabled, QTextEdit:disabled {
+    background-color: #18181E;
+    color: #8A8A94;
+    border-color: #3A3A48;
+}
+
+QLineEdit[readOnly="true"] {
+    background-color: #18181E;
+    color: #B0B0B7;
+}
+
+QSpinBox::up-button, QSpinBox::down-button {
+    background-color: #22222C;
+    border-left: 1px solid #6A6A7C;
+    width: 16px;
+}
+
+/* Listes deroulantes */
+QComboBox {
+    background-color: #1C1C22;
+    color: #F5F4F3;
+    border: 1px solid #6A6A7C;
+    border-radius: 3px;
+    padding: 4px 8px;
+    min-height: 20px;
+    combobox-popup: 0;
+}
+
+QComboBox:hover {
+    border-color: #8A8A9C;
+}
+
+QComboBox:focus, QComboBox:on {
+    border-color: #9A9AAC;
+}
+
+QComboBox:disabled {
+    background-color: #18181E;
+    color: #8A8A94;
+    border-color: #3A3A48;
+}
+
+QComboBox::drop-down {
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+    width: 22px;
+    border: none;
+    background-color: transparent;
+}
+
+/* Fleches et coche : icones Papirus-Dark (pan-down, pan-up, object-select), recolorees. */
+QComboBox::down-arrow {
+    image: url(/usr/share/calamares/branding/agentic/pan-down.png);
+    width: 14px;
+    height: 14px;
+}
+
+QComboBox::down-arrow:disabled {
+    image: url(/usr/share/calamares/branding/agentic/pan-down.png);
+}
+
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {
+    image: url(/usr/share/calamares/branding/agentic/pan-up.png);
+    width: 10px;
+    height: 10px;
+}
+
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {
+    image: url(/usr/share/calamares/branding/agentic/pan-down.png);
+    width: 10px;
+    height: 10px;
+}
+
+QComboBox QAbstractItemView {
+    background-color: #1C1C22;
+    color: #F5F4F3;
+    border: 1px solid #3A3A48;
+    selection-background-color: #3A3A48;
+    selection-color: #FFFFFF;
+    outline: none;
+    padding: 2px;
+}
+
+QComboBox QAbstractItemView::item {
+    min-height: 22px;
+    padding: 2px 6px;
+}
+
+QComboBox QAbstractItemView::item:hover {
+    background-color: #2A2A33;
+}
+
+QComboBox QAbstractItemView::item:selected {
+    background-color: #3A3A48;
+    color: #FFFFFF;
+}
+
+/* Listes, arbres, tableaux */
+QAbstractItemView, QListView, QListWidget, QTreeView, QTreeWidget, QTableView, QTableWidget {
+    background-color: #1C1C22;
+    alternate-background-color: #22222C;
+    color: #F5F4F3;
+    border: 1px solid #2C2C38;
+    selection-background-color: #3A3A48;
+    selection-color: #FFFFFF;
+    outline: none;
+}
+
+QAbstractItemView::item:hover, QListView::item:hover, QTreeView::item:hover, QTableView::item:hover {
+    background-color: #2A2A33;
+}
+
+QAbstractItemView::item:selected, QListView::item:selected, QTreeView::item:selected, QTableView::item:selected {
+    background-color: #3A3A48;
+    color: #FFFFFF;
+}
+
+QHeaderView::section {
+    background-color: #22222C;
+    color: #F5F4F3;
+    border: none;
+    border-right: 1px solid #2C2C38;
+    border-bottom: 1px solid #2C2C38;
+    padding: 4px 6px;
+}
+
+QTableCornerButton::section {
+    background-color: #22222C;
+    border: none;
+}
+
+/* Cases a cocher et boutons radio */
+QCheckBox, QRadioButton {
+    background-color: transparent;
+    color: #F5F4F3;
+    spacing: 8px;
+}
+
+QCheckBox:disabled, QRadioButton:disabled {
+    color: #8A8A94;
+}
+
+QCheckBox::indicator, QRadioButton::indicator {
+    width: 15px;
+    height: 15px;
+    background-color: #1C1C22;
+    border: 1px solid #7A7A8C;
+}
+
+QCheckBox::indicator {
+    border-radius: 3px;
+}
+
+QRadioButton::indicator {
+    border-radius: 8px;
+}
+
+QCheckBox::indicator:hover, QRadioButton::indicator:hover {
+    border-color: #9A9AAC;
+}
+
+QCheckBox::indicator:checked {
+    background-color: #D0D0D8;
+    border-color: #D0D0D8;
+    image: url(/usr/share/calamares/branding/agentic/check.png);
+}
+
+QRadioButton::indicator:checked {
+    background-color: qradialgradient(cx: 0.5, cy: 0.5, radius: 0.5, fx: 0.5, fy: 0.5,
+        stop: 0 #D0D0D8, stop: 0.45 #D0D0D8, stop: 0.55 #1C1C22, stop: 1 #1C1C22);
+    border-color: #D0D0D8;
+}
+
+QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {
+    background-color: #18181E;
+    border-color: #3A3A48;
+}
+
+/* Boutons */
+QPushButton, QToolButton {
+    background-color: #22222C;
+    color: #F5F4F3;
+    border: 1px solid #3A3A48;
+    border-radius: 3px;
+    padding: 5px 14px;
+    min-height: 18px;
+}
+
+QPushButton:hover, QToolButton:hover {
+    background-color: #2A2A33;
+    border-color: #4A4A5A;
+}
+
+QPushButton:pressed, QToolButton:pressed {
+    background-color: #1C1C22;
+}
+
+QPushButton:focus, QToolButton:focus {
+    border: 1px solid #9A9AAC;
+}
+
+QPushButton:disabled, QToolButton:disabled {
+    background-color: #1C1C22;
+    color: #6E6E78;
+    border-color: #2C2C38;
+}
+
+QPushButton:default {
+    border-color: #5A5A6C;
+}
+
+/* Action principale : rouge Braise, texte sombre #141418 (4,93:1). */
+QPushButton#view-button-next {
+    background-color: #FF2A35;
+    color: #141418;
+    border: 1px solid #FF2A35;
+    font-weight: 600;
+}
+
+QPushButton#view-button-next:hover {
+    background-color: #FF4550;
+    border-color: #FF4550;
+    color: #141418;
+}
+
+QPushButton#view-button-next:pressed {
+    background-color: #E8242E;
+    border-color: #E8242E;
+}
+
+QPushButton#view-button-next:focus {
+    border: 1px solid #F5F4F3;
+}
+
+QPushButton#view-button-next:disabled {
+    background-color: #5A1A1F;
+    border-color: #5A1A1F;
+    color: #9A8A8C;
+}
+
+/* Barres de defilement */
+QScrollBar:vertical {
+    background-color: #141418;
+    width: 10px;
+    margin: 0;
+}
+
+QScrollBar:horizontal {
+    background-color: #141418;
+    height: 10px;
+    margin: 0;
+}
+
+QScrollBar::handle:vertical, QScrollBar::handle:horizontal {
+    background-color: #3A3A48;
+    border-radius: 4px;
+    min-height: 24px;
+    min-width: 24px;
+    margin: 2px;
+}
+
+QScrollBar::handle:hover {
+    background-color: #4A4A5A;
+}
+
+QScrollBar::add-line, QScrollBar::sub-line {
+    width: 0;
+    height: 0;
+    background: none;
+    border: none;
+}
+
+QScrollBar::add-page, QScrollBar::sub-page {
+    background: none;
+}
+
+QScrollArea, QScrollArea > QWidget > QWidget {
+    background-color: #141418;
+    border: none;
+}
+
+/* Barre de progression */
+QProgressBar {
+    background-color: #1C1C22;
+    color: #F5F4F3;
+    border: 1px solid #2C2C38;
+    border-radius: 3px;
+    text-align: center;
+}
+
+QProgressBar::chunk {
+    background-color: #FF2A35;
+    border-radius: 2px;
+}
+
+/* Infobulles */
+QToolTip {
+    background-color: #22222C;
+    color: #F5F4F3;
+    border: 1px solid #3A3A48;
+    padding: 4px 6px;
+}
+
+/* Resume et zones de texte riche */
+QTextBrowser, #summaryStep {
+    background-color: #141418;
+    color: #F5F4F3;
+    border: none;
+}
+
+#summaryTitle, #summaryItemTitle {
+    color: #F5F4F3;
+    background-color: transparent;
+}
+
+#summaryItemBody {
+    color: #C8C8D0;
+    background-color: transparent;
+}
+
+/* Boites de dialogue */
+QMessageBox QLabel {
+    color: #F5F4F3;
+    background-color: transparent;
+}
+
+QGroupBox {
+    border: 1px solid #2C2C38;
+    border-radius: 3px;
+    margin-top: 8px;
+    padding-top: 6px;
+    color: #F5F4F3;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 8px;
+    padding: 0 4px;
+}
+
+QFrame[frameShape="4"], QFrame[frameShape="5"] {
+    color: #2C2C38;
+}
+
+QTabWidget::pane {
+    border: 1px solid #2C2C38;
+    background-color: #141418;
+}
+
+QTabBar::tab {
+    background-color: #1C1C22;
+    color: #B0B0B7;
+    border: 1px solid #2C2C38;
+    padding: 5px 12px;
+}
+
+QTabBar::tab:selected {
+    background-color: #2A2A33;
+    color: #F5F4F3;
+}
+
+QMenu {
+    background-color: #1C1C22;
+    color: #F5F4F3;
+    border: 1px solid #3A3A48;
+}
+
+QMenu::item:selected {
+    background-color: #3A3A48;
+    color: #FFFFFF;
+}
+
+QMenu::separator {
+    height: 1px;
+    background-color: #2C2C38;
+}
+
+/* Partitions : PartitionLabelsView::paintEvent remplit son viewport avec
+   palette().window(), que la feuille de style met a jour : un fond clair derriere
+   les legendes rend lisible leur texte peint en noir fixe par drawLabel. */
+PartitionLabelsView, #partitionLabel {
+    background-color: #F5F4F3;
+    border-radius: 3px;
+}
+
+PartitionBarsView, #partitionBarView {
+    background-color: #141418;
+    border: none;
+}

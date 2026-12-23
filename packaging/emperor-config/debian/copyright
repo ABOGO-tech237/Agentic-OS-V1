@@ -12,3 +12,15 @@ License: GPL-3
  .
  On Debian systems, the complete text of the GNU General Public
  License version 3 can be found in /usr/share/common-licenses/GPL-3.
+
+Files: usr/share/calamares/branding/agentic/pan-down.png
+       usr/share/calamares/branding/agentic/pan-up.png
+       usr/share/calamares/branding/agentic/check.png
+Copyright: 2016-2017 Alexey Varfolomeev <varlesh@gmail.com>
+           2016-2017 Sergei Eremenko <finalitik@gmail.com>
+           2016-2017 Papirus Development Team
+License: GPL-3
+Comment:
+ Rendus PNG des icones Papirus-Dark 22x22/actions/pan-down.svg,
+ pan-up.svg et object-select.svg (https://github.com/PapirusDevelopmentTeam/papirus-icon-theme),
+ recolorees (#DFDFDF pour les fleches, #141418 pour la coche).

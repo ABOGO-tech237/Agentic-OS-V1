@@ -777,42 +777,241 @@ def render_desktop_preview() -> tuple[bytearray, int, int]:
 
 
 def render_welcome() -> tuple[bytearray, int, int]:
+    """Logo officiel pour fond sombre, centre sur un fond uni #141418."""
     w, h = 640, 240
-    buf = new_buffer(w, h, 3, BG)
-    fill_vertical_gradient(buf, w, h, BG_TOP, BG)
-    mark, mw, mh = render_lockup(1)
-    # Centrer le lockup.
-    ox = (w - mw) // 2
-    oy = (h - mh) // 2
-    for y in range(mh):
-        for x in range(mw):
-            src = (y * mw + x) * 4
-            a = mark[src + 3] / 255.0
-            if a <= 0:
-                continue
-            dx, dy = ox + x, oy + y
-            if not (0 <= dx < w and 0 <= dy < h):
-                continue
-            off = (dy * w + dx) * 3
+    buf = new_buffer(w, h, 3, WELCOME_BG)
+    logo, lw, lh = decode_png_rgba(packaging_root() / "usr/share/agentic-os/agentic-os-logo-sombre.png")
+    bg = tuple(logo[0:3])
+    pts = [
+        (x, y)
+        for y in range(lh)
+        for x in range(lw)
+        if max(abs(logo[(y * lw + x) * 4 + c] - bg[c]) for c in range(3)) > 6
+    ]
+    x0, x1 = min(p[0] for p in pts), max(p[0] for p in pts) + 1
+    y0, y1 = min(p[1] for p in pts), max(p[1] for p in pts) + 1
+    dw, dh = x1 - x0, y1 - y0
+    k = min(w * (1 - 2 * WELCOME_MARGIN) / dw, h * (1 - 2 * WELCOME_MARGIN) / dh)
+    tw, th = max(1, round(dw * k)), max(1, round(dh * k))
+    ox, oy = (w - tw) // 2, (h - th) // 2
+    # Moyenne de l'aire source de chaque pixel cible : reduction lisse sans crenelage.
+    for y in range(th):
+        sy0, sy1 = y0 + y / k, y0 + (y + 1) / k
+        for x in range(tw):
+            sx0, sx1 = x0 + x / k, x0 + (x + 1) / k
+            acc = [0.0, 0.0, 0.0]
+            area = 0.0
+            for sy in range(int(sy0), min(lh, int(sy1 - 1e-9) + 1)):
+                wy = min(sy1, sy + 1) - max(sy0, sy)
+                if wy <= 0:
+                    continue
+                for sx in range(int(sx0), min(lw, int(sx1 - 1e-9) + 1)):
+                    wx = min(sx1, sx + 1) - max(sx0, sx)
+                    if wx <= 0:
+                        continue
+                    wgt = wx * wy
+                    i = (sy * lw + sx) * 4
+                    for c in range(3):
+                        acc[c] += logo[i + c] * wgt
+                    area += wgt
+            off = ((oy + y) * w + ox + x) * 3
             for c in range(3):
-                buf[off + c] = int(buf[off + c] * (1 - a) + mark[src + c] * a)
+                # Le fond du PNG officiel (#0B0B0D) est ramene a #141418 pour un fond uni.
+                v = acc[c] / area + (WELCOME_BG[c] - bg[c])
+                buf[off + c] = max(0, min(255, round(v)))
     return buf, w, h
 
 
-def render_square_logo(size: int = 128) -> tuple[bytearray, int, int]:
-    buf = new_buffer(size, size, 4, (0, 0, 0, 0))
-    mark, mw, mh = render_symbol(1)
-    ox = (size - mw) // 2
-    oy = (size - mh) // 2
-    for y in range(mh):
-        for x in range(mw):
-            src = (y * mw + x) * 4
-            dx, dy = ox + x, oy + y
-            if not (0 <= dx < size and 0 <= dy < size):
-                continue
-            off = (dy * size + dx) * 4
-            buf[off : off + 4] = mark[src : src + 4]
-    return buf, size, size
+WELCOME_MARGIN = 0.12
+WELCOME_BG = (0x14, 0x14, 0x18)
+
+
+def welcome_errors(buf: bytearray, w: int, h: int) -> list[str]:
+    """Fond uni #141418 sur le pourtour et dessin aux proportions du logo officiel."""
+    errors = []
+    px = lambda x, y: tuple(buf[(y * w + x) * 3 : (y * w + x) * 3 + 3])
+    border = [px(x, y) for x in range(w) for y in (0, h - 1)] + [px(x, y) for y in range(h) for x in (0, w - 1)]
+    if any(p != tuple(WELCOME_BG) for p in border):
+        errors.append("welcome Calamares : le pourtour n'est pas uni #141418")
+    pts = [(x, y) for y in range(h) for x in range(w) if max(abs(px(x, y)[c] - WELCOME_BG[c]) for c in range(3)) > 12]
+    if not pts:
+        return errors + ["welcome Calamares : logo absent"]
+    ratio = (max(p[0] for p in pts) - min(p[0] for p in pts) + 1) / (max(p[1] for p in pts) - min(p[1] for p in pts) + 1)
+    logo, lw, lh = decode_png_rgba(packaging_root() / "usr/share/agentic-os/agentic-os-logo-sombre.png")
+    lbg = tuple(logo[0:3])
+    lp = [(x, y) for y in range(lh) for x in range(lw) if max(abs(logo[(y * lw + x) * 4 + c] - lbg[c]) for c in range(3)) > 6]
+    ref = (max(p[0] for p in lp) - min(p[0] for p in lp) + 1) / (max(p[1] for p in lp) - min(p[1] for p in lp) + 1)
+    if abs(ratio - ref) > 0.05:
+        errors.append(f"welcome Calamares : rapport largeur/hauteur {ratio:.3f} au lieu de {ref:.3f} (logo officiel)")
+    return errors
+
+
+def _box_downscale_rgba(buf: bytearray, w: int, h: int, factor: int) -> tuple[bytearray, int, int]:
+    """Moyenne par blocs factor x factor, en alpha premultiplie pour eviter les franges sombres."""
+    ow, oh = w // factor, h // factor
+    out = bytearray(ow * oh * 4)
+    n = factor * factor
+    for oy in range(oh):
+        for ox in range(ow):
+            sa = sr = sg = sb = 0
+            for y in range(oy * factor, (oy + 1) * factor):
+                row = (y * w + ox * factor) * 4
+                for x in range(factor):
+                    i = row + x * 4
+                    a = buf[i + 3]
+                    sa += a
+                    sr += buf[i] * a
+                    sg += buf[i + 1] * a
+                    sb += buf[i + 2] * a
+            o = (oy * ow + ox) * 4
+            if sa:
+                out[o] = min(255, round(sr / sa))
+                out[o + 1] = min(255, round(sg / sa))
+                out[o + 2] = min(255, round(sb / sa))
+            out[o + 3] = round(sa / n)
+    return out, ow, oh
+
+
+def decode_png_rgba(path: Path) -> tuple[bytearray, int, int]:
+    """Lecture d'un PNG 8 bits RGBA ou RGB non entrelace, rendu en RGBA (stdlib seulement)."""
+    data = path.read_bytes()
+    if data[:8] != bytes([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]):
+        raise ValueError(f"PNG attendu : {path}")
+    pos = 8
+    idat = bytearray()
+    w = h = 0
+    while pos < len(data):
+        ln, tag = struct.unpack(">I4s", data[pos : pos + 8])
+        body = data[pos + 8 : pos + 8 + ln]
+        if tag == b"IHDR":
+            w, h, depth, ctype, _comp, _filt, interlace = struct.unpack(">IIBBBBB", body)
+            if depth != 8 or ctype not in (2, 6) or interlace != 0:
+                raise ValueError(f"PNG RGBA ou RGB 8 bits non entrelace attendu : {path}")
+            bpp = 4 if ctype == 6 else 3
+        elif tag == b"IDAT":
+            idat += body
+        elif tag == b"IEND":
+            break
+        pos += 12 + ln
+    raw = zlib.decompress(bytes(idat))
+    stride = w * bpp
+    out = bytearray(h * stride)
+    prev = bytearray(stride)
+    p0 = 0
+    for y in range(h):
+        f = raw[p0]
+        line = bytearray(raw[p0 + 1 : p0 + 1 + stride])
+        p0 += 1 + stride
+        for i in range(stride):
+            a = line[i - bpp] if i >= bpp else 0
+            b = prev[i]
+            c = prev[i - bpp] if i >= bpp else 0
+            if f == 1:
+                line[i] = (line[i] + a) & 0xFF
+            elif f == 2:
+                line[i] = (line[i] + b) & 0xFF
+            elif f == 3:
+                line[i] = (line[i] + (a + b) // 2) & 0xFF
+            elif f == 4:
+                pp = a + b - c
+                pa, pb, pc = abs(pp - a), abs(pp - b), abs(pp - c)
+                pred = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                line[i] = (line[i] + pred) & 0xFF
+        out[y * stride : (y + 1) * stride] = line
+        prev = line
+    if bpp == 3:
+        rgba = bytearray(w * h * 4)
+        for i in range(w * h):
+            rgba[i * 4 : i * 4 + 3] = out[i * 3 : i * 3 + 3]
+            rgba[i * 4 + 3] = 255
+        out = rgba
+    return out, w, h
+
+
+def official_symbol() -> tuple[bytearray, int, int]:
+    """Symbole officiel livre dans le theme (export PNG de agentic-os-symbole.svg)."""
+    return decode_png_rgba(packaging_root() / "usr/share/agentic-os/symbole.png")
+
+
+SQUARE_LOGO_MARGIN = 0.06
+SQUARE_LOGO_SUPERSAMPLE = 4
+
+
+def render_square_logo(size: int = 256) -> tuple[bytearray, int, int]:
+    """Symbole officiel entier (240x120), centre dans un carre transparent.
+
+    Le symbole est rendu a une echelle entiere puis reduit par moyenne de blocs :
+    colle a l'echelle 1 dans un carre de 128 px, il debordait et ses boucles etaient coupees.
+    """
+    ss = SQUARE_LOGO_SUPERSAMPLE
+    big = size * ss
+    mark, mw, mh = official_symbol()
+    xs = [x for y in range(mh) for x in range(mw) if mark[(y * mw + x) * 4 + 3]]
+    ys = [y for y in range(mh) for x in range(mw) if mark[(y * mw + x) * 4 + 3]]
+    x0, x1, y0, y1 = min(xs), max(xs) + 1, min(ys), max(ys) + 1
+    dw, dh = x1 - x0, y1 - y0
+    target_w = big * (1 - 2 * SQUARE_LOGO_MARGIN)
+    k = target_w / dw
+    tw, th = max(1, round(dw * k)), max(1, round(dh * k))
+    ox, oy = (big - tw) // 2, (big - th) // 2
+    canvas = new_buffer(big, big, 4, (0, 0, 0, 0))
+    # Reechantillonnage bilineaire en alpha premultiplie.
+    for y in range(th):
+        sy = y0 + (y + 0.5) / k - 0.5
+        iy = math.floor(sy)
+        fy = sy - iy
+        for x in range(tw):
+            sx = x0 + (x + 0.5) / k - 0.5
+            ix = math.floor(sx)
+            fx = sx - ix
+            acc = [0.0, 0.0, 0.0, 0.0]
+            for ddy, wy in ((0, 1 - fy), (1, fy)):
+                yy = min(max(iy + ddy, 0), mh - 1)
+                for ddx, wx in ((0, 1 - fx), (1, fx)):
+                    xx = min(max(ix + ddx, 0), mw - 1)
+                    wgt = wx * wy
+                    if wgt == 0:
+                        continue
+                    i = (yy * mw + xx) * 4
+                    a = mark[i + 3]
+                    acc[3] += a * wgt
+                    acc[0] += mark[i] * a * wgt
+                    acc[1] += mark[i + 1] * a * wgt
+                    acc[2] += mark[i + 2] * a * wgt
+            o = ((oy + y) * big + ox + x) * 4
+            if acc[3] > 0:
+                for c in range(3):
+                    canvas[o + c] = min(255, round(acc[c] / acc[3]))
+            canvas[o + 3] = min(255, round(acc[3]))
+    return _box_downscale_rgba(canvas, big, big, ss)
+
+
+def square_logo_errors(buf: bytearray, size: int) -> list[str]:
+    """Bords transparents et proportions du symbole officiel (viewBox 240x120, soit 2:1)."""
+    errors = []
+    alpha = lambda x, y: buf[(y * size + x) * 4 + 3]
+    edges = (
+        [alpha(x, 0) for x in range(size)]
+        + [alpha(x, size - 1) for x in range(size)]
+        + [alpha(0, y) for y in range(size)]
+        + [alpha(size - 1, y) for y in range(size)]
+    )
+    if any(edges):
+        errors.append("logo Calamares : pixels opaques sur le bord du carre")
+    pts = [(x, y) for y in range(size) for x in range(size) if alpha(x, y) > 8]
+    if not pts:
+        return errors + ["logo Calamares : dessin absent"]
+    w = max(p[0] for p in pts) - min(p[0] for p in pts) + 1
+    h = max(p[1] for p in pts) - min(p[1] for p in pts) + 1
+    ratio = w / h
+    mark, mw, mh = official_symbol()
+    pts = [(x, y) for y in range(mh) for x in range(mw) if mark[(y * mw + x) * 4 + 3] > 8]
+    ow = max(p[0] for p in pts) - min(p[0] for p in pts) + 1
+    oh = max(p[1] for p in pts) - min(p[1] for p in pts) + 1
+    ref = ow / oh
+    if abs(ratio - ref) > 0.05:
+        errors.append(f"logo Calamares : rapport largeur/hauteur {ratio:.3f} au lieu de {ref:.3f} (symbole officiel)")
+    return errors
 
 
 # --- PNG / XPM -------------------------------------------------------------
@@ -1124,7 +1323,7 @@ def render_into(root: Path, include_calamares: bool = False) -> list[Path]:
     for path in (root / "usr/share/themes/Agentic-Braise/xfwm4").glob("*.xpm"):
         written.append(path)
     if include_calamares:
-        logo, size, _ = render_square_logo(128)
+        logo, size, _ = render_square_logo(256)
         put("usr/share/calamares/branding/agentic/logo.png", encode_png(logo, size, size, 4))
         welcome, ww, hh = render_welcome()
         put("usr/share/calamares/branding/agentic/welcome.png", encode_png(welcome, ww, hh, 3))
@@ -1191,6 +1390,12 @@ def check() -> int:
         print(f"poids des assets rendus : {total} octets")
         if total > ASSET_BUDGET:
             errors.append(f"assets {total} octets > {ASSET_BUDGET}")
+        logo, size, _ = render_square_logo(256)
+        for item in square_logo_errors(logo, size):
+            errors.append(item)
+        welcome, ww, wh = render_welcome()
+        for item in welcome_errors(welcome, ww, wh):
+            errors.append(item)
         # Un SVG avec <text> doit être refusé.
         if forbidden_svg('<svg><text x="0">x</text></svg>') is None:
             errors.append("le contrôle <text> ne voit pas la balise")
@@ -1235,7 +1440,7 @@ def main() -> int:
     if args.into:
         render_into(args.into)
     if args.calamares:
-        logo, size, _ = render_square_logo(128)
+        logo, size, _ = render_square_logo(256)
         write_png(args.calamares / "logo.png", logo, size, size, 4)
         welcome, w, h = render_welcome()
         write_png(args.calamares / "welcome.png", welcome, w, h, 3)
