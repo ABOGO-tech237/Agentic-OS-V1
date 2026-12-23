@@ -1,0 +1,110 @@
+/* ---- Selection neutre, sans trait d'accent (demande d'Emmanuel) ---- */
+@define-color theme_selected_bg_color #2A2A33;
+@define-color theme_unfocused_selected_bg_color #2A2A33;
+@define-color theme_selected_fg_color #F4F4F7;
+@define-color theme_unfocused_selected_fg_color #F4F4F7;
+
+.view:selected, .view:selected:focus, .view:selected:backdrop,
+treeview.view:selected, treeview.view:selected:focus, treeview.view:selected:backdrop,
+iconview:selected, row:selected, row:selected:focus, flowboxchild:selected,
+placessidebar row:selected, .thunar .sidebar .view:selected,
+list row:selected, .content-view .tile:selected {
+  background-color: #2A2A33;
+  background-image: none;
+  color: #F4F4F7;
+  box-shadow: none;
+}
+treeview.view:hover, .view:hover, row:hover, list row:hover { background-color: rgba(255, 255, 255, 0.05); }
+selection, *:selected > selection { background-color: #2A2A33; color: #F4F4F7; }
+
+menubar > menuitem:hover, .menubar > menuitem:hover,
+menu menuitem:hover, .menu menuitem:hover, .context-menu menuitem:hover,
+menuitem:hover, modelbutton:hover {
+  background-color: #2A2A33;
+  background-image: none;
+  color: #F4F4F7;
+  box-shadow: none;
+}
+
+headerbar, .titlebar {
+  border-bottom: 1px solid #2C2C38;
+  box-shadow: none;
+}
+
+.thunar .path-bar-button:checked, .path-bar button:checked {
+  background-color: #2A2A33;
+  border-color: #3A3A48;
+  color: #F4F4F7;
+  box-shadow: none;
+}
+
+.xfce4-panel .tasklist button:checked, .xfce4-panel button:checked {
+  background-color: #2A2A33;
+  color: #F4F4F7;
+  box-shadow: none;
+}
+.xfce4-panel#panel-2.background button:hover, .xfce4-panel#panel-2 button:hover,
+#panel-2 button:hover, .xfce4-panel.panel-2 button:hover, .xfce4-panel.floating button:hover {
+  background-color: rgba(255, 255, 255, 0.07);
+  box-shadow: none;
+}
+.xfce4-panel#panel-2 button:checked, #panel-2 button:checked {
+  background-color: #2A2A33;
+  box-shadow: none;
+}
+
+#whiskermenu-window button.radio:checked,
+#whiskermenu-window .category-button:checked,
+#whiskermenu-window radiobutton:checked,
+#whiskermenu-window button.radio:checked:hover {
+  background-color: #2A2A33;
+  background-image: none;
+  color: #F4F4F7;
+  box-shadow: none;
+}
+#whiskermenu-window button.radio:hover, #whiskermenu-window .category-button:hover {
+  background-color: rgba(255, 255, 255, 0.05);
+  box-shadow: none;
+}
+#whiskermenu-window treeview.view:selected, #whiskermenu-window iconview:selected,
+#whiskermenu-window treeview.view:selected:focus {
+  background-color: #2A2A33;
+  background-image: none;
+  color: #F4F4F7;
+  box-shadow: none;
+  outline: none;
+}
+#whiskermenu-window treeview.view:hover { background-color: rgba(255, 255, 255, 0.05); box-shadow: none; }
+#whiskermenu-window button.radio:focus-visible, #whiskermenu-window .category-button:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.40);
+  outline-offset: -1px;
+}
+
+.xfdesktop-icon-view.view:active, XfdesktopIconView.view:active,
+.xfdesktop-icon-view.view:selected, XfdesktopIconView.view:selected {
+  background-color: #2A2A33;
+  border-radius: 10px;
+  box-shadow: none;
+}
+XfdesktopIconView.view .label:selected { background-color: #2A2A33; color: #F4F4F7; box-shadow: none; }
+
+.lightdm-gtk-greeter #panel_window menubar > menuitem:hover,
+.lightdm-gtk-greeter #panel_window menubar > menuitem:active {
+  background-color: #2A2A33;
+  color: #FFFFFF;
+  box-shadow: none;
+}
+.lightdm-gtk-greeter menu menuitem:hover { background-color: #2A2A33; box-shadow: none; }
+
+/* Focus clavier visible et neutre */
+*:focus {
+  outline-style: none;
+  outline-width: 0;
+}
+*:focus-visible {
+  outline-style: solid;
+  outline-width: 1px;
+  outline-offset: -2px;
+  outline-color: rgba(255, 255, 255, 0.38);
+}
+button:focus-visible, .view:focus-visible, treeview.view:focus-visible, row:focus-visible, menuitem:focus-visible { outline-color: rgba(255, 255, 255, 0.38); }

@@ -2244,9 +2244,9 @@ textview text, treeview.view, .view, iconview {
 .view:selected, .view:selected:focus,
 treeview.view:selected, treeview.view:selected:focus,
 iconview:selected, row:selected {
-  background-color: rgba(255, 42, 53, 0.16);
+  background-color: #2A2A33;
   color: #F4F4F7;
-  box-shadow: inset 2px 0 0 #FF2A35;
+  box-shadow: none;
 }
 treeview.view:hover { background-color: rgba(255, 255, 255, 0.04); }
 treeview.view header button {
@@ -2268,7 +2268,7 @@ treeview.view header button {
 placessidebar row:selected, .thunar .sidebar .view:selected {
   background-color: #22222C;
   color: #F4F4F7;
-  box-shadow: inset 2px 0 0 #FF2A35;
+  box-shadow: none;
 }
 
 headerbar, .titlebar {
@@ -2276,7 +2276,7 @@ headerbar, .titlebar {
   background-image: none;
   color: #F4F4F7;
   border-bottom: 1px solid #2C2C38;
-  box-shadow: inset 0 1px 0 rgba(255, 42, 53, 0.80);
+  box-shadow: none;
 }
 menubar {
   background-color: #1B1B22;
@@ -2305,7 +2305,7 @@ toolbar, .primary-toolbar, .thunar toolbar {
 }
 .thunar .path-bar-button:checked, .path-bar button:checked {
   background-color: #2A2A36;
-  border-color: rgba(255, 42, 53, 0.50);
+  border-color: #3A3A48;
   color: #F4F4F7;
 }
 statusbar {
@@ -2326,7 +2326,7 @@ menu menuitem, .menu menuitem { padding: 6px 12px; border-radius: 5px; color: #F
 menu menuitem:hover, .menu menuitem:hover {
   background-color: #22222C;
   color: #F4F4F7;
-  box-shadow: inset 2px 0 0 #FF2A35;
+  box-shadow: none;
 }
 
 button {
@@ -2420,7 +2420,7 @@ window#panel-1.xfce4-panel.background {
 .xfce4-panel .tasklist button:checked {
   background-color: #22222C;
   color: #F4F4F7;
-  box-shadow: inset 0 -2px 0 #FF2A35;
+  box-shadow: none;
 }
 
 #pulseaudio-button, #xfce4-notification-plugin, #sn-button {
@@ -2481,7 +2481,7 @@ window.xfce4-panel.panel-2.background,
 .xfce4-panel.panel-2 button:hover,
 .xfce4-panel.floating button:hover {
   background-color: rgba(255, 255, 255, 0.10);
-  box-shadow: inset 0 -2px 0 #FF2A35;
+  box-shadow: none;
 }
 
 /* ---- Menu Whisker (Points 11, 12, 13) ---- */
@@ -2526,7 +2526,7 @@ window.xfce4-panel.panel-2.background,
 #whiskermenu-window radiobutton:checked {
   background-color: #22222C;
   color: #F4F4F7;
-  box-shadow: inset 3px 0 0 #FF2A35;
+  box-shadow: none;
 }
 #whiskermenu-window scrolledwindow {
   margin-right: 10px;
@@ -2546,7 +2546,7 @@ window.xfce4-panel.panel-2.background,
 #whiskermenu-window treeview.view:hover {
   background-color: #1E1E28;
   color: #F4F4F7;
-  box-shadow: inset 2px 0 0 #FF2A35;
+  box-shadow: none;
   outline: none;
 }
 
@@ -2558,7 +2558,7 @@ XfdesktopIconView.view, .xfdesktop-icon-view.view {
 }
 .xfdesktop-icon-view.view:active, XfdesktopIconView.view:active,
 .xfdesktop-icon-view.view:selected, XfdesktopIconView.view:selected {
-  background-color: rgba(255, 42, 53, 0.18);
+  background-color: #2A2A33;
   border-radius: 10px;
 }
 
@@ -2599,7 +2599,7 @@ VteTerminal, TerminalScreen, vte-terminal, .xfce4-terminal vte-terminal {
 .lightdm-gtk-greeter #panel_window menubar > menuitem:active {
   background-color: #22222C;
   color: #FFFFFF;
-  box-shadow: inset 0 -2px 0 #FF2A35;
+  box-shadow: none;
 }
 /* Carte unique: fond, bordure continue, 4 coins arrondis 16px, AUCUN second bloc ni filet! */
 .lightdm-gtk-greeter #login_window {
@@ -2680,4 +2680,154 @@ VteTerminal, TerminalScreen, vte-terminal, .xfce4-terminal vte-terminal {
   min-width: 36px;
   min-height: 36px;
   padding: 0;
+}
+
+/* ---- Selection neutre, sans trait d'accent (demande d'Emmanuel) ---- */
+@define-color theme_selected_bg_color #2A2A33;
+@define-color theme_unfocused_selected_bg_color #2A2A33;
+@define-color theme_selected_fg_color #F4F4F7;
+@define-color theme_unfocused_selected_fg_color #F4F4F7;
+
+.view:selected, .view:selected:focus, .view:selected:backdrop,
+treeview.view:selected, treeview.view:selected:focus, treeview.view:selected:backdrop,
+iconview:selected, row:selected, row:selected:focus, flowboxchild:selected,
+placessidebar row:selected, .thunar .sidebar .view:selected,
+list row:selected, .content-view .tile:selected {
+  background-color: #2A2A33;
+  background-image: none;
+  color: #F4F4F7;
+  box-shadow: none;
+}
+treeview.view:hover, .view:hover, row:hover, list row:hover { background-color: rgba(255, 255, 255, 0.05); }
+selection, *:selected > selection { background-color: #2A2A33; color: #F4F4F7; }
+
+menubar > menuitem:hover, .menubar > menuitem:hover,
+menu menuitem:hover, .menu menuitem:hover, .context-menu menuitem:hover,
+menuitem:hover, modelbutton:hover {
+  background-color: #2A2A33;
+  background-image: none;
+  color: #F4F4F7;
+  box-shadow: none;
+}
+
+headerbar, .titlebar {
+  border-bottom: 1px solid #2C2C38;
+  box-shadow: none;
+}
+
+.thunar .path-bar-button:checked, .path-bar button:checked {
+  background-color: #2A2A33;
+  border-color: #3A3A48;
+  color: #F4F4F7;
+  box-shadow: none;
+}
+
+.xfce4-panel .tasklist button:checked, .xfce4-panel button:checked {
+  background-color: #2A2A33;
+  color: #F4F4F7;
+  box-shadow: none;
+}
+.xfce4-panel#panel-2.background button:hover, .xfce4-panel#panel-2 button:hover,
+#panel-2 button:hover, .xfce4-panel.panel-2 button:hover, .xfce4-panel.floating button:hover {
+  background-color: rgba(255, 255, 255, 0.07);
+  box-shadow: none;
+}
+.xfce4-panel#panel-2 button:checked, #panel-2 button:checked {
+  background-color: #2A2A33;
+  box-shadow: none;
+}
+
+#whiskermenu-window button.radio:checked,
+#whiskermenu-window .category-button:checked,
+#whiskermenu-window radiobutton:checked,
+#whiskermenu-window button.radio:checked:hover {
+  background-color: #2A2A33;
+  background-image: none;
+  color: #F4F4F7;
+  box-shadow: none;
+}
+#whiskermenu-window button.radio:hover, #whiskermenu-window .category-button:hover {
+  background-color: rgba(255, 255, 255, 0.05);
+  box-shadow: none;
+}
+#whiskermenu-window treeview.view:selected, #whiskermenu-window iconview:selected,
+#whiskermenu-window treeview.view:selected:focus {
+  background-color: #2A2A33;
+  background-image: none;
+  color: #F4F4F7;
+  box-shadow: none;
+  outline: none;
+}
+#whiskermenu-window treeview.view:hover { background-color: rgba(255, 255, 255, 0.05); box-shadow: none; }
+#whiskermenu-window button.radio:focus-visible, #whiskermenu-window .category-button:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.40);
+  outline-offset: -1px;
+}
+
+.xfdesktop-icon-view.view:active, XfdesktopIconView.view:active,
+.xfdesktop-icon-view.view:selected, XfdesktopIconView.view:selected {
+  background-color: #2A2A33;
+  border-radius: 10px;
+  box-shadow: none;
+}
+XfdesktopIconView.view .label:selected { background-color: #2A2A33; color: #F4F4F7; box-shadow: none; }
+
+.lightdm-gtk-greeter #panel_window menubar > menuitem:hover,
+.lightdm-gtk-greeter #panel_window menubar > menuitem:active {
+  background-color: #2A2A33;
+  color: #FFFFFF;
+  box-shadow: none;
+}
+.lightdm-gtk-greeter menu menuitem:hover { background-color: #2A2A33; box-shadow: none; }
+
+/* Focus clavier visible et neutre */
+*:focus {
+  outline-style: none;
+  outline-width: 0;
+}
+*:focus-visible {
+  outline-style: solid;
+  outline-width: 1px;
+  outline-offset: -2px;
+  outline-color: rgba(255, 255, 255, 0.38);
+}
+button:focus-visible, .view:focus-visible, treeview.view:focus-visible, row:focus-visible, menuitem:focus-visible { outline-color: rgba(255, 255, 255, 0.38); }
+
+/* ---- Dock : liseré 1 px (la bordure CSS n'est pas peinte sur la fenetre du panneau) ---- */
+window#panel-2.xfce4-panel.background,
+.xfce4-panel#panel-2.background,
+.xfce4-panel#panel-2,
+#panel-2.background,
+#panel-2,
+window.xfce4-panel.panel-2.background,
+.xfce4-panel.panel-2.background,
+.xfce4-panel.panel-2 {
+  background-color: #58586C;
+  border: none;
+  box-shadow: inset 0 0 0 40px #1C1C22;
+}
+
+/* ---- Whisker : avatar 34-36 px (cadre CSS autour de .face) ; ecart icone-texte 10-12 px ---- */
+#whiskermenu-window #profile-picture,
+#whiskermenu-window .profile-picture {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 2px;
+  border: 1px solid #3A3A48;
+  border-radius: 10px;
+  background-color: #1B1B22;
+}
+#whiskermenu-window treeview.view, #whiskermenu-window iconview {
+  -GtkTreeView-horizontal-separator: 18;
+}
+
+/* ---- Point D : aucun trait pointille undershoot/overshoot ---- */
+scrolledwindow undershoot.top, scrolledwindow undershoot.bottom,
+scrolledwindow undershoot.left, scrolledwindow undershoot.right,
+scrolledwindow overshoot.top, scrolledwindow overshoot.bottom,
+scrolledwindow overshoot.left, scrolledwindow overshoot.right {
+  background-image: none;
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
 }

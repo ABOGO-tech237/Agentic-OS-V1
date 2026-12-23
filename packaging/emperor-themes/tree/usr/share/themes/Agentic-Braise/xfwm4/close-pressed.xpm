@@ -67,7 +67,7 @@ static char *close_pressed[] = {
 "D c #F7FFFF",
 "F c #F8FFFF",
 /* pixels */
-"jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj",
+"&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&",
 "oooooooooooooooooooooooooooooooo",
 "oooooooooooooooooooooooooooooooo",
 "ooooooooOOOOOOOOOOOOOOOOoooooooo",

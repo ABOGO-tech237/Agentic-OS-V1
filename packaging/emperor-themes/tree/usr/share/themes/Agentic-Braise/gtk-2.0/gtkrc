@@ -3,7 +3,7 @@
 # based on "Bluebird" by Simon Steinbeiß and Pasi Lallinaho
 # Description: As is the original theme, this theme is 100% free and open source.
 
-gtk-color-scheme	= "bg_color:#141418\nselected_bg_color:#ff2a35\nbase_color:#1c1c21" # Background, base.
+gtk-color-scheme	= "bg_color:#141418\nselected_bg_color:#2A2A33\nbase_color:#1c1c21" # Background, base.
 gtk-color-scheme	= "fg_color:#f5f4f3\nselected_fg_color:#ffffff\ntext_color:#ffffff" # Foreground, text.
 gtk-color-scheme	= "tooltip_bg_color:#000000\ntooltip_fg_color:#E1E1E1" # Tooltips.
 gtk-color-scheme	= "link_color:#35b9ab" # Hyperlinks
@@ -224,7 +224,7 @@ style "entry" = "wider"
 	engine "murrine"
 	{
 		contrast	= 0.4
-		focus_color	= mix (0.1, @bg_color, shade (0.8, @selected_bg_color))
+		focus_color	= mix (0.1, @bg_color, @text_color)
 		reliefstyle	= 0
 		border_shades	= {1.03,0.8}
 	}
@@ -533,7 +533,7 @@ style "radio"
 	bg[ACTIVE]	= shade (0.85, @bg_color)
 	bg[SELECTED]	= @base_color
 	bg[INSENSITIVE]	= shade (0.95, @bg_color)
-	text[PRELIGHT]	= shade (0.8, @selected_bg_color)
+	text[PRELIGHT]	= @text_color
 	fg[ACTIVE]	= @fg_color
 	fg[INSENSITIVE] = mix (0.4, @fg_color, @bg_color)
 
@@ -708,7 +708,7 @@ style "check"
 	bg[ACTIVE]	= shade (0.85, @bg_color)
 	bg[SELECTED]	= @base_color
 	bg[INSENSITIVE]	= shade (0.95, @bg_color)
-	text[PRELIGHT]	= shade (0.8, @selected_bg_color)
+	text[PRELIGHT]	= @text_color
 	fg[ACTIVE]	= @fg_color
 	fg[INSENSITIVE] = mix (0.4, @fg_color, @bg_color)
 
@@ -980,7 +980,7 @@ style "calendar"
 	fg[NORMAL]	= "#FFFFFF"
 	fg[PRELIGHT]	= "#FFFFFF"
 	bg[NORMAL]	= shade (0.6, @bg_color_dark)
-	bg[PRELIGHT]	= shade (0.8, @selected_bg_color)
+	bg[PRELIGHT]	= @text_color
 }
 
 ###############################################################################

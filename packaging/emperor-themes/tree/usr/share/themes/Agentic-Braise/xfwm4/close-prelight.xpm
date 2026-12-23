@@ -64,7 +64,7 @@ static char *close_prelight[] = {
 "Z c #F6CCD0",
 "A c #F3FFFF",
 /* pixels */
-"gggggggggggggggggggggggggggggggg",
+"================================",
 "OOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOO",
 "OOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOO",
 "OOOOOOOO++++++++++++++++OOOOOOOO",

@@ -37,7 +37,7 @@ static char *maximize_pressed[] = {
 "r c #676774",
 "t c #686875",
 "y c #6D6D7A",
-"u c #FF2A35",
+"u c #2C2C38",
 "i c #8F8F9A",
 "p c #91919C",
 "a c #9797A1",

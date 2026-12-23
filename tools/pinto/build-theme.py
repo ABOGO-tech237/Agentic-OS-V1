@@ -51,20 +51,20 @@ def remap_png(path):
         im.save(path)
 
 OVERRIDE = """
-/* ---- Agentic-Braise : surcharges Pinto (filet rouge, menus, panneau) ---- */
+/* ---- Agentic-Braise : surcharges Pinto (menus, panneau ; selection neutre sans trait) ---- */
 menubar > menuitem { padding: 4px 8px; }
 window.background, .background { background-color: #141418; color: #f5f4f3; }
 textview text, treeview.view, .view, iconview { background-color: #0f0f12; color: #f5f4f3; }
-.view:selected, treeview.view:selected, iconview:selected, row:selected { background-color: #2a1013; color: #f5f4f3; box-shadow: inset 2px 0 #ff2a35; }
+.view:selected, treeview.view:selected, iconview:selected, row:selected { background-color: #2A2A33; color: #F4F4F7; box-shadow: none; }
 .sidebar, placessidebar, placessidebar list, .thunar .sidebar { background-color: #0f0f12; }
-headerbar, .titlebar { background-color: #141418; color: #f5f4f3; box-shadow: inset 0 2px 0 #ff2a35; border-bottom: 1px solid #29292d; }
+headerbar, .titlebar { background-color: #141418; color: #f5f4f3; box-shadow: none; border-bottom: 1px solid #29292d; }
 menubar { background-color: #141418; border-bottom: 1px solid #29292d; }
 menu, .menu, .context-menu { background-color: #141418; border: 1px solid #29292d; }
-menu menuitem:hover, .menu menuitem:hover { background-color: #1c1c21; color: #f5f4f3; box-shadow: inset 2px 0 #ff2a35; }
+menu menuitem:hover, .menu menuitem:hover { background-color: #2A2A33; color: #F4F4F7; box-shadow: none; }
 button.suggested-action { background-color: #d8222b; background-image: none; color: #ffffff; border-color: #d8222b; }
 button.destructive-action { color: #ff5a62; border-color: #ff5a62; }
 entry { background-color: #0f0f12; border: 1px solid #29292d; border-radius: 6px; }
-entry:focus { border-color: #ff2a35; box-shadow: none; }
+entry:focus { border-color: rgba(255,255,255,0.32); box-shadow: none; }
 scrollbar slider { background-color: #3a3a40; border-radius: 3px; min-width: 6px; min-height: 6px; }
 tooltip, tooltip.background { background-color: #141418; border: 1px solid #29292d; color: #f5f4f3; }
 
@@ -72,7 +72,7 @@ tooltip, tooltip.background { background-color: #141418; border: 1px solid #2929
 .xfce4-panel { background-color: rgba(11,11,13,0.92); background-image: none; color: #f5f4f3; }
 .xfce4-panel button { border-radius: 3px; color: #f5f4f3; }
 .xfce4-panel button:hover { background-color: rgba(255,255,255,0.09); background-image: none; border-color: transparent; }
-.xfce4-panel button:checked, .xfce4-panel .tasklist button:checked { background-color: rgba(255,255,255,0.09); background-image: none; box-shadow: inset 0 -2px #ff2a35; border-color: transparent; }
+.xfce4-panel button:checked, .xfce4-panel .tasklist button:checked { background-color: #2A2A33; background-image: none; box-shadow: none; border-color: transparent; }
 .tasklist button { color: #b0b0b7; }
 #launcher-dock .xfce4-panel, .xfce4-panel.dock { background-color: #141418; }
 #clock-button, #actions-button { font-weight: 600; }
@@ -82,9 +82,10 @@ tooltip, tooltip.background { background-color: #141418; border: 1px solid #2929
 /* Menu Whisker */
 #whiskermenu-window, .whiskermenu, window.whiskermenu { background-color: #141418; border: 1px solid #29292d; }
 #whiskermenu-window entry, #whiskermenu-window entry:focus { background-color: #0f0f12; border-color: #3a3a40; }
-#whiskermenu-window button.radio:checked, #whiskermenu-window .category-button:checked, #whiskermenu-window radiobutton:checked { background-color: rgba(255,255,255,0.06); box-shadow: inset 2px 0 #ff2a35; }
+#whiskermenu-window button.radio:checked, #whiskermenu-window .category-button:checked, #whiskermenu-window radiobutton:checked { background-color: #2A2A33; color: #F4F4F7; box-shadow: none; }
 #whiskermenu-window treeview.view, #whiskermenu-window iconview { background-color: #141418; }
-#whiskermenu-window treeview.view:selected, #whiskermenu-window treeview:hover { background-color: #1c1c21; box-shadow: inset 2px 0 #ff2a35; }
+#whiskermenu-window treeview.view:selected { background-color: #2A2A33; color: #F4F4F7; box-shadow: none; }
+#whiskermenu-window treeview.view:hover { background-color: rgba(255,255,255,0.05); box-shadow: none; }
 
 /* Bureau */
 XfdesktopIconView.view, .xfdesktop-icon-view.view { background-color: transparent; color: #f5f4f3; text-shadow: 0 1px 2px rgba(0,0,0,0.9); }
@@ -117,7 +118,8 @@ def build_gtk():
     for name in ("gtk.css", "gtk-dark.css"):
         p = THEME / "gtk-3.0" / name
         if p.exists():
-            p.write_text(p.read_text(encoding="utf-8") + OVERRIDE, encoding="utf-8")
+            neutral = (Path(__file__).resolve().parent / "neutral-selection.css").read_text(encoding="utf-8")
+            p.write_text(p.read_text(encoding="utf-8") + OVERRIDE + neutral, encoding="utf-8")
     (THEME / "gtk-4.0").mkdir()
     (THEME / "gtk-4.0" / "gtk.css").write_text(
         "/* Agentic-Braise GTK 4 : palette Braise (Pinto) */\n"
@@ -126,7 +128,7 @@ def build_gtk():
         "@define-color headerbar_bg_color #141418; @define-color headerbar_fg_color #f5f4f3;\n"
         "@define-color accent_bg_color #d8222b; @define-color accent_color #ff5a62; @define-color accent_fg_color #ffffff;\n"
         "@define-color popover_bg_color #141418; @define-color card_bg_color #1c1c21;\n"
-        "headerbar { box-shadow: inset 0 2px #ff2a35; }\n", encoding="utf-8")
+        "headerbar { border-bottom: 1px solid #2C2C38; box-shadow: none; }\n", encoding="utf-8")
     (THEME / "xfce-notify-4.0").mkdir()
     (THEME / "xfce-notify-4.0" / "gtk.css").write_text(NOTIFY, encoding="utf-8")
     (THEME / "index.theme").write_text(
@@ -136,7 +138,7 @@ def build_gtk():
         "IconTheme=Agentic-Braise\nCursorTheme=Adwaita\nButtonLayout=:minimize,maximize,close\n", encoding="utf-8")
     shutil.copy(GREY.parent.parent / "doc/greybird-gtk-theme/copyright" if (GREY.parent.parent / "doc/greybird-gtk-theme/copyright").exists() else Path("/tmp/pinto-pkgs/gb/usr/share/doc/greybird-gtk-theme/copyright"), THEME / "COPYING.Greybird")
 
-# ---------- xfwm4 (dessine d'apres Pinto : titre centre, boutons a droite monochromes, filet rouge 2 px) ----------
+# ---------- xfwm4 (dessine d'apres Pinto : titre centre, boutons a droite monochromes, sans filet rouge) ----------
 BG, BG_IN, RED, LINE, TX2, TX = (20, 20, 24, 255), (16, 16, 19, 255), (255, 42, 53, 255), (41, 41, 45, 255), (176, 176, 183, 255), (245, 244, 243, 255)
 TH = 32  # hauteur de titre (Pinto : 32 px)
 
@@ -147,7 +149,7 @@ def xpm(img, path):
 def top(active, w):
     im = Image.new("RGBA", (w, TH), BG if active else BG_IN); d = ImageDraw.Draw(im)
     d.rectangle([0, TH - 1, w - 1, TH - 1], fill=LINE)
-    if active: d.rectangle([0, 0, w - 1, 1], fill=RED)
+    if active: d.rectangle([0, 0, w - 1, 1], fill=LINE)
     else: d.rectangle([0, 0, w - 1, 0], fill=LINE)
     return im
 
@@ -155,7 +157,7 @@ def corner(active, right):
     im = top(active, 8); d = ImageDraw.Draw(im)
     x = 7 if right else 0
     d.line([(x, 0), (x, TH - 1)], fill=LINE)
-    if active: d.rectangle([0, 0, 7, 1], fill=RED)
+    if active: d.rectangle([0, 0, 7, 1], fill=LINE)
     # coin arrondi (rayon 6) : masque transparent sur l'angle exterieur
     mask = Image.new("L", (8, TH), 255); md = ImageDraw.Draw(mask)
     md.rectangle([0, 0, 7, 6], fill=0)
@@ -181,7 +183,7 @@ def button(kind, active, state):
     im = im.resize((28, TH), Image.LANCZOS)
     d2 = ImageDraw.Draw(im)
     d2.rectangle([0, TH - 1, 27, TH - 1], fill=LINE)
-    if active: d2.rectangle([0, 0, 27, 1], fill=RED)
+    if active: d2.rectangle([0, 0, 27, 1], fill=LINE)
     else: d2.rectangle([0, 0, 27, 0], fill=LINE)
     return im
 

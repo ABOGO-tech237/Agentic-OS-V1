@@ -7,7 +7,7 @@ static char *top_left_active[] = {
 "X c #2C2C38",
 "o c #FF2A35",
 /* pixels */
-"     ooooo",
+"     XXXXX",
 "   .......",
 "  ........",
 " .........",

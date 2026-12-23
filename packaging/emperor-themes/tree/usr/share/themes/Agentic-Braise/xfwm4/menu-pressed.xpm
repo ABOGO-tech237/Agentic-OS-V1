@@ -6,7 +6,7 @@ static char *menu_pressed[] = {
 ". c #30303E",
 "X c #FF2A35",
 /* pixels */
-"XXXXXXXXXXXXXXXXXX",
+"..................",
 "                  ",
 "                  ",
 "                  ",

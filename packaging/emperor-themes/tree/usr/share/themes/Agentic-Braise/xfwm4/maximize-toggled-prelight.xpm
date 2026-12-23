@@ -44,7 +44,7 @@ static char *maximize_toggled_prelight[] = {
 "s c #F2F2F5",
 "d c white",
 /* pixels */
-"77777777777777777777777777777777",
+"::::::::::::::::::::::::::::::::",
 "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
 "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
 "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",

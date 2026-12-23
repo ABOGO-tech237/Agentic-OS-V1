@@ -6,7 +6,7 @@ static char *stick_active[] = {
 ". c #30303E",
 "X c #FF2A35",
 /* pixels */
-"XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+"................................",
 "                                ",
 "                                ",
 "                                ",

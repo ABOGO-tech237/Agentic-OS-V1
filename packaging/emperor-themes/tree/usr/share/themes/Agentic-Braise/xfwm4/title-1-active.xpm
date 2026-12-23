@@ -6,7 +6,7 @@ static char *title_1_active[] = {
 ". c #2C2C38",
 "X c #FF2A35",
 /* pixels */
-"XXXXXXXXXXXXXXXX",
+"................",
 "                ",
 "                ",
 "                ",
