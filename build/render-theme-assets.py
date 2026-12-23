@@ -1064,7 +1064,7 @@ def source_svgs() -> dict[str, str]:
     return {
         "usr/share/agentic-os/logo-symbol.svg": symbol_svg(),
         "usr/share/agentic-os/logo-lockup.svg": lockup_svg(),
-        "usr/share/backgrounds/agentic-os/braise.svg": wallpaper_svg(),
+        "usr/share/agentic-os/fonds/braise.svg": wallpaper_svg(),
     }
 
 
@@ -1111,7 +1111,9 @@ def render_into(root: Path, include_calamares: bool = False) -> list[Path]:
     put("usr/share/plymouth/themes/agentic-braise/border.png", png_1px(BORDER))
     for tw, th in ((1920, 1080), (3840, 2160)):
         # ds-r3 : fonds livres en JPEG (braise-*.jpg), ne pas regenerer l'ancien PNG.
-        if (root / f"usr/share/backgrounds/agentic-os/braise-{tw}x{th}.jpg").exists():
+        # 1920 reste dans backgrounds/agentic-os (fond par defaut) ; 3840 est range dans agentic-os/fonds.
+        if any((root / f"{d}/braise-{tw}x{th}.jpg").exists()
+               for d in ("usr/share/backgrounds/agentic-os", "usr/share/agentic-os/fonds")):
             continue
         wall, ww, hh = render_wallpaper(tw, th)
         put(

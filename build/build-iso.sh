@@ -499,9 +499,9 @@ theme_files=(
   usr/share/agentic-os/logo-symbol.svg
   usr/share/agentic-os/logo-symbol.png
   usr/share/agentic-os/logo-lockup.svg
-  usr/share/backgrounds/agentic-os/braise.svg
+  usr/share/agentic-os/fonds/braise.svg
   usr/share/backgrounds/agentic-os/braise-1920x1080.jpg
-  usr/share/backgrounds/agentic-os/braise-3840x2160.jpg
+  usr/share/agentic-os/fonds/braise-3840x2160.jpg
   usr/share/plymouth/themes/agentic-braise/agentic-braise.plymouth
   usr/share/plymouth/themes/agentic-braise/agentic-braise.script
   usr/share/plymouth/themes/agentic-braise/logo.png

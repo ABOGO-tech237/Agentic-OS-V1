@@ -235,7 +235,7 @@ done
 mkdir -p "$ROOT/etc/lightdm"
 cat > "$ROOT/etc/lightdm/lightdm-gtk-greeter.conf" <<'EOF'
 [greeter]
-background=/usr/share/backgrounds/agentic-os/braise-greeter-1920x1080.jpg
+background=/usr/share/agentic-os/fonds/braise-greeter-1920x1080.jpg
 user-background=false
 theme-name=Agentic-Braise
 icon-theme-name=Agentic-Braise

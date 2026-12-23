@@ -64,7 +64,8 @@ Dans `emperor-themes` :
 - `usr/share/themes/Agentic/` — thème d'origine, non sélectionné
 - `usr/share/themes/Agentic-Braise/` — GTK 3, GTK 4, xfwm4
 - `usr/share/agentic-os/logo-symbol.svg`, `logo-lockup.svg`, et les PNG produits à la construction
-- `usr/share/backgrounds/agentic-os/braise.svg`, `braise-1920x1080.png`, `braise-3840x2160.png`
+- `usr/share/agentic-os/fonds/braise.svg`, `braise-3840x2160.jpg` et `braise-greeter-1920x1080.jpg` (hors de la liste des fonds)
+- `usr/share/backgrounds/agentic-os/` : fonds proposés dans Paramètres > Bureau : `braise-1920x1080.jpg` (défaut), `agentic-os-a-plat.jpg`, `agentic-os-uni-sombre.jpg`, `lac-de-lave-nyiragongo.jpg`, `crepuscule-cameroun.jpg`, `pont-ada-noir-et-blanc.jpg`, `eruption-de-nuit.jpg`
 - `usr/share/plymouth/themes/agentic-braise/` — script, logo, invite
 - `usr/share/xfce4/terminal/colorschemes/agentic-braise.theme`
 - `usr/libexec/agentic-os/apply-braise-theme` — pose les réglages

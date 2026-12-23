@@ -10,7 +10,7 @@ REPO = Path(os.environ.get("PINTO_REPO", str(ROOT / "repo")))
 GREY = Path(os.environ.get("GREYBIRD_DARK", "/workspace/agentic-os-pinto/rootfs/usr/share/themes/Greybird-dark"))
 TREE = REPO / "packaging/emperor-themes/tree"
 THEME = TREE / "usr/share/themes/Agentic-Braise"
-WALL = TREE / "usr/share/backgrounds/agentic-os"
+WALL = TREE / "usr/share/agentic-os/fonds"
 ASSETS = ROOT / "assets"
 
 # Greybird-dark -> Braise (docs/theme.md, notes de Pinto)
