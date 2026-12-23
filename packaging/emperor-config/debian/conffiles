@@ -12,3 +12,4 @@
 /etc/calamares/modules/locale.conf
 /etc/calamares/modules/mount.conf
 /etc/calamares/modules/machineid.conf
+/etc/calamares/modules/fstab.conf

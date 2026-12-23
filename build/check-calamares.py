@@ -19,6 +19,7 @@ usage : check-calamares.py ROOT VERSION_ISO [DOSSIER_MODULES_CALAMARES]
 - partition.conf n'a pas de partitionLayout avec une racine / ext4 à 100% ;
 - mount.conf n'a pas les montages /proc, /sys, /dev, /run et efivarfs ;
 - machineid.conf ne demande pas la création de /etc/machine-id.
+- fstab.conf est absent, ou laisse /tmp en tmpfs sur SSD.
 Les modules sont cherchés par défaut sous ROOT/usr/lib/*/calamares/modules.
 """
 import glob
@@ -291,10 +292,11 @@ def main():
             instances[(inst["module"], inst["id"])] = inst
 
     # Modules qui échouent ou ne font rien sans leur fichier de configuration.
-    needs_conf = {"unpackfs", "shellprocess", "bootloader", "grubcfg", "partition", "mount", "machineid"}
+    needs_conf = {"unpackfs", "shellprocess", "bootloader", "grubcfg", "partition", "mount", "machineid", "fstab"}
     sequence = settings.get("sequence") or []
     seen = []
     locale_checked = False
+    fstab_checked = False
     checked_once = set()
     for step in sequence:
         if not isinstance(step, dict):
@@ -342,6 +344,9 @@ def main():
             check_locale(conf_path)
         if module == "unpackfs" and conf_path is not None:
             check_unpackfs(conf_path)
+        if module == "fstab" and not fstab_checked:
+            fstab_checked = True
+            check_fstab(conf_path)
         if module == "partition" and conf_path is not None and "partition" not in checked_once:
             checked_once.add("partition")
             check_partition(conf_path)
@@ -443,6 +448,27 @@ def check_mount(path):
     for m in mounts:
         if isinstance(m, dict) and m.get("mountPoint") == "/sys/firmware/efi/efivars" and m.get("efi") is not True:
             err("mount.conf : efivarfs doit être réservé à l'UEFI (efi: true)")
+
+
+def check_fstab(path):
+    # Sans fstab.conf, fstab/main.py met /tmp en tmpfs quand la racine est sur SSD.
+    if path is None:
+        err("configuration absente pour le module fstab : fstab.conf")
+        return
+    conf = load_yaml(path)
+    if not isinstance(conf, dict):
+        err(f"{path} : fstab.conf illisible")
+        return
+    tmp = conf.get("tmpOptions")
+    if not isinstance(tmp, dict):
+        err("fstab.conf : tmpOptions absent")
+        return
+    ssd = tmp.get("ssd")
+    default = tmp.get("default")
+    if not isinstance(ssd, dict) or ssd.get("tmpfs") is not False:
+        err("fstab.conf : tmpOptions.ssd.tmpfs doit valoir false pour garder /tmp sur le disque")
+    if not isinstance(default, dict) or default.get("tmpfs") is not False:
+        err("fstab.conf : tmpOptions.default.tmpfs doit valoir false")
 
 
 def check_machineid(path):
