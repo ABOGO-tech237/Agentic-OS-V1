@@ -440,3 +440,14 @@ apt-get clean
 EOS
 printf 'LANG=fr_FR.UTF-8\n' >"$ROOTFS/etc/default/locale"
 printf 'XKBMODEL="pc105"\nXKBLAYOUT="fr"\nXKBVARIANT=""\nXKBOPTIONS=""\n' >"$ROOTFS/etc/default/keyboard"
+
+# Type MIME des dossiers en francais : shared-mime-info 2.4 ne fournit pas de
+# <comment xml:lang="fr"> pour inode/directory (et son catalogue .mo ne traduit que
+# « folder » en minuscules, pas « Folder »). Thunar affiche donc « Folder » meme en
+# fr_FR.UTF-8. On ajoute la traduction francaise dans la base MIME generee.
+MIME_DIR="$ROOTFS/usr/share/mime/inode/directory.xml"
+if [ -f "$MIME_DIR" ] && ! grep -q 'xml:lang="fr"' "$MIME_DIR"; then
+  sed -i '0,/<comment>Folder<\/comment>/s//<comment>Folder<\/comment>\n  <comment xml:lang="fr">Dossier<\/comment>/' "$MIME_DIR"
+  grep -q 'xml:lang="fr">Dossier' "$MIME_DIR" || { echo "ERREUR: traduction fr de inode/directory non ajoutee" >&2; exit 1; }
+  log "type MIME des dossiers : traduction francaise ajoutee"
+fi
