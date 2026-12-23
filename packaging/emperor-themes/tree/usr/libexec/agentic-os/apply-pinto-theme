@@ -274,6 +274,17 @@ cat > "$XML/thunar.xml" <<'EOF'
 EOF
 echo "apply-pinto-theme: thunar OK"
 
+# Session Xfce : xfdesktop (fond et icones) est livre avec la priorite 35, apres le
+# panneau (25) et Thunar (30), d'ou un fond noir sous la barre au demarrage. On le
+# lance avant le panneau. Idempotent, session Failsafe X11 seulement.
+for f in "$ROOT/etc/xdg/xfce4" "$ROOT/etc/xdg/xdg-xubuntu/xfce4"; do
+  f=$f/xfconf/xfce-perchannel-xml/xfce4-session.xml
+  if [[ -f "$f" ]]; then
+    sed -i '/value="xfdesktop"/,/_PerScreen/ s/\(_Priority" type="int" value="\)35"/\122"/' "$f"
+  fi
+done
+echo "apply-pinto-theme: ordre de session OK"
+
 # Session Xubuntu : XDG_CONFIG_DIRS=/etc/xdg/xdg-xubuntu:/etc/xdg. Les fichiers de
 # xdg-xubuntu passent avant /etc/xdg (icones elementary, panneau Xubuntu) : on y
 # recopie la configuration Pinto pour qu'elle gagne dans la session live.
