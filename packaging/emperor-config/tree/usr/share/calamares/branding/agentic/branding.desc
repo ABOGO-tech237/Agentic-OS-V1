@@ -1,6 +1,6 @@
 ---
 componentName: agentic
-welcomeStyleCalamares: true
+welcomeStyleCalamares: false
 welcomeExpandingLogo: false
 windowExpanding: normal
 windowSize: 800px,520px

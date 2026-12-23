@@ -5,6 +5,7 @@ usage : check-calamares.py ROOT VERSION_ISO [DOSSIER_MODULES_CALAMARES]
         check-calamares.py --self-test
 
 Échoue (code 1) si :
+- welcomeStyleCalamares vaut true (le titre de bienvenue citerait Calamares) ;
 - une clé du bloc style n'est pas l'une des quatre clés lues par Calamares
   (SidebarBackground, SidebarBackgroundCurrent, SidebarText,
   SidebarTextCurrent) ;
@@ -280,6 +281,7 @@ def main():
     # exemple l'ancien nom sidebarTextSelect, est ignorée avec un simple
     # avertissement et la couleur voulue n'est pas appliquée.
     check_style(desc)
+    check_welcome_style(desc)
 
     # --- modules --------------------------------------------------------
     if len(sys.argv) == 4:
@@ -387,6 +389,15 @@ def check_style(desc):
     for key in style:
         if key not in STYLE_KEYS:
             err(f"branding.desc : clé de style inconnue de Calamares : {key}")
+
+
+def check_welcome_style(desc):
+    # welcomeStyleCalamares: true donne le titre « Bienvenue dans
+    # l'installateur Calamares pour Agentic OS » (welcome/Config.cpp,
+    # lang/calamares_fr.ts). false donne « Bienvenue dans l'installateur de
+    # Agentic OS ». Absent, Calamares prend false (Branding.cpp).
+    if desc.get("welcomeStyleCalamares", False) is not False:
+        err("branding.desc : welcomeStyleCalamares doit valoir false, sinon le titre de bienvenue cite Calamares")
 
 
 def check_bootloader(path, root):
@@ -540,10 +551,22 @@ def self_test():
         ("ancienne clé sidebarBackground", {"style": {"sidebarBackground": "#141418"}}, 1),
         ("style non dictionnaire", {"style": "sombre"}, 1),
     ]
+    welcome_cases = [
+        ("welcomeStyleCalamares false", {"welcomeStyleCalamares": False}, 0),
+        ("welcomeStyleCalamares absent", {}, 0),
+        ("welcomeStyleCalamares true", {"welcomeStyleCalamares": True}, 1),
+    ]
     bad = 0
     for name, desc, want in cases:
         errors = []
         check_style(desc)
+        got = 1 if errors else 0
+        if got != want:
+            print(f"check-calamares autotest : cas « {name} » : {got}, attendu {want}", file=sys.stderr)
+            bad += 1
+    for name, desc, want in welcome_cases:
+        errors = []
+        check_welcome_style(desc)
         got = 1 if errors else 0
         if got != want:
             print(f"check-calamares autotest : cas « {name} » : {got}, attendu {want}", file=sys.stderr)
