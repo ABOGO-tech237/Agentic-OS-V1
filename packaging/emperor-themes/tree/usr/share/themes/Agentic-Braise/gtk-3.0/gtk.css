@@ -2373,7 +2373,7 @@ scrollbar button { min-width: 0; min-height: 0; padding: 0; border: none; backgr
 
 tooltip, tooltip.background { background-color: #1B1B22; border: 1px solid #2C2C38; border-radius: 3px; color: #F4F4F7; }
 
-/* ---- Panneau superieur XFCE (Points 7, 8, 9) ---- */
+/* ---- Panneau superieur XFCE ---- */
 .xfce4-panel,
 .xfce4-panel.background,
 window.xfce4-panel.background {
@@ -2390,7 +2390,7 @@ window#panel-1.xfce4-panel.background {
   box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.08);
   padding-bottom: 1px;
 }
-/* Suppression de TOUS les petits traits gris isoles sous les boutons/icones (Point 8) - specificite > Greybird */
+/* Greybird trace une bordure basse sous chaque bouton : selecteurs plus specifiques pour l'annuler. */
 .xfce4-panel.background button,
 .xfce4-panel.background button:hover,
 .xfce4-panel.background button:active,
@@ -2428,7 +2428,7 @@ window#panel-1.xfce4-panel.background {
   margin: 3px 2px;
   color: #E4E4EC;
 }
-/* Pilules horloge & utilisateur : 11-12px de marge horizontale mesuree (Point 7) */
+/* Horloge et nom d'utilisateur : sans fond, 12px de marge horizontale. */
 .xfce4-panel #clock-button {
   font-weight: 600;
   background-color: transparent;
@@ -2451,7 +2451,7 @@ window#panel-1.xfce4-panel.background {
   padding: 0 11px;
 }
 
-/* ---- Dock inferieur visible #1C1C22 + bordure 1px + coins 16px (Point 5) ---- */
+/* ---- Dock : fond uni #1C1C22, sans bordure, coins 3px ---- */
 window#panel-2.xfce4-panel.background,
 .xfce4-panel#panel-2.background,
 .xfce4-panel#panel-2,
@@ -2485,7 +2485,10 @@ window.xfce4-panel.panel-2.background,
   box-shadow: none;
 }
 
-/* ---- Menu Whisker (Points 11, 12, 13) ---- */
+/* Separateur : le greffon trace ce trait avec "color" a environ 50 % d'opacite, soit #3A3A48 sur le fond du dock. */
+.xfce4-panel.panel-2 #separator-16 { color: #545469; }
+
+/* ---- Menu Whisker ---- */
 #whiskermenu-window, .whiskermenu, window.whiskermenu {
   background-color: #141418;
   color: #F4F4F7;
@@ -2534,7 +2537,7 @@ window.xfce4-panel.panel-2.background,
   margin-bottom: 6px;
   border: none;
 }
-/* Point 12: 10-12px entre icones et texte; Point 11: zero trait pointille sous le dernier element */
+/* outline: none retire le cadre pointille de GTK autour de l'element actif. */
 #whiskermenu-window treeview.view, #whiskermenu-window iconview {
   background-color: #141418;
   color: #F4F4F7;
@@ -2562,7 +2565,7 @@ XfdesktopIconView.view, .xfdesktop-icon-view.view {
   border-radius: 3px;
 }
 
-/* ---- xfce4-terminal : padding 14px 16px + zero trait pointille (Point 14) ---- */
+/* ---- xfce4-terminal : marge interieure, sans bordure du notebook ---- */
 .xfce4-terminal,
 .xfce4-terminal *,
 .xfce4-terminal notebook,
@@ -2578,7 +2581,7 @@ VteTerminal, TerminalScreen, vte-terminal, .xfce4-terminal vte-terminal {
   outline: none;
 }
 
-/* ---- LightDM GTK Greeter : CARTE UNIQUE 4 coins arrondis + AVATAR TRANSPARENT (Points 1 & 2) ---- */
+/* ---- LightDM GTK Greeter ---- */
 .lightdm-gtk-greeter #panel_window {
   background-color: rgba(14, 14, 18, 0.88);
   color: #F4F4F7;
@@ -2601,7 +2604,7 @@ VteTerminal, TerminalScreen, vte-terminal, .xfce4-terminal vte-terminal {
   color: #FFFFFF;
   box-shadow: none;
 }
-/* Carte unique: fond, bordure continue, 4 coins arrondis 16px, AUCUN second bloc ni filet! */
+/* Le fond est porte par la fenetre seule : les cadres internes restent transparents. */
 .lightdm-gtk-greeter #login_window {
   background-color: #141418;
   border: 1px solid #2C2C38;
@@ -2609,7 +2612,6 @@ VteTerminal, TerminalScreen, vte-terminal, .xfce4-terminal vte-terminal {
   background-image: url("/usr/share/agentic-os/greeter-entete.png");
   background-repeat: no-repeat;
   background-position: center 24px;
-  box-shadow: 0 22px 56px rgba(0, 0, 0, 0.72);
   padding: 0;
 }
 .lightdm-gtk-greeter #login_window > box,
@@ -2628,7 +2630,7 @@ VteTerminal, TerminalScreen, vte-terminal, .xfce4-terminal vte-terminal {
 .lightdm-gtk-greeter #login_window #buttonbox_frame {
   padding: 0 30px 26px 30px;
 }
-/* Point 2: avatar sans carre plus clair autour du cadre arrondi */
+/* Le theme de base peint un fond plus clair derriere l'avatar : on le rend transparent. */
 .lightdm-gtk-greeter #login_window #user_image,
 .lightdm-gtk-greeter #login_window #user_image_border,
 .lightdm-gtk-greeter #login_window #user_image_border > *,
@@ -2792,7 +2794,7 @@ XfdesktopIconView.view .label:selected { background-color: #2A2A33; color: #F4F4
 }
 button:focus-visible, .view:focus-visible, treeview.view:focus-visible, row:focus-visible, menuitem:focus-visible { outline-color: rgba(255, 255, 255, 0.38); }
 
-/* ---- Point D : aucun trait pointille undershoot/overshoot ---- */
+/* ---- GTK dessine un pointille au bord des zones defilables (undershoot/overshoot) : retire ---- */
 scrolledwindow undershoot.top, scrolledwindow undershoot.bottom,
 scrolledwindow undershoot.left, scrolledwindow undershoot.right,
 scrolledwindow overshoot.top, scrolledwindow overshoot.bottom,

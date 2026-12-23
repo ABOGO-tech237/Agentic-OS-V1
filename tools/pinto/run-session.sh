@@ -30,7 +30,7 @@ install)
   echo INSTALLED ;;
 start)
   mounts
-  inroot "[ -e /tmp/.X5-lock ] || (Xvfb :5 -screen 0 1920x1080x24 -nolisten tcp +extension Composite +extension RANDR >/tmp/xvfb.log 2>&1 &); sleep 2; mkdir -p /run/dbus; [ -e /run/dbus/pid ] || dbus-daemon --system --fork; su - armand -c 'export DISPLAY=:5 LANG=fr_FR.UTF-8 LC_ALL=fr_FR.UTF-8 XDG_CURRENT_DESKTOP=XFCE DESKTOP_SESSION=xubuntu XDG_CONFIG_DIRS=/etc/xdg/xdg-xubuntu:/etc/xdg XDG_RUNTIME_DIR=/tmp/xdg-armand; mkdir -p /tmp/xdg-armand; chmod 700 /tmp/xdg-armand; dbus-launch --sh-syntax > /tmp/dbus-env; . /tmp/dbus-env; nohup xfce4-session >/tmp/xfce-session.log 2>&1 &'; sleep 12; echo STARTED" ;;
+  inroot "[ -e /tmp/.X5-lock ] || (Xvfb :5 -screen 0 1920x1080x24 -nolisten tcp +extension Composite +extension RANDR >/tmp/xvfb.log 2>&1 &); sleep 2; mkdir -p /run/dbus; [ -e /run/dbus/pid ] || dbus-daemon --system --fork; su - armand -c 'export DISPLAY=:5 LANG=fr_FR.UTF-8 LC_ALL=fr_FR.UTF-8 XDG_CURRENT_DESKTOP=XFCE DESKTOP_SESSION=xubuntu XDG_CONFIG_DIRS=/etc/xdg/xdg-xubuntu:/etc/xdg XDG_DATA_DIRS=/usr/share/xubuntu:/usr/share/xfce4:/usr/local/share/:/usr/share/ XDG_RUNTIME_DIR=/tmp/xdg-armand; mkdir -p /tmp/xdg-armand; chmod 700 /tmp/xdg-armand; dbus-launch --sh-syntax > /tmp/dbus-env; . /tmp/dbus-env; nohup xfce4-session >/tmp/xfce-session.log 2>&1 &'; sleep 12; echo STARTED" ;;
 stop)
   # n'arrete que les processus de cette racine (session armand, Xvfb :5, dbus de la racine)
   for p in $(ls /proc | grep -E '^[0-9]+$'); do

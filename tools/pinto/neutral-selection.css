@@ -109,7 +109,7 @@ XfdesktopIconView.view .label:selected { background-color: #2A2A33; color: #F4F4
 }
 button:focus-visible, .view:focus-visible, treeview.view:focus-visible, row:focus-visible, menuitem:focus-visible { outline-color: rgba(255, 255, 255, 0.38); }
 
-/* ---- Point D : aucun trait pointille undershoot/overshoot ---- */
+/* ---- GTK dessine un pointille au bord des zones defilables (undershoot/overshoot) : retire ---- */
 scrolledwindow undershoot.top, scrolledwindow undershoot.bottom,
 scrolledwindow undershoot.left, scrolledwindow undershoot.right,
 scrolledwindow overshoot.top, scrolledwindow overshoot.bottom,
