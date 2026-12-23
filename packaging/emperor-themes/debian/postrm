@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+
+# icon-theme.cache est cree par le postinst et n'appartient pas au paquet :
+# sans suppression, le dossier du theme resterait sur le disque.
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+  rm -f /usr/share/icons/Agentic-Braise/icon-theme.cache
+fi
+
+exit 0
