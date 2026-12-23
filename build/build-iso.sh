@@ -582,8 +582,12 @@ log "menu GRUB : Agentic OS a la place de Xubuntu"
 for cfg in "$EXTRACT"/boot/grub/*.cfg "$EXTRACT"/isolinux/*.cfg; do
   [[ -f "$cfg" ]] || continue
   chmod u+w "$cfg"
-  sed -i -e 's/Try or Install Xubuntu/Try or Install Agentic OS/g' \
-         -e 's/Xubuntu (safe graphics)/Agentic OS (safe graphics)/g' \
+  sed -i -e 's/Try or Install Xubuntu/Essayer ou installer Agentic OS/g' \
+         -e 's/Try or Install Agentic OS/Essayer ou installer Agentic OS/g' \
+         -e 's/Xubuntu (safe graphics)/Agentic OS (mode graphique sans échec)/g' \
+         -e 's/Agentic OS (safe graphics)/Agentic OS (mode graphique sans échec)/g' \
+         -e 's/Boot from next volume/Démarrer sur le volume suivant/g' \
+         -e 's/UEFI Firmware Settings/Paramètres du microprogramme UEFI/g' \
          -e 's/\(menuentry[[:space:]]*[\"'"'"'][^\"'"'"']*\)Xubuntu/\1Agentic OS/g' "$cfg"
 done
 if grep -Rqs 'Xubuntu' "$EXTRACT/boot/grub"/*.cfg; then
@@ -591,8 +595,8 @@ if grep -Rqs 'Xubuntu' "$EXTRACT/boot/grub"/*.cfg; then
   grep -Rns 'Xubuntu' "$EXTRACT/boot/grub"/*.cfg >&2 || true
   exit 1
 fi
-grep -qs 'Try or Install Agentic OS' "$EXTRACT/boot/grub/grub.cfg" || {
-  log "menu GRUB : entree Try or Install Agentic OS absente"
+grep -qs 'Essayer ou installer Agentic OS' "$EXTRACT/boot/grub/grub.cfg" || {
+  log "menu GRUB : entree Essayer ou installer Agentic OS absente"
   exit 1
 }
 
@@ -608,7 +612,7 @@ for cfg in "$EXTRACT"/boot/grub/*.cfg "$EXTRACT"/isolinux/*.cfg; do
   grep -q 'console=ttyS0,115200n8' "$cfg" || continue
   grep -q 'hostname=agentic' "$cfg" && continue
   chmod u+w "$cfg"
-  sed -i 's/console=ttyS0,115200n8/console=ttyS0,115200n8 console=tty0 hostname=agentic userfullname=Agentic plymouth.ignore-serial-consoles/g' "$cfg"
+  sed -i 's|console=ttyS0,115200n8|console=ttyS0,115200n8 console=tty0 hostname=agentic userfullname=Agentic keyboard-configuration/layoutcode=fr plymouth.ignore-serial-consoles|g' "$cfg"
 done
 grep -qs 'console=tty0 hostname=agentic' "$EXTRACT/boot/grub/grub.cfg" || {
   log "cmdline live : console=tty0 hostname=agentic absent de grub.cfg"
@@ -641,6 +645,7 @@ from pathlib import Path
 block = """insmod all_video
 insmod gfxmenu
 insmod png
+insmod jpeg
 set gfxmode=1920x1080,auto
 set gfxpayload=keep
 loadfont /boot/grub/themes/agentic-braise/montserrat-22.pf2

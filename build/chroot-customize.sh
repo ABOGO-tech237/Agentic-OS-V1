@@ -439,3 +439,4 @@ locale-gen fr_FR.UTF-8
 apt-get clean
 EOS
 printf 'LANG=fr_FR.UTF-8\n' >"$ROOTFS/etc/default/locale"
+printf 'XKBMODEL="pc105"\nXKBLAYOUT="fr"\nXKBVARIANT=""\nXKBOPTIONS=""\n' >"$ROOTFS/etc/default/keyboard"

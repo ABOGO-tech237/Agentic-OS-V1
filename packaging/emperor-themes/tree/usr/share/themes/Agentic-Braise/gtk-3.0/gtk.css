@@ -2227,10 +2227,14 @@ window.background.chromium { background-color: #141418; }
 
 window.background.chromium button:not(.titlebutton) { border-color: #0b0b0d; }
 
-/* ---- Agentic-Braise : Design Systeme Dark unifie (Bello r3) ---- */
+/* ---- Agentic-Braise : Design Systeme Dark unifie (Bello r4) ---- */
 window.background, .background {
   background-color: #141418;
   color: #F4F4F7;
+}
+*:focus {
+  outline-style: none;
+  outline-width: 0;
 }
 
 textview text, treeview.view, .view, iconview {
@@ -2369,57 +2373,71 @@ scrollbar button { min-width: 0; min-height: 0; padding: 0; border: none; backgr
 
 tooltip, tooltip.background { background-color: #1B1B22; border: 1px solid #2C2C38; border-radius: 6px; color: #F4F4F7; }
 
-/* ---- Panneau superieur XFCE (Point 2) ---- */
+/* ---- Panneau superieur XFCE (Points 7, 8, 9) ---- */
 .xfce4-panel {
-  background-color: rgba(14, 14, 18, 0.90);
+  background-color: rgba(14, 14, 18, 0.94);
   background-image: none;
   color: #F4F4F7;
+  border: none;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: none;
 }
-.xfce4-panel button {
+/* Suppression de TOUS les petits traits gris isoles sous les boutons/icones (Point 8) */
+.xfce4-panel button,
+.xfce4-panel button:hover,
+.xfce4-panel button:active,
+.xfce4-panel button:checked,
+.xfce4-panel .flat,
+.xfce4-panel menubar,
+.xfce4-panel menubar > menuitem {
   background-color: transparent;
   background-image: none;
   border: none;
+  border-bottom: none;
   border-radius: 7px;
   color: #F4F4F7;
-  padding: 0 8px;
-  margin: 3px 2px;
   box-shadow: none;
+  outline: none;
 }
+.xfce4-panel button { padding: 0 7px; margin: 3px 2px; }
 .xfce4-panel button:hover { background-color: rgba(255, 255, 255, 0.09); color: #FFFFFF; }
-#whiskermenu-button { padding: 0 10px; margin: 3px 8px 3px 8px; border-radius: 8px; border: none; box-shadow: none; }
-#whiskermenu-button:checked, #whiskermenu-button:active { background-color: rgba(255, 255, 255, 0.10); box-shadow: none; }
-.xfce4-panel .tasklist button { color: #A1A1B2; min-width: 185px; padding: 0 12px; margin: 3px 4px; border-radius: 7px; border: none; box-shadow: none; }
-.xfce4-panel .tasklist button:checked { background-color: #22222C; color: #F4F4F7; border: none; box-shadow: inset 0 -2px 0 #FF2A35; }
+#whiskermenu-button { padding: 0 10px; margin: 3px 8px; border-radius: 8px; }
+#whiskermenu-button:checked, #whiskermenu-button:active { background-color: rgba(255, 255, 255, 0.10); }
+.xfce4-panel .tasklist button { color: #A1A1B2; min-width: 185px; padding: 0 12px; margin: 3px 4px; border-radius: 7px; }
+.xfce4-panel .tasklist button:checked {
+  background-color: #22222C;
+  color: #F4F4F7;
+  box-shadow: inset 0 -2px 0 #FF2A35;
+}
 
-/* Icone volume barree relevee a #E4E4EC comme la cloche + ecart 6px entre pilules + marge 8px droite (Point 2) */
 #pulseaudio-button, #xfce4-notification-plugin, #sn-button {
-  padding: 0 7px;
+  padding: 0 6px;
   margin: 3px 2px;
   color: #E4E4EC;
 }
-#pulseaudio-button image, #pulseaudio-button *, #xfce4-notification-plugin image {
-  color: #E4E4EC;
-  opacity: 1.0;
-  -gtk-icon-effect: none;
-}
-#clock-button {
+/* Pilules horloge & utilisateur : 11-12px de marge horizontale mesuree (Point 7) */
+.xfce4-panel #clock-button {
   font-weight: 600;
-  background-color: rgba(255, 255, 255, 0.06);
+  background-color: rgba(255, 255, 255, 0.07);
   border-radius: 7px;
   padding: 0 12px;
   margin: 4px 6px 4px 8px;
 }
-#actions-button {
+.xfce4-panel #clock-button label {
+  padding: 0 11px;
+}
+.xfce4-panel #actions-button {
   font-weight: 600;
-  background-color: rgba(255, 255, 255, 0.06);
+  background-color: rgba(255, 255, 255, 0.07);
   border-radius: 7px;
   padding: 0 12px;
   margin: 4px 8px 4px 0px;
 }
+.xfce4-panel #actions-button label {
+  padding: 0 11px;
+}
 
-/* ---- Dock inferieur a VRAIS coins arrondis 16px (Point 1) ---- */
-/* Fenetre externe 100% transparente RGBA, conteneur interne arrondi 16px! */
+/* ---- Dock inferieur visible #1C1C22 + bordure 1px + coins 16px (Point 5) ---- */
 window.xfce4-panel.floating,
 .xfce4-panel.floating,
 .xfce4-panel.floating.background,
@@ -2427,13 +2445,16 @@ window.xfce4-panel.floating,
   background-color: transparent;
   background-image: none;
   border: none;
+  border-bottom: none;
   box-shadow: none;
 }
+.xfce4-panel.floating > *,
+.xfce4-panel.floating > widget,
 .xfce4-panel.floating > box,
-.xfce4-panel.floating box.horizontal,
-#XfcePanelWindow.floating > box {
-  background-color: rgba(18, 18, 24, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.10);
+#XfcePanelWindow.floating > * {
+  background-color: #1C1C22;
+  background-image: none;
+  border: 1px solid #383846;
   border-radius: 16px;
   padding: 4px 10px;
   margin: 0;
@@ -2448,20 +2469,21 @@ window.xfce4-panel.floating,
   box-shadow: inset 0 -2px 0 #FF2A35;
 }
 
-/* ---- Menu Whisker (Points 3 & 4: avatar 30px centre, marges bas & droite) ---- */
+/* ---- Menu Whisker (Points 11, 12, 13) ---- */
 #whiskermenu-window, .whiskermenu, window.whiskermenu {
   background-color: #141418;
   color: #F4F4F7;
   border: 1px solid #2C2C38;
   border-radius: 14px;
 }
+#whiskermenu-window * {
+  outline: none;
+  outline-style: none;
+  outline-width: 0;
+}
 #whiskermenu-window > frame > border,
 #whiskermenu-window > box {
-  padding: 6px 10px 12px 10px;
-}
-#whiskermenu-window image {
-  min-width: 28px;
-  min-height: 28px;
+  padding: 8px 12px 12px 12px;
 }
 #whiskermenu-window entry {
   background-color: #1D1D25;
@@ -2493,17 +2515,24 @@ window.xfce4-panel.floating,
 }
 #whiskermenu-window scrolledwindow {
   margin-right: 10px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
+  border: none;
 }
+/* Point 12: 10-12px entre icones et texte; Point 11: zero trait pointille sous le dernier element */
 #whiskermenu-window treeview.view, #whiskermenu-window iconview {
   background-color: #141418;
   color: #F4F4F7;
+  -GtkTreeView-horizontal-separator: 12;
+  -GtkTreeView-vertical-separator: 4;
+  border: none;
+  outline: none;
 }
 #whiskermenu-window treeview.view:selected,
 #whiskermenu-window treeview.view:hover {
   background-color: #1E1E28;
   color: #F4F4F7;
   box-shadow: inset 2px 0 0 #FF2A35;
+  outline: none;
 }
 
 /* ---- Icones du bureau ---- */
@@ -2518,12 +2547,23 @@ XfdesktopIconView.view, .xfdesktop-icon-view.view {
   border-radius: 10px;
 }
 
-/* ---- xfce4-terminal : VRAI padding interne 14px 16px (Point 5) ---- */
+/* ---- xfce4-terminal : padding 14px 16px + zero trait pointille (Point 14) ---- */
+.xfce4-terminal,
+.xfce4-terminal *,
+.xfce4-terminal notebook,
+.xfce4-terminal notebook header,
+.xfce4-terminal notebook stack {
+  border: none;
+  outline: none;
+  box-shadow: none;
+}
 VteTerminal, TerminalScreen, vte-terminal, .xfce4-terminal vte-terminal {
   padding: 14px 16px 14px 16px;
+  border: none;
+  outline: none;
 }
 
-/* ---- LightDM GTK Greeter (Points 8, 9, 10) ---- */
+/* ---- LightDM GTK Greeter : CARTE UNIQUE 4 coins arrondis + AVATAR TRANSPARENT (Points 1 & 2) ---- */
 .lightdm-gtk-greeter #panel_window {
   background-color: rgba(14, 14, 18, 0.88);
   color: #F4F4F7;
@@ -2546,21 +2586,42 @@ VteTerminal, TerminalScreen, vte-terminal, .xfce4-terminal vte-terminal {
   color: #FFFFFF;
   box-shadow: inset 0 -2px 0 #FF2A35;
 }
+/* Carte unique: fond, bordure continue, 4 coins arrondis 16px, AUCUN second bloc ni filet! */
 .lightdm-gtk-greeter #login_window {
-  background-color: rgba(20, 20, 24, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background-color: #141418;
+  border: 1px solid #2C2C38;
   border-radius: 16px;
   background-image: url("/usr/share/agentic-os/greeter-entete.png");
   background-repeat: no-repeat;
-  background-position: center 22px;
+  background-position: center 24px;
   box-shadow: 0 22px 56px rgba(0, 0, 0, 0.72);
+  padding: 0;
 }
-.lightdm-gtk-greeter #login_window #content_frame { padding: 82px 30px 20px 30px; }
+.lightdm-gtk-greeter #login_window > box,
+.lightdm-gtk-greeter #login_window frame,
+.lightdm-gtk-greeter #login_window frame > border,
+.lightdm-gtk-greeter #login_window #content_frame,
 .lightdm-gtk-greeter #login_window #buttonbox_frame {
-  padding: 14px 30px 24px 30px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
 }
-/* Champ mot de passe neutre (Point 9: aucune bordure rouge au repos ni au focus!) */
+.lightdm-gtk-greeter #login_window #content_frame {
+  padding: 86px 30px 18px 30px;
+}
+.lightdm-gtk-greeter #login_window #buttonbox_frame {
+  padding: 0 30px 26px 30px;
+}
+/* Point 2: avatar sans carre plus clair autour du cadre arrondi */
+.lightdm-gtk-greeter #user_image,
+.lightdm-gtk-greeter #user_image_border {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+}
 .lightdm-gtk-greeter #login_window entry {
   background-color: #0E0E12;
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -2575,7 +2636,6 @@ VteTerminal, TerminalScreen, vte-terminal, .xfce4-terminal vte-terminal {
   border-color: rgba(255, 255, 255, 0.32);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
-/* Bouton Se connecter pleine largeur interieure de la carte (Point 10) */
 .lightdm-gtk-greeter #login_window #login_button {
   background-color: #FF2A35;
   background-image: none;
@@ -2588,19 +2648,15 @@ VteTerminal, TerminalScreen, vte-terminal, .xfce4-terminal vte-terminal {
 }
 .lightdm-gtk-greeter #login_window #login_button:hover { background-color: #FF4550; border-color: #FF4550; }
 
-
-/* Dock panel-2 : fond externe transparent RGBA, boite interne arrondie 16px */
-.xfce4-panel#panel-2,
-window#XfcePanelWindow.xfce4-panel.floating {
+.lightdm-gtk-greeter #login_window separator {
   background-color: transparent;
-  background-image: none;
-  border: none;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
 }
-.xfce4-panel#panel-2 > box,
-.xfce4-panel#panel-2 > widget,
-window#XfcePanelWindow.xfce4-panel.floating > box {
-  background-color: rgba(18, 18, 24, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 16px;
-  padding: 4px 10px;
+#whiskermenu-window .profile-picture,
+#whiskermenu-window #profile-picture {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
 }

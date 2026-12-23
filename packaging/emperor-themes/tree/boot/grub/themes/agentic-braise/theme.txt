@@ -1,8 +1,8 @@
-# Agentic OS - theme GRUB Braise (Design Systeme Dark unifie r3)
+# Agentic OS - theme GRUB Braise (Design Systeme Dark r4)
 desktop-image: "background.jpg"
 desktop-color: "#141418"
 title-text: ""
-terminal-font: "Montserrat Regular 16"
+terminal-font: "Montserrat Medium 16"
 terminal-box: "terminal_*.png"
 
 + image {
@@ -18,7 +18,7 @@ terminal-box: "terminal_*.png"
   top = 408
   width = 48%
   height = 280
-  item_font = "Montserrat Regular 22"
+  item_font = "Montserrat Medium 22"
   item_color = "#D0D0DE"
   selected_item_color = "#FFFFFF"
   selected_item_pixmap_style = "select_*.png"
@@ -37,7 +37,7 @@ terminal-box: "terminal_*.png"
   width = 100%
   align = "center"
   color = "#E8E8F2"
-  font = "Montserrat Regular 16"
+  font = "Montserrat Medium 16"
   text = "Démarrage automatique dans %d s"
 }
 
@@ -47,6 +47,6 @@ terminal-box: "terminal_*.png"
   width = 100%
   align = "center"
   color = "#C8C8D4"
-  font = "Montserrat Regular 16"
+  font = "Montserrat Medium 16"
   text = "Flèches : choisir  ·  Entrée : démarrer  ·  e : modifier  ·  c : ligne de commande"
 }

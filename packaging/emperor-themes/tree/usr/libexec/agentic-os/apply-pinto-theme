@@ -108,12 +108,9 @@ cat > "$XML/xfce4-panel.xml" <<'EOF'
       <property name="length" type="double" value="1"/>
       <property name="length-adjust" type="bool" value="true"/>
       <property name="position-locked" type="bool" value="true"/>
-      <property name="size" type="uint" value="56"/>
+      <property name="size" type="uint" value="58"/>
       <property name="icon-size" type="uint" value="38"/>
-      <property name="background-style" type="uint" value="1"/>
-      <property name="background-rgba" type="array">
-        <value type="double" value="0.0"/><value type="double" value="0.0"/><value type="double" value="0.0"/><value type="double" value="0.0"/>
-      </property>
+      <property name="background-style" type="uint" value="0"/>
       <property name="plugin-ids" type="array">
         <value type="int" value="11"/><value type="int" value="12"/><value type="int" value="13"/><value type="int" value="14"/>
         <value type="int" value="15"/><value type="int" value="16"/><value type="int" value="17"/>
@@ -193,7 +190,7 @@ position-categories-alternate=false
 position-profile-alternate=false
 profile-shape=0
 menu-width=610
-menu-height=436
+menu-height=520
 menu-opacity=100
 command-settings=xfce4-settings-manager
 show-command-settings=true
@@ -336,3 +333,10 @@ VteTerminal, TerminalScreen, vte-terminal {
   padding: 14px 16px 14px 16px;
 }
 EOF
+
+# Description courte FR pour Gestionnaire de parametres + clavier FR systeme (Bello r4)
+if [[ -f "$ROOT/usr/share/applications/xfce-settings-manager.desktop" ]]; then
+  sed -i 's/^Comment\[fr\]=.*/Comment[fr]=Régler le système/' "$ROOT/usr/share/applications/xfce-settings-manager.desktop"
+fi
+mkdir -p "$ROOT/etc/default"
+printf 'XKBMODEL="pc105"\nXKBLAYOUT="fr"\nXKBVARIANT=""\nXKBOPTIONS=""\n' > "$ROOT/etc/default/keyboard"
