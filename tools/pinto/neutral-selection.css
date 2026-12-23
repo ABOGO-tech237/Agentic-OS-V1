@@ -1,4 +1,4 @@
-/* ---- Selection neutre, sans trait d'accent (demande d'Emmanuel) ---- */
+/* ---- Selection neutre, sans trait d'accent ---- */
 @define-color theme_selected_bg_color #2A2A33;
 @define-color theme_unfocused_selected_bg_color #2A2A33;
 @define-color theme_selected_fg_color #F4F4F7;
@@ -219,4 +219,104 @@ switch slider:disabled {
 *:link:backdrop, *:link:visited:backdrop, button:link:backdrop, button:visited:backdrop,
 button:link > label:backdrop, button:visited > label:backdrop {
   color: #6fa4dc;
+}
+
+/* ---- ds-r5 : finitions ---- */
+/* Thunar : les fleches de defilement de la barre de chemin sont des boutons GtkPathBar ;
+   inactifs, ils restent dessines comme des cases vides. On les masque sans reserver de place. */
+.path-bar button.slider-button:disabled {
+  opacity: 0;
+  min-width: 0;
+  padding-left: 0;
+  padding-right: 0;
+  margin-left: 0;
+  margin-right: 0;
+  border-color: transparent;
+  background-color: transparent;
+  background-image: none;
+}
+
+/* Bureau : fond sombre a 60 % derriere les libelles, lisibles sur les photos claires. */
+XfdesktopIconView.view .label,
+.xfdesktop-icon-view.view .label {
+  background-color: rgba(20, 20, 24, 0.60);
+  border-radius: 3px;
+  padding: 1px 4px;
+  color: #F4F4F7;
+  text-shadow: none;
+}
+XfdesktopIconView.view .label:selected,
+.xfdesktop-icon-view.view .label:selected {
+  background-color: #2A2A33;
+  color: #F4F4F7;
+}
+
+/* Connexion : texte #141418 sur #FF2A35 (contraste 4,93:1) ; survol #FF4550 (5,44:1). */
+.lightdm-gtk-greeter #login_window button#login_button,
+.lightdm-gtk-greeter #login_window button#login_button:focus,
+.lightdm-gtk-greeter #login_window button#login_button:backdrop,
+.lightdm-gtk-greeter #login_window button#login_button.suggested-action,
+.lightdm-gtk-greeter #login_window button#login_button:hover,
+.lightdm-gtk-greeter #login_window button#login_button:active,
+.lightdm-gtk-greeter #login_window #login_button,
+.lightdm-gtk-greeter #login_window #login_button label {
+  color: #141418;
+}
+.lightdm-gtk-greeter #login_window button#login_button:disabled,
+.lightdm-gtk-greeter #login_window button#login_button:disabled label {
+  color: rgba(20, 20, 24, 0.55);
+}
+
+/* Menus : separateurs #2C2C38, visibles sur le fond #141418 des menus. */
+menu separator, .menu separator, .context-menu separator,
+#whiskermenu-window separator, menu menuitem separator {
+  background-color: #2C2C38;
+  background-image: none;
+  color: #2C2C38;
+  min-height: 1px;
+}
+
+/* GtkPathBar nomme ses fleches de defilement up_slider_button / down_slider_button (nom de widget, pas classe). */
+.path-bar button#up_slider_button:disabled,
+.path-bar button#down_slider_button:disabled,
+.path-bar #up_slider_button:disabled,
+.path-bar #down_slider_button:disabled {
+  opacity: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border-width: 0;
+  border-color: transparent;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+}
+
+/* ThunarLocationButtons donne a ses deux fleches de defilement les classes location-button et
+   path-bar-button ; inactives, elles restent dessinees en cases vides. */
+.path-bar button.location-button:disabled,
+.path-bar button.path-bar-button:disabled {
+  opacity: 0;
+  border-color: transparent;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+}
+.path-bar button.location-button:disabled image,
+.path-bar button.path-bar-button:disabled image {
+  opacity: 0;
+}
+
+/* Thunar : les fleches de la barre de chemin n'ont pas la classe slider-button ; le padding
+   horizontal des boutons (10 px) et des images (4 px) depasse leur largeur (~25 px) et l'icone
+   n'est plus dessinee. Seuls les boutons sans libelle (fleches, crayon) sont vises. */
+.path-bar button.location-button:not(.text-button),
+.path-bar button.path-bar-button:not(.text-button) {
+  padding-left: 0;
+  padding-right: 0;
+}
+.path-bar button.location-button:not(.text-button) image,
+.path-bar button.path-bar-button:not(.text-button) image {
+  padding-left: 0;
+  padding-right: 0;
 }
