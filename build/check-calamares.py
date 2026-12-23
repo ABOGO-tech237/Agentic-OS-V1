@@ -20,6 +20,9 @@ usage : check-calamares.py ROOT VERSION_ISO [DOSSIER_MODULES_CALAMARES]
 - mount.conf n'a pas les montages /proc, /sys, /dev, /run et efivarfs ;
 - machineid.conf ne demande pas la création de /etc/machine-id.
 - fstab.conf est absent, ou laisse /tmp en tmpfs sur SSD.
+- /etc/systemd/system/tmp.mount n'est pas un lien vers /dev/null : systemd
+  active tmp.mount par défaut (lien dans local-fs.target.wants), et /tmp
+  serait alors en tmpfs malgré fstab.conf.
 Les modules sont cherchés par défaut sous ROOT/usr/lib/*/calamares/modules.
 """
 import glob
@@ -307,6 +310,8 @@ def main():
     if not seen:
         err("settings.conf : séquence vide")
 
+    check_tmp_mount(p("etc/systemd/system/tmp.mount"))
+
     for phase, item in seen:
         if "@" in item:
             module, ident = item.split("@", 1)
@@ -469,6 +474,11 @@ def check_fstab(path):
         err("fstab.conf : tmpOptions.ssd.tmpfs doit valoir false pour garder /tmp sur le disque")
     if not isinstance(default, dict) or default.get("tmpfs") is not False:
         err("fstab.conf : tmpOptions.default.tmpfs doit valoir false")
+
+
+def check_tmp_mount(path):
+    if not os.path.islink(path) or os.readlink(path) != "/dev/null":
+        err("/etc/systemd/system/tmp.mount doit être un lien vers /dev/null (tmp.mount masqué), sinon /tmp est en tmpfs")
 
 
 def check_machineid(path):
