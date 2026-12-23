@@ -44,6 +44,12 @@ build_one() {
     cp "$src/debian/postinst" "$pkgroot/DEBIAN/postinst"
     chmod 755 "$pkgroot/DEBIAN/postinst"
   fi
+  for script in preinst postrm prerm; do
+    if [[ -f "$src/debian/$script" ]]; then
+      cp "$src/debian/$script" "$pkgroot/DEBIAN/$script"
+      chmod 755 "$pkgroot/DEBIAN/$script"
+    fi
+  done
   if [[ -f "$src/debian/conffiles" ]]; then
     cp "$src/debian/conffiles" "$pkgroot/DEBIAN/conffiles"
     chmod 644 "$pkgroot/DEBIAN/conffiles"
