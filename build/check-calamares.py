@@ -33,9 +33,18 @@ usage : check-calamares.py ROOT VERSION_ISO [DOSSIER_MODULES_CALAMARES]
 - /etc/systemd/system/tmp.mount n'est pas un lien vers /dev/null : systemd
   active tmp.mount par défaut (lien dans local-fs.target.wants), et /tmp
   serait alors en tmpfs malgré fstab.conf.
+- le nettoyage du live est absent ou mal placé : instance shellprocess@cleanup
+  déclarée, après unpackfs et shellprocess@whiteouts, avant users et
+  initramfs, exécutée dans la cible (dontChroot: false), sans « - » devant
+  la commande ; script /usr/libexec/agentic-os/cleanup-live-target présent et
+  exécutable, dont la liste ALLOWED est exactement casper, calamares,
+  calamares-data, libcalamares3.3, libcalamaresui3.3 et xubuntu-live-settings ;
+  aucun autoremove ni module packages dans la séquence ou le script ;
+  emperor-config ne dépend pas de calamares, et calamares est installé.
 Les modules sont cherchés par défaut sous ROOT/usr/lib/*/calamares/modules.
 """
 import glob
+import re
 import os
 import sys
 
@@ -331,6 +340,7 @@ def main():
         err("settings.conf : séquence vide")
 
     check_tmp_mount(p("etc/systemd/system/tmp.mount"))
+    check_cleanup(root, settings, seen)
 
     exec_items = []
     for step in sequence:
@@ -685,6 +695,96 @@ def check_fstab(path):
         err("fstab.conf : tmpOptions.ssd.tmpfs doit valoir false pour garder /tmp sur le disque")
     if not isinstance(default, dict) or default.get("tmpfs") is not False:
         err("fstab.conf : tmpOptions.default.tmpfs doit valoir false")
+
+
+CLEANUP_ALLOWED = {"casper", "calamares", "calamares-data", "libcalamares3.3",
+                   "libcalamaresui3.3", "xubuntu-live-settings"}
+
+
+def check_cleanup(root, settings, seen):
+    def p(rel):
+        return os.path.join(root, rel.lstrip("/"))
+
+    execs = [item for phase, item in seen if phase == "exec"]
+    name = "shellprocess@cleanup"
+    if name not in execs:
+        err("settings.conf : shellprocess@cleanup absent de la séquence exec")
+        return
+    pos = execs.index(name)
+    for before in ("unpackfs", "shellprocess@whiteouts"):
+        if before not in execs or execs.index(before) > pos:
+            err(f"settings.conf : {name} doit venir après {before}")
+    for after in ("users", "initramfs"):
+        idx = [i for i, item in enumerate(execs) if item == after or item.startswith(after + "@")]
+        if idx and min(idx) < pos:
+            err(f"settings.conf : {name} doit venir avant {after}")
+    if any(item == "packages" or item.startswith("packages@") for _, item in seen):
+        err("settings.conf : le module packages est présent (il lance autoremove)")
+
+    inst = None
+    for i in settings.get("instances") or []:
+        if isinstance(i, dict) and i.get("module") == "shellprocess" and str(i.get("id")) == "cleanup":
+            inst = i
+    conf_name = (inst or {}).get("config") or "shellprocess.conf"
+    conf_path = p(f"etc/calamares/modules/{conf_name}")
+    conf = load_yaml(conf_path) if os.path.isfile(conf_path) else None
+    if not isinstance(conf, dict):
+        err(f"configuration absente ou illisible pour {name} : {conf_name}")
+    else:
+        if conf.get("dontChroot", False) is not False:
+            err(f"{conf_name} : dontChroot doit être false (exécution dans la cible)")
+        script = conf.get("script")
+        cmds = script if isinstance(script, list) else [script]
+        cmds = [str(c) for c in cmds if c is not None]
+        if not any("cleanup-live-target" in c for c in cmds):
+            err(f"{conf_name} : le script cleanup-live-target n'est pas appelé")
+        for c in cmds:
+            if c.lstrip().startswith("-"):
+                err(f"{conf_name} : commande précédée de « - », un échec serait ignoré : {c}")
+            if "autoremove" in c:
+                err(f"{conf_name} : autoremove interdit")
+
+    sp = p("usr/libexec/agentic-os/cleanup-live-target")
+    if not os.path.isfile(sp):
+        err("script de nettoyage absent : /usr/libexec/agentic-os/cleanup-live-target")
+    else:
+        if not os.access(sp, os.X_OK):
+            err("script de nettoyage non exécutable : /usr/libexec/agentic-os/cleanup-live-target")
+        text = open(sp, encoding="utf-8").read()
+        m = re.search(r'^ALLOWED=\(([^)]*)\)', text, re.M)
+        allowed = set(m.group(1).split()) if m else set()
+        if allowed != CLEANUP_ALLOWED:
+            err("cleanup-live-target : la liste ALLOWED doit être exactement "
+                + ", ".join(sorted(CLEANUP_ALLOWED)) + f" (lue : {', '.join(sorted(allowed)) or 'aucune'})")
+        for line in text.splitlines():
+            s = line.strip()
+            if s.startswith("#"):
+                continue
+            if re.search(r"""(^|[\s"'])(--auto-remove|autoremove)([\s"']|$)""", s) and "--no-auto-remove" not in s:
+                err(f"cleanup-live-target : autoremove interdit : {s}")
+            if (re.search(r'(^|[\s;(])apt-get\s', s) or "APT[@]" in s) \
+                    and re.search(r'\sremove(\s|$)', s) and "--no-auto-remove" not in s:
+                err(f"cleanup-live-target : retrait sans --no-auto-remove : {s}")
+
+    status = p("var/lib/dpkg/status")
+    if os.path.isfile(status):
+        pkgs = {}
+        for para in open(status, encoding="utf-8", errors="replace").read().split("\n\n"):
+            d = {}
+            for line in para.splitlines():
+                if ":" in line and not line.startswith(" "):
+                    k, v = line.split(":", 1)
+                    d[k] = v.strip()
+            if "Package" in d:
+                pkgs[d["Package"]] = d
+        ec = pkgs.get("emperor-config")
+        if ec is not None:
+            deps = " ".join(ec.get(k, "") for k in ("Depends", "Pre-Depends", "Recommends"))
+            if re.search(r'(^|[\s,|])calamares([\s,|(]|$)', deps):
+                err("emperor-config dépend encore de calamares : son retrait emporterait emperor-config")
+        cal = pkgs.get("calamares")
+        if cal is None or "installed" not in cal.get("Status", "") or "not-installed" in cal.get("Status", ""):
+            err("calamares n'est pas installé dans le système live")
 
 
 def check_tmp_mount(path):
