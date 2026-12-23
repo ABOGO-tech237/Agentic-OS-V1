@@ -51,7 +51,8 @@ Source: https://commons.wikimedia.org/wiki/File:Ada_Bridge_pylon_(Sava_river,_Be
 Comment: Titre d'origine : « Ada Bridge pylon (Sava river, Belgrade) », 4608x3456,
  prise le 2021-08-01 (Olympus E-M1).
  Modifications : recadrage 16:9 (4608x2592, depuis y=600), réduction Lanczos en
- 1920x1080, réencodage JPEG progressif. Aucun autre effet.
+ 1920x1080, bords gauche et droit assombris pour la lisibilité des icônes,
+ réencodage JPEG progressif.
 
 Files: usr/share/backgrounds/agentic-os/eruption-de-nuit.jpg
 Copyright: 2021 incidencematrix (https://www.flickr.com/people/114641806@N08)

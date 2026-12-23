@@ -83,7 +83,7 @@ headerbar, .titlebar {
 .xfdesktop-icon-view.view:active, XfdesktopIconView.view:active,
 .xfdesktop-icon-view.view:selected, XfdesktopIconView.view:selected {
   background-color: #2A2A33;
-  border-radius: 10px;
+  border-radius: 3px;
   box-shadow: none;
 }
 XfdesktopIconView.view .label:selected { background-color: #2A2A33; color: #F4F4F7; box-shadow: none; }
@@ -108,3 +108,92 @@ XfdesktopIconView.view .label:selected { background-color: #2A2A33; color: #F4F4
   outline-color: rgba(255, 255, 255, 0.38);
 }
 button:focus-visible, .view:focus-visible, treeview.view:focus-visible, row:focus-visible, menuitem:focus-visible { outline-color: rgba(255, 255, 255, 0.38); }
+
+/* ---- Point D : aucun trait pointille undershoot/overshoot ---- */
+scrolledwindow undershoot.top, scrolledwindow undershoot.bottom,
+scrolledwindow undershoot.left, scrolledwindow undershoot.right,
+scrolledwindow overshoot.top, scrolledwindow overshoot.bottom,
+scrolledwindow overshoot.left, scrolledwindow overshoot.right {
+  background-image: none;
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+/* ---- LightDM : boite classique du greeter (coins 3 px, bordure 1 px #2C2C38, sans grande ombre) ---- */
+.lightdm-gtk-greeter #login_window {
+  border: 1px solid #2C2C38;
+  border-radius: 3px;
+  box-shadow: none;
+}
+/* Le degrade vient de la regle de base "button#login_button" (gtk.css l.2147, specificite superieure
+   a "#login_button") : on la neutralise avec la meme specificite. Taille normale, a droite. */
+.lightdm-gtk-greeter #login_window button#login_button,
+.lightdm-gtk-greeter #login_window button#login_button:focus,
+.lightdm-gtk-greeter #login_window button#login_button:backdrop,
+.lightdm-gtk-greeter #login_window button#login_button.suggested-action {
+  background-color: #FF2A35;
+  background-image: none;
+  border: 1px solid #FF2A35;
+  border-radius: 3px;
+  color: #FFFFFF;
+  box-shadow: none;
+  padding: 5px 16px;
+  min-width: 0;
+  min-height: 0;
+}
+.lightdm-gtk-greeter #login_window button#login_button:hover,
+.lightdm-gtk-greeter #login_window button#login_button:active {
+  background-color: #FF4550;
+  background-image: none;
+  border-color: #FF4550;
+}
+
+/* ---- Restes de la base Greybird : aplats, 3 px, aucun rouge hors action et progression ---- */
+.info, .info:backdrop, .question, .question:backdrop,
+infobar.info > revealer > box, infobar.question > revealer > box {
+  background-color: #22222C;
+  background-image: none;
+  color: #F4F4F7;
+}
+.info button, .info button:backdrop, .question button, .question button:backdrop {
+  background-color: #2A2A33;
+  background-image: none;
+  border-color: #3A3A48;
+  color: #F4F4F7;
+}
+calendar:selected, calendar:selected:focus, calendar:selected:backdrop {
+  background-color: #3A3A48;
+  background-image: none;
+  color: #FFFFFF;
+  border-radius: 3px;
+}
+spinbutton:focus:not(.vertical), entry:focus,
+treeview entry:focus, treeview entry.flat:focus {
+  border-color: #6A6A7C;
+  box-shadow: none;
+}
+.xfce4-panel.background .tasklist button:hover,
+.xfce4-panel.background .tasklist button:active,
+.xfce4-panel.background .tasklist button:checked,
+.xfce4-panel.background .tasklist button:active:hover,
+.xfce4-panel.background .tasklist button:checked:hover {
+  background-color: #2A2A33;
+  background-image: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+wnck-pager:selected, wnck-pager:hover { background-color: #3A3A48; }
+popover.emoji-picker .emoji :hover, popover.emoji-completion .emoji:hover { background: #2A2A33; }
+button.emoji-section:checked { border-color: #6A6A7C; }
+progressbar progress, scale highlight, treeview.view.progressbar {
+  background-color: #FF2A35;
+  background-image: none;
+  border-color: #FF2A35;
+  box-shadow: none;
+}
+switch:checked { background-color: #FF2A35; background-image: none; }
+tooltip, tooltip.background, tooltip.csd decoration, popover.background,
+menu, .menu, .context-menu, .csd menu decoration { border-radius: 3px; }
+XfdesktopIconView.view, XfdesktopIconView.view:active, XfdesktopIconView.view:selected,
+.xfdesktop-icon-view.view:active, .xfdesktop-icon-view.view:selected { border-radius: 3px; }

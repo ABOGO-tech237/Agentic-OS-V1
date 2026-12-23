@@ -2831,3 +2831,52 @@ scrolledwindow overshoot.left, scrolledwindow overshoot.right {
   background-image: none;
   border-color: #FF4550;
 }
+
+/* ---- Restes de la base Greybird : aplats, 3 px, aucun rouge hors action et progression ---- */
+.info, .info:backdrop, .question, .question:backdrop,
+infobar.info > revealer > box, infobar.question > revealer > box {
+  background-color: #22222C;
+  background-image: none;
+  color: #F4F4F7;
+}
+.info button, .info button:backdrop, .question button, .question button:backdrop {
+  background-color: #2A2A33;
+  background-image: none;
+  border-color: #3A3A48;
+  color: #F4F4F7;
+}
+calendar:selected, calendar:selected:focus, calendar:selected:backdrop {
+  background-color: #3A3A48;
+  background-image: none;
+  color: #FFFFFF;
+  border-radius: 3px;
+}
+spinbutton:focus:not(.vertical), entry:focus,
+treeview entry:focus, treeview entry.flat:focus {
+  border-color: #6A6A7C;
+  box-shadow: none;
+}
+.xfce4-panel.background .tasklist button:hover,
+.xfce4-panel.background .tasklist button:active,
+.xfce4-panel.background .tasklist button:checked,
+.xfce4-panel.background .tasklist button:active:hover,
+.xfce4-panel.background .tasklist button:checked:hover {
+  background-color: #2A2A33;
+  background-image: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+wnck-pager:selected, wnck-pager:hover { background-color: #3A3A48; }
+popover.emoji-picker .emoji :hover, popover.emoji-completion .emoji:hover { background: #2A2A33; }
+button.emoji-section:checked { border-color: #6A6A7C; }
+progressbar progress, scale highlight, treeview.view.progressbar {
+  background-color: #FF2A35;
+  background-image: none;
+  border-color: #FF2A35;
+  box-shadow: none;
+}
+switch:checked { background-color: #FF2A35; background-image: none; }
+tooltip, tooltip.background, tooltip.csd decoration, popover.background,
+menu, .menu, .context-menu, .csd menu decoration { border-radius: 3px; }
+XfdesktopIconView.view, XfdesktopIconView.view:active, XfdesktopIconView.view:selected,
+.xfdesktop-icon-view.view:active, .xfdesktop-icon-view.view:selected { border-radius: 3px; }
