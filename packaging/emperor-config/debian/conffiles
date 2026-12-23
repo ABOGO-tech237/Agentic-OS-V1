@@ -13,3 +13,4 @@
 /etc/calamares/modules/mount.conf
 /etc/calamares/modules/machineid.conf
 /etc/calamares/modules/fstab.conf
+/etc/xdg/autostart/agentic-os-live-screen.desktop
