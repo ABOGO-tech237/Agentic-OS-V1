@@ -6,7 +6,7 @@ desktop-image-v-align: "top"
 desktop-image-h-align: "center"
 desktop-color: "#07060B"
 title-text: ""
-terminal-font: "Montserrat Medium 16"
+terminal-font: "Montserrat Medium 16 Regular 16"
 terminal-box: "terminal_*.png"
 
 + image {
@@ -18,16 +18,17 @@ terminal-box: "terminal_*.png"
 }
 
 + boot_menu {
-  left = 50%-240
+  left = 50%-300
   top = 100%-356
-  width = 480
+  width = 600
   height = 280
-  item_font = "Montserrat Medium 22"
+  item_font = "Montserrat SemiBold 22 Regular 22"
   item_color = "#D0D0DE"
   selected_item_color = "#FFFFFF"
   selected_item_pixmap_style = "select_*.png"
   item_height = 46
-  item_padding = 14
+  item_padding = 22
+  item_icon_space = 11
   item_spacing = 8
   icon_width = 0
   icon_height = 0
@@ -41,7 +42,7 @@ terminal-box: "terminal_*.png"
   width = 100%
   align = "center"
   color = "#E8E8F2"
-  font = "Montserrat Medium 16"
+  font = "Montserrat Medium 16 Regular 16"
   text = "Démarrage automatique dans %d s"
 }
 
@@ -51,6 +52,6 @@ terminal-box: "terminal_*.png"
   width = 100%
   align = "center"
   color = "#C8C8D4"
-  font = "Montserrat Medium 16"
+  font = "Montserrat Medium 16 Regular 16"
   text = "Flèches : choisir  ·  Entrée : démarrer  ·  e : modifier  ·  c : ligne de commande"
 }
