@@ -1,0 +1,12 @@
+PRETTY_NAME="Agentic OS"
+NAME="Agentic OS"
+VERSION_ID="26.04"
+VERSION="26.04 LTS (Resolute Raccoon)"
+VERSION_CODENAME=resolute
+ID=ubuntu
+ID_LIKE=debian
+HOME_URL="https://github.com/ABOGO-tech237/Agentic-OS-V1"
+SUPPORT_URL="https://github.com/ABOGO-tech237/Agentic-OS-V1/issues"
+BUG_REPORT_URL="https://github.com/ABOGO-tech237/Agentic-OS-V1/issues"
+UBUNTU_CODENAME=resolute
+LOGO=agentic-os

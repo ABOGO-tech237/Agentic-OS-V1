@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Construit les quatre paquets emperor-* à partir de packaging/.
+# Construit les quatre paquets emperor-* et agentic-os-identity à partir de packaging/.
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -71,6 +71,24 @@ build_one() {
     ln -sfn ../agentic-os-cursor-setup.timer \
       "$pkgroot/usr/lib/systemd/system/timers.target.wants/agentic-os-cursor-setup.timer"
     write_brand_pngs "$pkgroot/usr/share/calamares/branding/agentic"
+    # Version affichée par Calamares = version de l'ISO (AGENTIC_VERSION,
+    # défini dans build-iso.sh ; même valeur par défaut hors build-iso.sh).
+    python3 - "$pkgroot/usr/share/calamares/branding/agentic/branding.desc" "${AGENTIC_VERSION:-0.3.0-lotC}" <<'PYVER'
+import re, sys
+path, version = sys.argv[1], sys.argv[2]
+if not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+~-]*", version):
+    sys.exit(f"version ISO invalide pour branding.desc : {version!r}")
+text = open(path, encoding="utf-8").read()
+for key in ("version", "shortVersion"):
+    text, n = re.subn(rf'^(  {key}: ).*$', lambda m: m.group(1) + f'"{version}"', text, flags=re.M)
+    if n != 1:
+        sys.exit(f"branding.desc : clé {key} trouvée {n} fois")
+for key in ("versionedName", "shortVersionedName"):
+    text, n = re.subn(rf'^(  {key}: )"([^"]*?) ?[0-9][^"]*"$', lambda m: m.group(1) + f'"{m.group(2)} {version}"', text, flags=re.M)
+    if n != 1:
+        sys.exit(f"branding.desc : clé {key} trouvée {n} fois")
+open(path, "w", encoding="utf-8").write(text)
+PYVER
   fi
   (
     cd "$pkgroot"
@@ -96,12 +114,15 @@ for src in "$REPO_ROOT"/packaging/emperor-*; do
   fi
   build_one "$src"
 done
+# Identité « Agentic OS » (os-release, lsb-release, issue, GRUB, logo hicolor).
+build_one "$REPO_ROOT/packaging/agentic-os-identity"
 
 expected=(emperor-menu emperor-themes emperor-config emperor-updater)
+expected+=(agentic-os-identity)
 for name in "${expected[@]}"; do
   if ! compgen -G "$DEST/${name}_0.2.0_all.deb" >/dev/null; then
     log "paquet manquant : $name"
     exit 1
   fi
 done
-log "quatre paquets emperor-* prêts dans $DEST"
+log "paquets emperor-* et agentic-os-identity prêts dans $DEST"

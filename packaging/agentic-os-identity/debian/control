@@ -1,0 +1,13 @@
+Package: agentic-os-identity
+Version: 0.2.0
+Section: admin
+Priority: optional
+Architecture: all
+Maintainer: Agentic OS <agentic-os@localhost>
+Homepage: https://github.com/ABOGO-tech237/Agentic-OS-V1
+Depends: base-files
+Description: Identité « Agentic OS » du système
+ Remplace os-release, lsb-release, issue et issue.net de base-files par
+ des versions Agentic OS, au moyen de dpkg-divert. ID=ubuntu et le nom de
+ code resolute restent ceux d'Ubuntu, pour apt, les PPA et les outils de
+ mise à niveau. Le titre du menu GRUB devient « Agentic OS ».

@@ -58,9 +58,13 @@ if [[ ! -d "$ROOTFS/etc" || ! -d "$DEBS" ]]; then
   exit 1
 fi
 
-mapfile -t DEB_FILES < <(find "$DEBS" -maxdepth 1 -type f -name 'emperor-*_0.2.0_all.deb' | sort)
-if [[ "${#DEB_FILES[@]}" -ne 4 ]]; then
-  log "quatre paquets emperor-* attendus, ${#DEB_FILES[@]} trouvés"
+mapfile -t DEB_FILES < <(find "$DEBS" -maxdepth 1 -type f \( -name 'emperor-*_0.2.0_all.deb' -o -name 'agentic-os-identity_0.2.0_all.deb' \) | sort)
+if [[ "${#DEB_FILES[@]}" -ne 5 ]]; then
+  log "quatre paquets emperor-* et agentic-os-identity attendus, ${#DEB_FILES[@]} trouvés"
+  exit 1
+fi
+if [[ ! -f "$DEBS/agentic-os-identity_0.2.0_all.deb" ]]; then
+  log "paquet agentic-os-identity absent de $DEBS"
   exit 1
 fi
 
@@ -396,7 +400,7 @@ if [[ -e "$ROOTFS/usr/lib/systemd/system/zfs-share.service" || -e "$ROOTFS/lib/s
   log "zfs-share.service masqué"
 fi
 
-for pkg in emperor-menu emperor-themes emperor-config emperor-updater \
+for pkg in emperor-menu emperor-themes emperor-config emperor-updater agentic-os-identity \
   xfce4-terminal docker.io vlc calamares ufw apparmor curl; do
   if ! chroot "$ROOTFS" dpkg-query -W -f='${Status}' "$pkg" | grep -q 'install ok installed'; then
     log "paquet absent après personnalisation : $pkg"

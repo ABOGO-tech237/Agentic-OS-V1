@@ -60,6 +60,10 @@ if [[ "$EMPEROR_ACTUAL" != "$EMPEROR_PIN" ]]; then
 fi
 printf '%s\n' "$EMPEROR_ACTUAL" >"$WORK/emperor-sha256.txt"
 log "source Emperor conforme : $EMPEROR_ACTUAL"
+# Version de l'ISO : source unique, reprise par package-emperor.sh pour
+# la version affichée par Calamares (branding.desc) et par le marqueur.
+AGENTIC_VERSION="${AGENTIC_VERSION:-0.3.0-lotC}"
+export AGENTIC_VERSION
 bash "$SCRIPT_DIR/package-emperor.sh" "$WORK/debs"
 bash "$SCRIPT_DIR/package-emperor-ia.sh" "$WORK/debs-ia"
 
@@ -117,7 +121,6 @@ else
   log "impossible de déterminer le SHA git : définir AGENTIC_GIT_SHA"
   exit 1
 fi
-AGENTIC_VERSION="${AGENTIC_VERSION:-0.3.0-lotC}"
 AGENTIC_BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 log "marqueur version=$AGENTIC_VERSION date=$AGENTIC_BUILD_DATE sha=$AGENTIC_GIT_SHA"
 
@@ -454,6 +457,7 @@ verify_pkg emperor-menu
 verify_pkg emperor-themes
 verify_pkg emperor-config
 verify_pkg emperor-updater
+verify_pkg agentic-os-identity
 verify_pkg xfce4-terminal
 verify_pkg docker.io
 verify_pkg vlc
@@ -548,6 +552,14 @@ print(f"thème : {total} octets d'assets dans le rootfs")
 if total > limit:
     raise SystemExit(f"thème : assets {total} > {limit}")
 PY
+# Calamares : clés du branding, images (générées au paquet), .conf des modules
+# et version affichée. Tourne sur la pile squashfs remontée, donc après la
+# génération des images du branding par package-emperor.sh.
+python3 "$SCRIPT_DIR/check-calamares.py" "$VROOT/merged" "$AGENTIC_VERSION"
+log "vérification Calamares réussie"
+# Identité : nom affiché Agentic OS, ID et nom de code Ubuntu conservés,
+# diversions dpkg-divert de base-files présentes.
+bash "$SCRIPT_DIR/check-identity.sh" "$VROOT/merged"
 model_report=$(bash "$SCRIPT_DIR/verify-installed-models.sh" "$VROOT/merged")
 log "vérification de la pile réussie"
 {
@@ -629,6 +641,16 @@ if [[ -f "$UPPER/usr/share/plymouth/themes/agentic-braise/agentic-braise.plymout
     "$UPPER/usr/share/plymouth/themes/agentic-braise"
 else
   log "initrd live : theme agentic-braise absent de $UPPER"
+  exit 1
+fi
+# L'initrd live (casper/initrd) n'est pas régénéré par le build : il garde une
+# copie de /etc/os-release faite par Ubuntu. On y met celle du rootfs, après
+# l'installation d'agentic-os-identity.
+if [[ -f "$UPPER/usr/lib/os-release" ]]; then
+  chmod u+w "$EXTRACT/casper/initrd"
+  python3 "$SCRIPT_DIR/initrd-os-release.py" "$EXTRACT/casper/initrd" "$UPPER/usr/lib/os-release"
+else
+  log "initrd live : $UPPER/usr/lib/os-release absent"
   exit 1
 fi
 # Theme GRUB graphique Braise (design Pinto) : fichiers dans /boot/grub/themes/agentic-braise

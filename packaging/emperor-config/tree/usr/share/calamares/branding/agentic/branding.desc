@@ -31,3 +31,9 @@ style:
   sidebarText: "#F5F4F3"
   sidebarTextSelect: "#FFFFFF"
   sidebarTextHighlight: "#D8222B"
+
+# Diaporama de la page d'installation : liste d'images (pas de QML).
+# Sans la clé slideshow, Calamares 3.3.14 s'arrête au lancement
+# (« FATAL ... key not found: slideshow »).
+slideshow: [ "welcome.png" ]
+slideshowAPI: 2
