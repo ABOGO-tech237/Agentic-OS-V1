@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Construit les quatre paquets emperor-* à partir de packaging/.
+# Construit les quatre paquets emperor-* et agentic-os-identity à partir de packaging/.
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -44,6 +44,12 @@ build_one() {
     cp "$src/debian/postinst" "$pkgroot/DEBIAN/postinst"
     chmod 755 "$pkgroot/DEBIAN/postinst"
   fi
+  for script in preinst postrm prerm; do
+    if [[ -f "$src/debian/$script" ]]; then
+      cp "$src/debian/$script" "$pkgroot/DEBIAN/$script"
+      chmod 755 "$pkgroot/DEBIAN/$script"
+    fi
+  done
   if [[ -f "$src/debian/conffiles" ]]; then
     cp "$src/debian/conffiles" "$pkgroot/DEBIAN/conffiles"
     chmod 644 "$pkgroot/DEBIAN/conffiles"
@@ -108,12 +114,15 @@ for src in "$REPO_ROOT"/packaging/emperor-*; do
   fi
   build_one "$src"
 done
+# Identité « Agentic OS » (os-release, lsb-release, issue, GRUB, logo hicolor).
+build_one "$REPO_ROOT/packaging/agentic-os-identity"
 
 expected=(emperor-menu emperor-themes emperor-config emperor-updater)
+expected+=(agentic-os-identity)
 for name in "${expected[@]}"; do
   if ! compgen -G "$DEST/${name}_0.2.0_all.deb" >/dev/null; then
     log "paquet manquant : $name"
     exit 1
   fi
 done
-log "quatre paquets emperor-* prêts dans $DEST"
+log "paquets emperor-* et agentic-os-identity prêts dans $DEST"

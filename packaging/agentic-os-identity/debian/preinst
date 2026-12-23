@@ -1,0 +1,15 @@
+#!/bin/sh
+# Détourne les fichiers d'identité de base-files avant le dépaquetage.
+# /etc/os-release (lien vers /usr/lib/os-release) n'est pas touché.
+set -e
+
+case "$1" in
+  install|upgrade)
+    for f in /usr/lib/os-release /etc/lsb-release /etc/issue /etc/issue.net; do
+      dpkg-divert --package agentic-os-identity --add --rename \
+        --divert "$f.ubuntu" "$f"
+    done
+    ;;
+esac
+
+exit 0

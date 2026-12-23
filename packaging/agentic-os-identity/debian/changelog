@@ -1,0 +1,6 @@
+agentic-os-identity (0.2.0) resolute; urgency=medium
+
+  * Identité Agentic OS : os-release, lsb-release, issue, issue.net,
+    titre GRUB et logo dans hicolor.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 23 Dec 2026 00:00:00 +0000
