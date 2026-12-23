@@ -210,21 +210,25 @@ scenario_xml() {
     else
       ko "xfwm4.xml $cas : code $DPKG_RC, état $(status "$ROOT"), avant $avant, après $apres"
     fi
+    # Depuis le point 4 (c), une réinstallation ne touche plus /etc/xdg : le
+    # fichier illisible n'est pas lu, donc pas d'avertissement. L'avertissement
+    # est vérifié à la première installation, plus bas.
     if grep -q "avertissement : /$XMLD/xfwm4.xml" "$LASTLOG"; then
-      note "ok : xfwm4.xml $cas, avertissement avec le chemin : $(grep -m1 'avertissement' "$LASTLOG" | cut -c1-150)"
+      ko "xfwm4.xml $cas, réinstallation : avertissement inattendu (fichier lu)"
     else
-      ko "xfwm4.xml $cas : pas d'avertissement avec le chemin"
+      note "ok : xfwm4.xml $cas, réinstallation : /etc/xdg non touché, pas d'avertissement"
     fi
     if grep -q 'Traceback' "$LASTLOG"; then ko "xfwm4.xml $cas : trace Python dans le journal"; fi
     reste_applique "xfwm4.xml $cas"
   done
 
-  # absent : recréé par le thème, comme avant, sans avertissement
+  # absent : depuis le point 4 (c), une réinstallation ne recrée pas un fichier
+  # supprimé de /etc/xdg.
   installe nouveau_0.2.0.deb
   prepare absent
   reinstall
-  if [[ "$DPKG_RC" -eq 0 && "$(status "$ROOT")" == *"install ok installed" ]] && r grep -q 'Agentic-Braise' "$ROOT/$XMLD/xfwm4.xml"; then
-    note "ok : xfwm4.xml absent, réinstallation : recréé avec Agentic-Braise, install ok installed"
+  if [[ "$DPKG_RC" -eq 0 && "$(status "$ROOT")" == *"install ok installed" && "$(etat "$ROOT" "$XMLD/xfwm4.xml")" == ABSENT ]]; then
+    note "ok : xfwm4.xml absent, réinstallation : reste absent (point 4 c), install ok installed"
   else
     ko "xfwm4.xml absent : code $DPKG_RC, état $(status "$ROOT"), fichier $(etat "$ROOT" "$XMLD/xfwm4.xml")"
   fi
@@ -236,10 +240,11 @@ scenario_xml() {
   put_deb "$ROOT" nouveau_0.2.0.deb
   dpkg_run "$ROOT" -i /debs/nouveau_0.2.0.deb
   apres=$(etat "$ROOT" "$XMLD/xfwm4.xml")
-  if [[ "$DPKG_RC" -eq 0 && "$(status "$ROOT")" == *"install ok installed" && "$avant" == "$apres" ]]; then
-    note "ok : première installation avec xfwm4.xml invalide : install ok installed, fichier intact"
+  if [[ "$DPKG_RC" -eq 0 && "$(status "$ROOT")" == *"install ok installed" && "$avant" == "$apres" ]] \
+     && grep -q "avertissement : /$XMLD/xfwm4.xml" "$LASTLOG"; then
+    note "ok : première installation avec xfwm4.xml invalide : install ok installed, fichier intact, avertissement avec le chemin : $(grep -m1 'avertissement' "$LASTLOG" | cut -c1-150)"
   else
-    ko "première installation, xfwm4.xml invalide : code $DPKG_RC, état $(status "$ROOT"), avant $avant, après $apres"
+    ko "première installation, xfwm4.xml invalide : code $DPKG_RC, état $(status "$ROOT"), avant $avant, après $apres, ou avertissement avec le chemin absent"
   fi
   reste_applique "première installation, xfwm4.xml invalide"
 
@@ -270,15 +275,26 @@ scenario_xml() {
     ko "mise à jour 0.2.1, xfwm4.xml invalide : code $DPKG_RC, état $(status "$ROOT")"
   fi
 
-  # une vraie erreur n'est pas masquée : /etc/xdg/xfce4 est un fichier, mkdir échoue
+  # une vraie erreur n'est pas masquée à la première installation :
+  # /etc/xdg/xfce4 est un fichier, mkdir échoue. En réinstallation, /etc/xdg
+  # n'est plus touché (point 4 c) : le postinst réussit et laisse le fichier.
+  new_root
+  printf 'pas un dossier\n' | write_text "$ROOT/etc/xdg/xfce4"
+  put_deb "$ROOT" nouveau_0.2.0.deb
+  dpkg_run "$ROOT" -i /debs/nouveau_0.2.0.deb
+  if [[ "$DPKG_RC" -ne 0 && "$(status "$ROOT")" == *"half-configured" ]]; then
+    note "ok : vraie erreur à la première installation (/etc/xdg/xfce4 est un fichier) : le postinst échoue toujours (code $DPKG_RC, $(status "$ROOT"))"
+  else
+    ko "vraie erreur masquée : code $DPKG_RC, état $(status "$ROOT")"
+  fi
   installe nouveau_0.2.0.deb
   w rm -rf "$ROOT/etc/xdg/xfce4"
   printf 'pas un dossier\n' | write_text "$ROOT/etc/xdg/xfce4"
   reinstall
-  if [[ "$DPKG_RC" -ne 0 && "$(status "$ROOT")" == *"half-configured" ]]; then
-    note "ok : vraie erreur (/etc/xdg/xfce4 est un fichier) : le postinst échoue toujours (code $DPKG_RC, $(status "$ROOT"))"
+  if [[ "$DPKG_RC" -eq 0 && "$(status "$ROOT")" == *"install ok installed" && "$(etat "$ROOT" etc/xdg/xfce4)" != DOSSIER ]]; then
+    note "ok : réinstallation, /etc/xdg/xfce4 est un fichier : /etc/xdg non touché, install ok installed, fichier laissé"
   else
-    ko "vraie erreur masquée : code $DPKG_RC, état $(status "$ROOT")"
+    ko "réinstallation, /etc/xdg/xfce4 est un fichier : code $DPKG_RC, état $(status "$ROOT"), xfce4 $(etat "$ROOT" etc/xdg/xfce4)"
   fi
 }
 

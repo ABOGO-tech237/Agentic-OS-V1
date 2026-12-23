@@ -144,6 +144,7 @@ jobs:
           bash build/check-theme-postinst.sh --self-test
           bash build/check-reglages-unites.sh --self-test
           bash build/check-reglages-terminal.sh --self-test
+          bash build/check-reglages-xdg.sh --self-test
       - name: Autotests lot C
         run: |
           set -euo pipefail

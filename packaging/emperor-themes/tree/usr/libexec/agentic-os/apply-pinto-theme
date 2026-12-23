@@ -58,6 +58,10 @@ X=$ROOT/etc/xdg/xfce4
 XML=$X/xfconf/xfce-perchannel-xml
 SKEL=$ROOT/etc/skel/.config/xfce4
 WALL=/usr/share/backgrounds/agentic-os/braise-1920x1080.jpg
+# AGENTIC_REGLAGES_XDG=conserver (postinst d'emperor-themes hors première
+# installation) : les fichiers de /etc/xdg et /etc/skel ne sont ni modifiés ni
+# recréés. Sans la variable (appels directs), comportement inchangé.
+if [[ "${AGENTIC_REGLAGES_XDG:-poser}" != conserver ]]; then
 mkdir -p "$XML" "$SKEL/panel" "$X/terminal"
 
 cat <<'EOF' | ecrire "$XML/xsettings.xml" xml
@@ -279,6 +283,7 @@ MiscDefaultGeometry=96x28
 TitleMode=TERMINAL_TITLE_REPLACE
 EOF
 done
+fi
 
 # AGENTIC_ECRAN_CONNEXION=conserver (postinst d'emperor-themes hors premiere
 # installation) : l'ecran de connexion et Plymouth ne sont plus reecrits, et un
@@ -311,6 +316,10 @@ fi
 fi
 echo "apply-pinto-theme: OK ($ROOT)"
 
+# AGENTIC_REGLAGES_XDG=conserver (postinst d'emperor-themes hors première
+# installation) : les fichiers de /etc/xdg et /etc/skel ne sont ni modifiés ni
+# recréés. Sans la variable (appels directs), comportement inchangé.
+if [[ "${AGENTIC_REGLAGES_XDG:-poser}" != conserver ]]; then
 # Thunar (Pinto 04) : vue en liste, barre de chemin en fil d'Ariane, barre latérale en raccourcis
 mkdir -p "$XML" "$SKEL"
 cat <<'EOF' | ecrire "$XML/thunar.xml" xml
@@ -430,6 +439,7 @@ VteTerminal, TerminalScreen, vte-terminal {
   padding: 14px 16px 14px 16px;
 }
 EOF
+fi
 
 # Description courte FR pour Gestionnaire de parametres + clavier FR systeme (Bello r4)
 if [[ -f "$ROOT/usr/share/applications/xfce-settings-manager.desktop" ]]; then

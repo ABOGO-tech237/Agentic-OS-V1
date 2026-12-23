@@ -298,8 +298,12 @@ def apply_greeter() -> None:
 
 
 def main() -> int:
-    apply_channels()
-    apply_terminal()
+    # AGENTIC_REGLAGES_XDG=conserver (postinst d'emperor-themes hors première
+    # installation) : les fichiers de /etc/xdg et /etc/skel ne sont ni modifiés
+    # ni recréés. Sans la variable (appel direct), comportement inchangé.
+    if os.environ.get("AGENTIC_REGLAGES_XDG") != "conserver":
+        apply_channels()
+        apply_terminal()
     apply_greeter()
     return 0
 

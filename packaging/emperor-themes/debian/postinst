@@ -50,6 +50,18 @@ else
   AGENTIC_USER_DIRS=conserver
 fi
 export AGENTIC_USER_DIRS
+# Fichiers de /etc/xdg et /etc/skel écrits par les scripts de thème : posés à
+# la première installation seulement. Ensuite, les fichiers présents ne sont
+# pas modifiés et les fichiers supprimés par l'administrateur ne sont pas
+# recréés. Conséquence : une mise à jour ne porte plus de nouvelles valeurs de
+# thème dans ces fichiers. Les appels directs, sans AGENTIC_REGLAGES_XDG,
+# gardent leur comportement.
+if [ "$premiere_installation" = oui ]; then
+  AGENTIC_REGLAGES_XDG=poser
+else
+  AGENTIC_REGLAGES_XDG=conserver
+fi
+export AGENTIC_REGLAGES_XDG
 
 if [ -x /usr/libexec/agentic-os/apply-braise-theme ]; then
   /usr/libexec/agentic-os/apply-braise-theme
