@@ -2628,7 +2628,7 @@ VteTerminal, TerminalScreen, vte-terminal, .xfce4-terminal vte-terminal {
   padding: 86px 30px 18px 30px;
 }
 .lightdm-gtk-greeter #login_window #buttonbox_frame {
-  padding: 0 30px 14px 30px;
+  padding: 0 30px 26px 30px;
 }
 /* Le theme de base peint un fond plus clair derriere l'avatar : on le rend transparent. */
 .lightdm-gtk-greeter #login_window #user_image,
