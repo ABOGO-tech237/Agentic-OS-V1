@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- shared-mime-info 2.4 ne traduit pas « Folder » en français. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="inode/directory">
+    <comment>Folder</comment>
+    <comment xml:lang="fr">Dossier</comment>
+  </mime-type>
+</mime-info>
