@@ -447,7 +447,13 @@ printf 'XKBMODEL="pc105"\nXKBLAYOUT="fr"\nXKBVARIANT=""\nXKBOPTIONS=""\n' >"$ROO
 # fr_FR.UTF-8. On ajoute la traduction francaise dans la base MIME generee.
 MIME_DIR="$ROOTFS/usr/share/mime/inode/directory.xml"
 if [ -f "$MIME_DIR" ] && ! grep -q 'xml:lang="fr"' "$MIME_DIR"; then
-  sed -i '0,/<comment>Folder<\/comment>/s//<comment>Folder<\/comment>\n  <comment xml:lang="fr">Dossier<\/comment>/' "$MIME_DIR"
+  python3 - "$MIME_DIR" <<'PYMIME'
+import sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8").read()
+s = s.replace("<comment>Folder</comment>", "<comment>Folder</comment>\n  <comment xml:lang=\"fr\">Dossier</comment>", 1)
+open(p, "w", encoding="utf-8").write(s)
+PYMIME
   grep -q 'xml:lang="fr">Dossier' "$MIME_DIR" || { echo "ERREUR: traduction fr de inode/directory non ajoutee" >&2; exit 1; }
   log "type MIME des dossiers : traduction francaise ajoutee"
 fi
