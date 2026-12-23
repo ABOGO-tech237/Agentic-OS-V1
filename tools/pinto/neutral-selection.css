@@ -320,3 +320,31 @@ menu separator, .menu separator, .context-menu separator,
   padding-left: 0;
   padding-right: 0;
 }
+
+/* Greeter : message d'erreur en bandeau discret, aligne sur les marges interieures de 24 px
+   du cadre, 12 px au-dessous ; au-dessus, l'espacement existant du cadre suffit. La boite
+   interieure ne peint pas de fond, pour que la teinte ne soit appliquee qu'une fois. */
+.lightdm-gtk-greeter #login_window #greeter_infobar {
+  margin: 0 24px 12px;
+}
+.lightdm-gtk-greeter #login_window #greeter_infobar,
+.lightdm-gtk-greeter #login_window #greeter_infobar > revealer,
+.lightdm-gtk-greeter #login_window #greeter_infobar.error {
+  background-color: rgba(255, 42, 53, 0.12);
+  background-image: none;
+  border: none;
+  border-radius: 3px;
+  box-shadow: none;
+  text-shadow: none;
+}
+.lightdm-gtk-greeter #login_window #greeter_infobar > revealer > box,
+.lightdm-gtk-greeter #login_window #greeter_infobar.error > revealer > box {
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+.lightdm-gtk-greeter #login_window #greeter_infobar label,
+.lightdm-gtk-greeter #login_window #greeter_infobar.error label {
+  color: #FF5A62;
+  text-shadow: none;
+}

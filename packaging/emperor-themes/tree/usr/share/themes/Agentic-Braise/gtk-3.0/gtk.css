@@ -2628,7 +2628,7 @@ VteTerminal, TerminalScreen, vte-terminal, .xfce4-terminal vte-terminal {
   padding: 86px 30px 18px 30px;
 }
 .lightdm-gtk-greeter #login_window #buttonbox_frame {
-  padding: 0 30px 26px 30px;
+  padding: 0 30px 14px 30px;
 }
 /* Le theme de base peint un fond plus clair derriere l'avatar : on le rend transparent. */
 .lightdm-gtk-greeter #login_window #user_image,
@@ -3004,4 +3004,32 @@ menu separator, .menu separator, .context-menu separator,
 .path-bar button.path-bar-button:not(.text-button) image {
   padding-left: 0;
   padding-right: 0;
+}
+
+/* Greeter : message d'erreur en bandeau discret, aligne sur les marges interieures de 24 px
+   du cadre, 12 px au-dessous ; au-dessus, l'espacement existant du cadre suffit. La boite
+   interieure ne peint pas de fond, pour que la teinte ne soit appliquee qu'une fois. */
+.lightdm-gtk-greeter #login_window #greeter_infobar {
+  margin: 0 24px 12px;
+}
+.lightdm-gtk-greeter #login_window #greeter_infobar,
+.lightdm-gtk-greeter #login_window #greeter_infobar > revealer,
+.lightdm-gtk-greeter #login_window #greeter_infobar.error {
+  background-color: rgba(255, 42, 53, 0.12);
+  background-image: none;
+  border: none;
+  border-radius: 3px;
+  box-shadow: none;
+  text-shadow: none;
+}
+.lightdm-gtk-greeter #login_window #greeter_infobar > revealer > box,
+.lightdm-gtk-greeter #login_window #greeter_infobar.error > revealer > box {
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+.lightdm-gtk-greeter #login_window #greeter_infobar label,
+.lightdm-gtk-greeter #login_window #greeter_infobar.error label {
+  color: #FF5A62;
+  text-shadow: none;
 }
