@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Agentic OS live: install icon on desktop
+Name[fr]=Agentic OS live : icône d'installation sur le bureau
+Comment=Live session only: place a trusted Installer Agentic OS launcher on the desktop
+Comment[fr]=Session live seulement : place un lanceur fiable « Installer Agentic OS » sur le bureau
+Exec=/usr/libexec/agentic-os/live-install-icon
+TryExec=/usr/libexec/agentic-os/live-install-icon
+OnlyShowIn=XFCE;
+NoDisplay=true
+Terminal=false
+StartupNotify=false

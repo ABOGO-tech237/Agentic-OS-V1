@@ -17,3 +17,4 @@
 /etc/calamares/modules/fstab.conf
 /etc/calamares/modules/shellprocess_cleanup.conf
 /etc/xdg/autostart/agentic-os-live-screen.desktop
+/etc/xdg/autostart/agentic-os-live-install-icon.desktop
