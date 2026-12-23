@@ -130,6 +130,7 @@ jobs:
           bash packaging/emperor-updater/tree/usr/bin/emperor-updater --self-test
           bash packaging/emperor-config/tree/usr/libexec/agentic-os/apply-live-whiteouts --self-test
           bash build/check-live-screen.sh --self-test
+          bash build/check-plymouth-arret.sh --self-test
           python3 build/check-calamares.py --self-test
           bash build/check-identity.sh --self-test
           bash build/lotb-probe --self-test
@@ -150,3 +151,5 @@ jobs:
           persist-credentials: false
       - name: Contrôler le thème Braise
         run: bash tests/theme-check.sh
+      - name: Contrôler l'arrêt Plymouth (sprites globaux, logo-nu, consigne)
+        run: bash build/check-plymouth-arret.sh
