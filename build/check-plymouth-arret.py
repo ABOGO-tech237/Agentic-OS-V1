@@ -10,6 +10,9 @@ Contrôles :
   - chaque « nom.sprite » utilisé dans une fonction a « nom.sprite = ... » au niveau global ;
   - logo-nu.png présent à côté du script, même taille que logo.png ;
   - la consigne de retrait n'est affichee que si stopping ;
+  - le statut et la consigne sont rendus (Image.Text) au chargement, quand stopping,
+    et consigne_draw()/status_show() ne rendent plus de texte (police absente apres
+    le passage de plymouthd dans /run/initramfs a l'arret) ;
   - les points du mot de passe sont limites par MAX_DOTS (1 a 32) ;
   - la constante CASPER du script est exactement le MSG de casper-stop, si casper-stop est fourni.
 
@@ -84,6 +87,56 @@ def split_scopes(src):
     return "".join(glob), funcs
 
 
+def called_functions(body, bodies):
+    """Fonctions appelees depuis body, directement ou indirectement."""
+    seen, todo = set(), [body]
+    while todo:
+        b = todo.pop()
+        for name in re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(", b):
+            if name in bodies and name not in seen:
+                seen.add(name)
+                todo.append(bodies[name])
+    return seen
+
+
+def check_prerendered(glob, funcs, errors):
+    bodies = {}
+    for name, body in funcs:
+        bodies[name] = bodies.get(name, "") + body
+    for target in ("consigne_draw", "status_show"):
+        if target not in bodies:
+            errors.append(f"{target}() introuvable")
+            continue
+        if re.search(r"\bImage\s*\.\s*Text\s*\(", bodies[target]):
+            errors.append(f"{target}() appelle Image.Text : texte illisible apres le changement de racine")
+        for callee in sorted(called_functions(bodies[target], bodies)):
+            if callee != target and re.search(r"\bImage\s*\.\s*Text\s*\(", bodies[callee]):
+                errors.append(f"{target}() appelle {callee}() qui appelle Image.Text")
+    # Images rendues au chargement, sous « if (stopping) ».
+    blocks = []
+    for m in re.finditer(r"if\s*\(\s*stopping\s*\)\s*\{", glob):
+        depth, k = 0, m.end() - 1
+        while k < len(glob):
+            if glob[k] == "{":
+                depth += 1
+            elif glob[k] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            k += 1
+        blocks.append(glob[m.end():k])
+    loaded = "\n".join(blocks)
+    wanted = {
+        "statut": r"\bstatus\.image\s*=\s*Image\.Text\s*\(",
+        "consigne (ligne entiere)": r"\bconsigne\.image\s*=\s*Image\.Text\s*\(",
+        "consigne (premiere moitie)": r"\bconsigne\.a\s*=\s*Image\.Text\s*\(",
+        "consigne (seconde moitie)": r"\bconsigne\.b\s*=\s*Image\.Text\s*\(",
+    }
+    for label, pat in wanted.items():
+        if not re.search(pat, loaded):
+            errors.append(f"image du {label} non creee au chargement sous « if (stopping) »")
+
+
 def png_size(path):
     data = path.read_bytes()[:24]
     if data[:8] != b"\x89PNG\r\n\x1a\n":
@@ -127,6 +180,7 @@ def check(script, casper_stop=None):
     if not pwd or not re.search(r"if\s*\(\s*n\s*>\s*MAX_DOTS\s*\)\s*n\s*=\s*MAX_DOTS", pwd[0]) \
             or not re.search(r"for\s*\([^)]*i\s*<\s*n\s*;", pwd[0]):
         errors.append("display_password_cb ne limite pas les points a MAX_DOTS")
+    check_prerendered(glob, funcs, errors)
     if casper_stop is not None:
         cs = Path(casper_stop)
         if not cs.is_file():
@@ -191,6 +245,24 @@ def self_test():
     case("sans-limite-points", base.replace("  if (n > MAX_DOTS) n = MAX_DOTS;\n", ""))
     case("limite-points-trop-haute", base.replace("MAX_DOTS = 32;", "MAX_DOTS = 40;"))
     case("boucle-points-non-limitee", base.replace("for (i = 0; i < n; i++)", "for (i = 0; i < bullets; i++)"))
+    # Statut et consigne rendus au chargement (police absente apres update-root-fs).
+    case("consigne-draw-image-text", base.replace("  img1 = consigne.image;",
+         '  img1 = Image.Text("Retirez la clé USB ou le DVD, puis appuyez sur Entrée.", 0.961, 0.957, 0.953, 1, "Montserrat SemiBold 16");'))
+    case("status-show-image-text", base.replace("  status.sprite.SetImage(status.image);",
+         '  status.image = Image.Text(status.text, 0.722, 0.722, 0.784, 1, "Montserrat 10");\n  status.sprite.SetImage(status.image);'))
+    indirect = base.replace("fun consigne_draw() {\n", "fun consigne_draw() {\n  consigne_rendu();\n")
+    indirect = indirect.replace("fun consigne_draw() {", 'fun consigne_rendu() {\n  x = Image.Text("a", 1, 1, 1, 1, "Montserrat 10");\n}\n\nfun consigne_draw() {', 1)
+    case("consigne-draw-image-text-indirect", indirect)
+    case("statut-non-rendu-au-chargement", base.replace("  status.image = Image.Text(status.text,", "  status.late = Image.Text(status.text,", 1))
+    case("consigne-non-rendue-au-chargement", base.replace("  consigne.image = Image.Text(consigne.l1,", "  consigne.late = Image.Text(consigne.l1,", 1))
+    case("moitie-non-rendue-au-chargement", base.replace("  consigne.b = Image.Text(", "  consigne.lateb = Image.Text(", 1))
+    v8 = subprocess.run(["git", "-C", str(REPO), "show",
+                         "21ee6d2:packaging/emperor-themes/tree/usr/share/plymouth/themes/agentic-braise/agentic-braise.script"],
+                        capture_output=True, text=True)
+    if v8.returncode == 0:
+        case("script-21ee6d2", v8.stdout)
+    else:
+        failures.append("script de 21ee6d2 introuvable pour l'autotest")
     if failures:
         for f in failures:
             print(f"autotest : {f}", file=sys.stderr)

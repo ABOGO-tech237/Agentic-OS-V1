@@ -46,11 +46,22 @@ Plymouth.SetBootProgressFunction(progress_cb);
 
 status.sprite = Sprite();
 status.sprite.SetPosition(0, 0, 12);
-fun status_show() {
-  if (!stopping) return;
+# A l'arret, plymouth-switch-root-initramfs fait passer plymouthd dans /run/initramfs
+# (finalrd), qui n'a ni Montserrat ni fontconfig : tout Image.Text rendu ensuite donne
+# des carres vides. Les images du statut et de la consigne sont donc rendues ici, au
+# chargement du theme, avant ce changement de racine, et seulement affichees ensuite.
+if (stopping) {
   status.text = "Arrêt d'Agentic OS…";
   if (mode == "reboot") status.text = "Redémarrage d'Agentic OS…";
   status.image = Image.Text(status.text, 0.722, 0.722, 0.784, 1, "Montserrat 10");
+  consigne.l1 = "Retirez la clé USB ou le DVD, puis appuyez sur Entrée.";
+  consigne.image = Image.Text(consigne.l1, 0.961, 0.957, 0.953, 1, "Montserrat SemiBold 16");
+  consigne.a = Image.Text("Retirez la clé USB ou le DVD,", 0.961, 0.957, 0.953, 1, "Montserrat SemiBold 16");
+  consigne.b = Image.Text("puis appuyez sur Entrée.", 0.961, 0.957, 0.953, 1, "Montserrat SemiBold 16");
+}
+
+fun status_show() {
+  if (!stopping) return;
   status.sprite.SetImage(status.image);
   status.sprite.SetPosition(Window.GetX() + sw / 2 - status.image.GetWidth() / 2, bar.y + 30, 12);
   status.sprite.SetOpacity(1);
@@ -132,8 +143,7 @@ fun consigne_show() {
 
 fun consigne_draw() {
   status.sprite.SetOpacity(0);
-  l1 = "Retirez la clé USB ou le DVD, puis appuyez sur Entrée.";
-  img1 = Image.Text(l1, 0.961, 0.957, 0.953, 1, "Montserrat SemiBold 16");
+  img1 = consigne.image;
   top = bar.y + 24;
   if (img1.GetWidth() <= sw - 80) {
     msg.sprite.SetImage(img1);
@@ -141,8 +151,8 @@ fun consigne_draw() {
     msg.sprite.SetPosition(Window.GetX() + sw / 2 - img1.GetWidth() / 2, top, 30);
     return;
   }
-  a = Image.Text("Retirez la clé USB ou le DVD,", 0.961, 0.957, 0.953, 1, "Montserrat SemiBold 16");
-  b = Image.Text("puis appuyez sur Entrée.", 0.961, 0.957, 0.953, 1, "Montserrat SemiBold 16");
+  a = consigne.a;
+  b = consigne.b;
   msg.sprite.SetImage(a);
   msg.sprite.SetOpacity(1);
   msg.sprite.SetPosition(Window.GetX() + sw / 2 - a.GetWidth() / 2, top, 30);
