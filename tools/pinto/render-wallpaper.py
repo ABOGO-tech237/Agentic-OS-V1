@@ -96,8 +96,25 @@ def grub_background_sans_cartes(greeter_path=GREETER_BG, reference_path=GRUB_BG)
     return Image.fromarray(np.clip(np.rint(out), 0, 255).astype("uint8"))
 
 
+def fondu_bas_noir(img, hauteur=200):
+    """Fond les dernieres lignes vers le noir pur : hors 16:9, GRUB (fitwidth, cale en haut)
+    complete avec du noir (0,0,0), sans couture visible. None si le bas est deja noir."""
+    import numpy as np
+    from PIL import Image
+    a = np.asarray(img.convert("RGB")).astype(float)
+    if a[-1].max() <= 1:
+        return None
+    t = np.linspace(1, 0, hauteur)
+    a[-hauteur:] *= (t * t * (3 - 2 * t))[:, None, None]
+    bruit = np.random.default_rng(4).random(a.shape[:2])[:, :, None]  # tramage contre les bandes
+    a[-hauteur:-4] = np.floor(a[-hauteur:-4] + bruit[-hauteur:-4])
+    return Image.fromarray(a.clip(0, 255).astype("uint8"))
+
+
 def ecrire_fond_grub(dest):
+    from PIL import Image
     img = grub_background_sans_cartes()
+    img = fondu_bas_noir(img if img is not None else Image.open(GRUB_BG)) or img
     if img is None:  # fond deja sans cartes : on garde le fichier tel quel, sans recompression
         if os.path.abspath(dest) != os.path.abspath(GRUB_BG):
             import shutil
