@@ -1,0 +1,93 @@
+#!/bin/bash
+# Système installé : l'initrd ne doit plus démarrer en mode live (casper).
+# La couche live livre /etc/initramfs-tools/conf.d/casperize.conf
+# (export CASPER_GENERATE_UUID=1). Le hook casper, quand cette variable est
+# définie, écrit conf/conf.d/default-boot-to-casper.conf dans l'initrd, qui
+# fixe BOOT=casper : l'initrd du disque cherche alors le média live.
+# Ce script, lancé par Calamares dans la cible (shellprocess@installed-boot),
+# remplace le contenu de casperize.conf par un commentaire. Rien n'est
+# supprimé. La session live n'est pas touchée. GNU GPL v3.
+set -euo pipefail
+
+COMMENT="# Désactivé par Agentic OS sur le système installé : ce fichier de la session live
+# (export CASPER_GENERATE_UUID=1) faisait démarrer l'initrd du disque en mode live (casper)."
+
+fail() { echo "agentic-os: démarrage du système installé : $*" >&2; exit 1; }
+
+fix_root() {
+  local root=${1%/} f tmp
+  f="$root/etc/initramfs-tools/conf.d/casperize.conf"
+  if [[ -L "$f" ]]; then
+    fail "$f est un lien symbolique, installation arrêtée"
+  fi
+  if [[ ! -e "$f" ]]; then
+    echo "agentic-os: $f absent, rien à faire"
+    return 0
+  fi
+  if [[ ! -f "$f" ]]; then
+    fail "$f n'est pas un fichier ordinaire, installation arrêtée"
+  fi
+  if [[ "$(cat -- "$f")" == "$COMMENT" ]]; then
+    echo "agentic-os: $f déjà désactivé, rien à changer"
+    return 0
+  fi
+  tmp=$(mktemp "$root/etc/initramfs-tools/conf.d/.casperize.conf.XXXXXX") \
+    || fail "fichier temporaire impossible à côté de $f"
+  if ! { printf '%s\n' "$COMMENT" > "$tmp" \
+      && chmod --reference="$f" "$tmp" \
+      && chown --reference="$f" "$tmp" \
+      && mv -f -- "$tmp" "$f"; }; then
+    rm -f -- "$tmp"
+    fail "écriture de $f impossible, installation arrêtée"
+  fi
+  echo "agentic-os: $f désactivé (contenu remplacé par un commentaire)"
+}
+
+if [[ "${1:-}" == "--self-test" ]]; then
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  d="$tmp/root/etc/initramfs-tools/conf.d"
+  f="$d/casperize.conf"
+  bad=0
+  mkdir -p "$d"
+  printf 'export CASPER_GENERATE_UUID=1\n' > "$f"
+  chmod 640 "$f"
+  AGENTIC_TARGET_ROOT="$tmp/root" bash "$0" >/dev/null || { echo "cas nominal en échec" >&2; bad=1; }
+  grep -q '^export CASPER_GENERATE_UUID' "$f" && { echo "variable encore active" >&2; bad=1; }
+  [[ "$(stat -c %a "$f")" == 640 ]] || { echo "droits non conservés" >&2; bad=1; }
+  cp "$f" "$tmp/once"
+  AGENTIC_TARGET_ROOT="$tmp/root" bash "$0" >/dev/null || { echo "relance en échec" >&2; bad=1; }
+  cmp -s "$f" "$tmp/once" || { echo "la relance a modifié le fichier" >&2; bad=1; }
+  rm -f "$f"
+  AGENTIC_TARGET_ROOT="$tmp/root" bash "$0" >/dev/null || { echo "fichier absent devrait réussir" >&2; bad=1; }
+  [[ ! -e "$f" ]] || { echo "fichier absent recréé" >&2; bad=1; }
+  ln -s /ailleurs "$f"
+  if AGENTIC_TARGET_ROOT="$tmp/root" bash "$0" 2>/dev/null; then echo "lien symbolique accepté" >&2; bad=1; fi
+  rm -f "$f"
+  mkdir "$f"
+  if AGENTIC_TARGET_ROOT="$tmp/root" bash "$0" 2>/dev/null; then echo "dossier accepté" >&2; bad=1; fi
+  rmdir "$f"
+  left=("$d"/* "$d"/.[!.]*)
+  for x in "${left[@]}"; do
+    if [[ -e "$x" || -L "$x" ]]; then echo "reste dans conf.d : $x" >&2; bad=1; fi
+  done
+  [[ "$bad" -eq 0 ]] || exit 1
+  echo "prepare-installed-boot autotest ok"
+  exit 0
+fi
+
+if [[ $# -ne 0 ]]; then
+  fail "argument inattendu : $1"
+fi
+
+if [[ -n "${AGENTIC_TARGET_ROOT:-}" ]]; then
+  fix_root "$AGENTIC_TARGET_ROOT"
+  exit 0
+fi
+
+# Lancé depuis la session live hors de la cible : /cdrom/casper contient le
+# média live. Dans la cible (chroot de Calamares), /cdrom n'est pas monté.
+if [[ -d /cdrom/casper ]]; then
+  fail "lancé dans la session live et non dans la cible, rien n'est modifié"
+fi
+fix_root ""
