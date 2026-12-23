@@ -349,12 +349,38 @@ QScrollArea, QScrollArea > QWidget > QWidget {
 }
 
 /* Barre de progression */
+/* Page de copie : le pourcentage est aligne a droite, dans la marge reservee
+   hors de la rainure, pour rester sur le fond sombre quel que soit l'avancement. */
 QProgressBar {
-    background-color: #1C1C22;
+    background-color: #2C2C38;
     color: #F5F4F3;
     border: 1px solid #2C2C38;
     border-radius: 3px;
-    text-align: center;
+    text-align: right;
+}
+
+QProgressBar#exec-progress {
+    margin-right: 56px;
+    padding-right: 8px;
+}
+
+#slideshow, #slideshow QLabel#image, #slideshow QTabWidget::pane {
+    background-color: #141418;
+    border: none;
+}
+
+#slideshow QToolBar {
+    background-color: #141418;
+    border: none;
+}
+
+#slideshow QToolButton {
+    background-color: #22222C;
+    margin-left: 8px;
+    color: #F5F4F3;
+    border: 1px solid #3A3A48;
+    border-radius: 3px;
+    padding: 3px 8px;
 }
 
 QProgressBar::chunk {
@@ -412,7 +438,7 @@ QFrame[frameShape="4"], QFrame[frameShape="5"] {
 }
 
 QTabWidget::pane {
-    border: 1px solid #2C2C38;
+    border: none;
     background-color: #141418;
 }
 
