@@ -560,6 +560,9 @@ log "vérification Calamares réussie"
 # Identité : nom affiché Agentic OS, ID et nom de code Ubuntu conservés,
 # diversions dpkg-divert de base-files présentes.
 bash "$SCRIPT_DIR/check-identity.sh" "$VROOT/merged"
+# Session live : écran toujours allumé (autostart sans effet hors live,
+# rien dans /etc/skel ni dans les réglages xfconf système).
+bash "$SCRIPT_DIR/check-live-screen.sh" "$VROOT/merged"
 model_report=$(bash "$SCRIPT_DIR/verify-installed-models.sh" "$VROOT/merged")
 log "vérification de la pile réussie"
 {
