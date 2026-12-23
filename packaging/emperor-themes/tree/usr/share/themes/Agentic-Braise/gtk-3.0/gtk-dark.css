@@ -2283,27 +2283,13 @@ window#panel-2.xfce4-panel.background,
 #panel-2,
 window.xfce4-panel.panel-2.background,
 .xfce4-panel.panel-2.background,
-.xfce4-panel.panel-2,
-.xfce4-panel.floating.background,
-.xfce4-panel.floating {
-  background-color: transparent;
-  background-image: none;
-  border: none;
-  border-bottom: none;
-  box-shadow: none;
-}
-window#panel-2.xfce4-panel.background > *,
-.xfce4-panel#panel-2.background > *,
-.xfce4-panel#panel-2 > *,
-#panel-2 > *,
-.xfce4-panel.panel-2 > *,
-.xfce4-panel.floating > * {
+.xfce4-panel.panel-2 {
   background-color: #1C1C22;
   background-image: none;
   border: 1px solid #383846;
   border-radius: 16px;
-  padding: 4px 10px;
-  margin: 0;
+  box-shadow: none;
+  padding: 2px 8px;
 }
 .xfce4-panel#panel-2.background button,
 .xfce4-panel#panel-2 button,
@@ -2468,6 +2454,12 @@ VteTerminal, TerminalScreen, vte-terminal, .xfce4-terminal vte-terminal {
   padding: 0 30px 26px 30px;
 }
 /* Point 2: avatar sans carre plus clair autour du cadre arrondi */
+.lightdm-gtk-greeter #login_window #user_image,
+.lightdm-gtk-greeter #login_window #user_image_border,
+.lightdm-gtk-greeter #login_window #user_image_border > *,
+.lightdm-gtk-greeter #login_window box,
+.lightdm-gtk-greeter #login_window grid,
+.lightdm-gtk-greeter #login_window image,
 .lightdm-gtk-greeter #user_image,
 .lightdm-gtk-greeter #user_image_border {
   background-color: transparent;
