@@ -52,6 +52,11 @@ QLabel:disabled {
     border-color: #2C2C38;
 }
 
+/* Espace entre la page et les boutons du bas (legende de la page Partitions). */
+#viewManagerStack {
+    padding-bottom: 12px;
+}
+
 /* Champs de saisie */
 QLineEdit, QSpinBox, QDoubleSpinBox, QPlainTextEdit, QTextEdit {
     background-color: #1C1C22;
@@ -302,9 +307,9 @@ QPushButton#view-button-next:focus {
 }
 
 QPushButton#view-button-next:disabled {
-    background-color: #5A1A1F;
-    border-color: #5A1A1F;
-    color: #9A8A8C;
+    background-color: #1C1C22;
+    border-color: #2C2C38;
+    color: #6E6E78;
 }
 
 /* Barres de defilement */
