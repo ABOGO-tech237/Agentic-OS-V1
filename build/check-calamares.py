@@ -25,6 +25,8 @@ usage : check-calamares.py ROOT VERSION_ISO [DOSSIER_MODULES_CALAMARES]
 - mount.conf n'a pas les montages /proc, /sys, /dev, /run et efivarfs ;
 - machineid.conf ne demande pas la création de /etc/machine-id.
 - fstab.conf est absent, ou laisse /tmp en tmpfs sur SSD.
+- displaymanager.conf ne choisit pas la session xubuntu, ou cette session
+  est absente de /usr/share/xsessions.
 - shellprocess@installed-boot ou shellprocess@check-installed-boot manque,
   est mal placée (installed-boot avant unpackfs ou whiteouts, ou après
   initramfs ; check-installed-boot avant initramfs ou après grubcfg ou
@@ -389,6 +391,8 @@ def main():
         if module == "fstab" and not fstab_checked:
             fstab_checked = True
             check_fstab(conf_path)
+        if module == "displaymanager":
+            check_displaymanager(conf_path, root)
         if module == "partition" and conf_path is not None and "partition" not in checked_once:
             checked_once.add("partition")
             check_partition(conf_path)
@@ -785,6 +789,17 @@ def check_cleanup(root, settings, seen):
         cal = pkgs.get("calamares")
         if cal is None or "installed" not in cal.get("Status", "") or "not-installed" in cal.get("Status", ""):
             err("calamares n'est pas installé dans le système live")
+
+
+def check_displaymanager(path, root):
+    # Session Xubuntu, comme en live : la session xfce ne lit pas /etc/xdg/xdg-xubuntu.
+    conf = load_yaml(path) if path is not None else None
+    env = conf.get("defaultDesktopEnvironment") if isinstance(conf, dict) else None
+    name = env.get("desktopFile") if isinstance(env, dict) else None
+    if name != "xubuntu":
+        err(f"displaymanager.conf : desktopFile doit valoir xubuntu (lu : {name!r})")
+    elif not os.path.isfile(os.path.join(root, "usr/share/xsessions/xubuntu.desktop")):
+        err("displaymanager.conf : session absente : /usr/share/xsessions/xubuntu.desktop")
 
 
 def check_tmp_mount(path):
