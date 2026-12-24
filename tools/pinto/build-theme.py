@@ -139,16 +139,10 @@ def build_gtk():
         p = THEME / "gtk-3.0" / name
         if p.exists():
             neutral = (Path(__file__).resolve().parent / "neutral-selection.css").read_text(encoding="utf-8")
+            neutral = re.sub(r"/\*.*?\*/\n?", "", neutral, flags=re.S)  # commentaires gardes dans la source seulement
             p.write_text(neutralise_labels(p.read_text(encoding="utf-8")) + OVERRIDE + neutral, encoding="utf-8")
     (THEME / "gtk-4.0").mkdir()
-    (THEME / "gtk-4.0" / "gtk.css").write_text(
-        "/* Agentic-Braise GTK 4 : palette Braise (Pinto) */\n"
-        "@define-color window_bg_color #141418; @define-color window_fg_color #f5f4f3;\n"
-        "@define-color view_bg_color #0f0f12; @define-color view_fg_color #f5f4f3;\n"
-        "@define-color headerbar_bg_color #141418; @define-color headerbar_fg_color #f5f4f3;\n"
-        "@define-color accent_bg_color #d8222b; @define-color accent_color #ff5a62; @define-color accent_fg_color #ffffff;\n"
-        "@define-color popover_bg_color #141418; @define-color card_bg_color #1c1c21;\n"
-        "headerbar { border-bottom: 1px solid #2C2C38; box-shadow: none; }\n", encoding="utf-8")
+    shutil.copy(Path(__file__).resolve().parent / "gtk4.css", THEME / "gtk-4.0" / "gtk.css")
     (THEME / "xfce-notify-4.0").mkdir()
     (THEME / "xfce-notify-4.0" / "gtk.css").write_text(NOTIFY, encoding="utf-8")
     (THEME / "index.theme").write_text(

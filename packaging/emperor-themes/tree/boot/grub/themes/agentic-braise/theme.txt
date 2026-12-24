@@ -18,9 +18,9 @@ terminal-box: "terminal_*.png"
 }
 
 + boot_menu {
-  left = 50%-300
+  left = 50%-460
   top = 100%-382
-  width = 600
+  width = 920
   height = 330
   item_font = "Montserrat SemiBold 22 Regular 22"
   item_color = "#D0D0DE"

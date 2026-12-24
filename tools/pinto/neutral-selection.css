@@ -15,7 +15,7 @@ list row:selected, .content-view .tile:selected {
   box-shadow: none;
 }
 treeview.view:hover, .view:hover, row:hover, list row:hover { background-color: rgba(255, 255, 255, 0.05); }
-selection, *:selected > selection { background-color: #2A2A33; color: #F4F4F7; }
+selection, *:selected > selection { background-color: #3A3A46; color: #F4F4F7; }
 
 menubar > menuitem:hover, .menubar > menuitem:hover,
 menu menuitem:hover, .menu menuitem:hover, .context-menu menuitem:hover,

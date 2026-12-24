@@ -2508,7 +2508,6 @@ VteTerminal, TerminalScreen, vte-terminal, .xfce4-terminal vte-terminal {
   padding: 0;
 }
 
-/* ---- Selection neutre, sans trait d'accent ---- */
 @define-color theme_selected_bg_color #2A2A33;
 @define-color theme_unfocused_selected_bg_color #2A2A33;
 @define-color theme_selected_fg_color #F4F4F7;
@@ -2525,7 +2524,7 @@ list row:selected, .content-view .tile:selected {
   box-shadow: none;
 }
 treeview.view:hover, .view:hover, row:hover, list row:hover { background-color: rgba(255, 255, 255, 0.05); }
-selection, *:selected > selection { background-color: #2A2A33; color: #F4F4F7; }
+selection, *:selected > selection { background-color: #3A3A46; color: #F4F4F7; }
 
 menubar > menuitem:hover, .menubar > menuitem:hover,
 menu menuitem:hover, .menu menuitem:hover, .context-menu menuitem:hover,
@@ -2606,7 +2605,6 @@ XfdesktopIconView.view .label:selected { background-color: #2A2A33; color: #F4F4
 }
 .lightdm-gtk-greeter menu menuitem:hover { background-color: #2A2A33; box-shadow: none; }
 
-/* Focus clavier visible et neutre */
 *:focus {
   outline-style: none;
   outline-width: 0;
@@ -2619,7 +2617,6 @@ XfdesktopIconView.view .label:selected { background-color: #2A2A33; color: #F4F4
 }
 button:focus-visible, .view:focus-visible, treeview.view:focus-visible, row:focus-visible, menuitem:focus-visible { outline-color: rgba(255, 255, 255, 0.38); }
 
-/* ---- GTK dessine un pointille au bord des zones defilables (undershoot/overshoot) : retire ---- */
 scrolledwindow undershoot.top, scrolledwindow undershoot.bottom,
 scrolledwindow undershoot.left, scrolledwindow undershoot.right,
 scrolledwindow overshoot.top, scrolledwindow overshoot.bottom,
@@ -2630,14 +2627,11 @@ scrolledwindow overshoot.left, scrolledwindow overshoot.right {
   box-shadow: none;
 }
 
-/* ---- LightDM : boite classique du greeter (coins 3 px, bordure 1 px #2C2C38, sans grande ombre) ---- */
 .lightdm-gtk-greeter #login_window {
   border: 1px solid #2C2C38;
   border-radius: 3px;
   box-shadow: none;
 }
-/* Le degrade vient de la regle de base "button#login_button" (gtk.css l.2147, specificite superieure
-   a "#login_button") : on la neutralise avec la meme specificite. Taille normale, a droite. */
 .lightdm-gtk-greeter #login_window button#login_button,
 .lightdm-gtk-greeter #login_window button#login_button:focus,
 .lightdm-gtk-greeter #login_window button#login_button:backdrop,
@@ -2659,7 +2653,6 @@ scrolledwindow overshoot.left, scrolledwindow overshoot.right {
   border-color: #FF4550;
 }
 
-/* ---- Restes de la base Greybird : aplats, 3 px, aucun rouge hors action et progression ---- */
 .info, .info:backdrop, .question, .question:backdrop,
 infobar.info > revealer > box, infobar.question > revealer > box {
   background-color: #22222C;
@@ -2708,7 +2701,6 @@ menu, .menu, .context-menu, .csd menu decoration { border-radius: 3px; }
 XfdesktopIconView.view, XfdesktopIconView.view:active, XfdesktopIconView.view:selected,
 .xfdesktop-icon-view.view:active, .xfdesktop-icon-view.view:selected { border-radius: 3px; }
 
-/* ---- Contraste : texte de progression, poignée du curseur, pastille de l'interrupteur ---- */
 progressbar text, progressbar text:backdrop { color: #D0D0DE; }
 scale slider, scale slider:hover, scale slider:active, scale slider:backdrop,
 scale slider:disabled, scale slider:backdrop:disabled {
@@ -2725,15 +2717,11 @@ switch slider:disabled {
   border-color: #0E0E12;
   box-shadow: none;
 }
-/* Liens d'une fenêtre inactive : la base Greybird les passait en rouge #d8222b */
 *:link:backdrop, *:link:visited:backdrop, button:link:backdrop, button:visited:backdrop,
 button:link > label:backdrop, button:visited > label:backdrop {
   color: #6fa4dc;
 }
 
-/* ---- ds-r5 : finitions ---- */
-/* Thunar : les fleches de defilement de la barre de chemin sont des boutons GtkPathBar ;
-   inactifs, ils restent dessines comme des cases vides. On les masque sans reserver de place. */
 .path-bar button.slider-button:disabled {
   opacity: 0;
   min-width: 0;
@@ -2746,9 +2734,6 @@ button:link > label:backdrop, button:visited > label:backdrop {
   background-image: none;
 }
 
-/* Bureau : fond sombre a 82 % derriere les libelles, lisibles sur les photos claires.
-   Meme rendu quand le bureau est inactif (:backdrop) : la base y remettait un texte
-   blanc pur sans fond (XfdesktopIconView.view .label:backdrop). */
 XfdesktopIconView.view .label,
 .xfdesktop-icon-view.view .label,
 XfdesktopIconView.view .label:backdrop,
@@ -2767,7 +2752,6 @@ XfdesktopIconView.view .label:selected:backdrop,
   color: #F4F4F7;
 }
 
-/* Connexion : texte #141418 sur #FF2A35 (contraste 4,93:1) ; survol #FF4550 (5,44:1). */
 .lightdm-gtk-greeter #login_window button#login_button,
 .lightdm-gtk-greeter #login_window button#login_button:focus,
 .lightdm-gtk-greeter #login_window button#login_button:backdrop,
@@ -2783,7 +2767,6 @@ XfdesktopIconView.view .label:selected:backdrop,
   color: rgba(20, 20, 24, 0.55);
 }
 
-/* Menus : separateurs #2C2C38, visibles sur le fond #141418 des menus. */
 menu separator, .menu separator, .context-menu separator,
 #whiskermenu-window separator, menu menuitem separator {
   background-color: #2C2C38;
@@ -2792,7 +2775,6 @@ menu separator, .menu separator, .context-menu separator,
   min-height: 1px;
 }
 
-/* GtkPathBar nomme ses fleches de defilement up_slider_button / down_slider_button (nom de widget, pas classe). */
 .path-bar button#up_slider_button:disabled,
 .path-bar button#down_slider_button:disabled,
 .path-bar #up_slider_button:disabled,
@@ -2808,8 +2790,6 @@ menu separator, .menu separator, .context-menu separator,
   box-shadow: none;
 }
 
-/* ThunarLocationButtons donne a ses deux fleches de defilement les classes location-button et
-   path-bar-button ; inactives, elles restent dessinees en cases vides. */
 .path-bar button.location-button:disabled,
 .path-bar button.path-bar-button:disabled {
   opacity: 0;
@@ -2823,9 +2803,6 @@ menu separator, .menu separator, .context-menu separator,
   opacity: 0;
 }
 
-/* Thunar : les fleches de la barre de chemin n'ont pas la classe slider-button ; le padding
-   horizontal des boutons (10 px) et des images (4 px) depasse leur largeur (~25 px) et l'icone
-   n'est plus dessinee. Seuls les boutons sans libelle (fleches, crayon) sont vises. */
 .path-bar button.location-button:not(.text-button),
 .path-bar button.path-bar-button:not(.text-button) {
   padding-left: 0;
@@ -2837,9 +2814,6 @@ menu separator, .menu separator, .context-menu separator,
   padding-right: 0;
 }
 
-/* Greeter : message d'erreur en bandeau discret, aligne sur les marges interieures de 24 px
-   du cadre, 12 px au-dessous ; au-dessus, l'espacement existant du cadre suffit. La boite
-   interieure ne peint pas de fond, pour que la teinte ne soit appliquee qu'une fois. */
 .lightdm-gtk-greeter #login_window #greeter_infobar {
   margin: 0 24px 12px;
 }
@@ -2865,28 +2839,9 @@ menu separator, .menu separator, .context-menu separator,
   text-shadow: none;
 }
 
-/* Ecran de verrouillage (xfce4-screensaver 4.20) uniquement.
-   Son dialogue reprend les noms de widgets de lightdm-gtk-greeter, et le nom CSS
-   "screen" (#screen) ne le distingue pas du greeter : le GtkOverlay du greeter a
-   l'id Builder screen_overlay mais le nom CSS "screen" (verifie dans les deux
-   binaires du rootfs). Les regles ci-dessous s'appuient donc sur des differences
-   de structure :
-   - le panneau du verrouillage est un GtkBox (noeud box), celui du greeter un
-     GtkEventBox (noeud eventbox) ;
-   - dans le bandeau, les libelles du verrouillage sont dans une boite verticale
-     supplementaire : #greeter_infobar > revealer > box > box > box > label ;
-     ceux du greeter sont directement dans la zone de contenu :
-     #greeter_infobar > revealer > box > box > label. */
-/* Nom de machine dessine par-dessus la marque "Agentic OS" : masque. Ses libelles n'ont
-   qu'un id Builder, pas de nom CSS ; le nom de machine est le premier enfant du panneau,
-   la date est au centre. */
 .lightdm-gtk-greeter#screen box#panel_window > label:first-child {
   opacity: 0;
 }
-/* Bandeau neutre pour tous ses messages : invite "Mot de passe :", erreur PAM, information
-   et "Verification...". L'erreur partage son libelle avec les autres messages, sans classe
-   d'etat qui permette de la distinguer. Le fond #22222C est pose sur la boite verticale
-   propre au verrouillage et sur ses libelles ; le greeter garde son bandeau rouge. */
 .lightdm-gtk-greeter#screen #login_window #greeter_infobar > revealer > box > box > box,
 .lightdm-gtk-greeter#screen #login_window #greeter_infobar.error > revealer > box > box > box,
 .lightdm-gtk-greeter#screen #login_window #greeter_infobar > revealer > box > box > box > label,
@@ -2894,9 +2849,6 @@ menu separator, .menu separator, .context-menu separator,
   background-color: #22222C;
   background-image: none;
 }
-/* La boite verticale est plus petite que le bandeau (8 px en haut, en bas et a
-   gauche, 32 px a droite) : marges negatives compensees par un remplissage egal,
-   pour couvrir tout le bandeau sans deplacer les libelles. */
 .lightdm-gtk-greeter#screen #login_window #greeter_infobar > revealer > box > box > box,
 .lightdm-gtk-greeter#screen #login_window #greeter_infobar.error > revealer > box > box > box {
   margin: -8px -32px -8px -8px;
@@ -2908,8 +2860,6 @@ menu separator, .menu separator, .context-menu separator,
   color: #F5F4F3;
 }
 
-/* Focus clavier visible dans la boite de dialogue de session (xfce4-session-logout).
-   Style neutre sans trait rouge, contraste >= 3:1 (bordure #C8C8D6 sur fond #141418 / #2A2A33). */
 .xfsm-logout-dialog button:focus,
 .xfsm-logout-dialog button:focus:hover {
   background-color: #2A2A33;
@@ -2919,7 +2869,6 @@ menu separator, .menu separator, .context-menu separator,
   outline: none;
 }
 
-/* Bureau : icones selectionnees teintees en neutre sombre #2A2A33 (xfdesktop 4.20). */
 XfdesktopIconView.view:active,
 XfdesktopIconView.view:selected,
 XfdesktopIconView.view:active:backdrop,
@@ -2931,7 +2880,6 @@ XfdesktopIconView.view:selected:backdrop,
   color: #2A2A33;
 }
 
-/* Rectangle de selection a la souris : gris neutre. */
 .rubberband, rubberband, XfdesktopIconView.view .rubberband,
 .content-view rubberband, .content-view .rubberband,
 treeview.view rubberband, flowbox rubberband {
@@ -2939,7 +2887,6 @@ treeview.view rubberband, flowbox rubberband {
   background-color: rgba(244, 244, 247, 0.10);
 }
 
-/* Boutons des bandeaux et de l'action suggeree sans bleu ; rangee de liste en gris neutre. */
 .info button, .question button, .warning button, .error button {
   background-image: none; background-color: #1B1B22; border-color: #3A3A46; color: #F4F4F7; }
 .info button:hover, .question button:hover, .warning button:hover, .error button:hover {
@@ -2958,14 +2905,12 @@ scrollbar button:active, scrollbar button:checked { color: #F4F4F7; }
 .warning button:backdrop:not(:hover):not(:active), .error button:backdrop:not(:hover):not(:active) {
   background-color: #1B1B22; background-image: none; border-color: #3A3A46; }
 
-/* Fenetre inactive : texte selectionne et pourcentage lisibles. */
 selection:backdrop, label:backdrop selection { background-color: #3A3A46; color: #F4F4F7; }
 treeview.view.progressbar, treeview.view.progressbar:backdrop,
 treeview.view.progressbar:selected, treeview.view.progressbar:selected:focus,
 treeview.view.progressbar:selected:backdrop, treeview.view.progressbar:selected:focus:backdrop {
   background-color: #D8222B; background-image: none; border-color: #D8222B; color: #F4F4F7; }
 
-/* Action principale : libelle sombre, comme « Se connecter ». */
 button.suggested-action:not(:disabled), button.suggested-action:not(:disabled):backdrop {
   background-color: #FF2A35; background-image: none; border-color: #FF2A35; }
 button.suggested-action:hover:not(:disabled), button.suggested-action:active:not(:disabled), button.suggested-action:checked:not(:disabled) {
