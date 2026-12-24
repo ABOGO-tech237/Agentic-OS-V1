@@ -355,26 +355,37 @@ menu separator, .menu separator, .context-menu separator,
   text-shadow: none;
 }
 
-/* Ecran de verrouillage (xfce4-screensaver 4.20) uniquement. Son dialogue reprend les noms
-   de widgets de lightdm-gtk-greeter, mais son GtkOverlay racine porte le nom "screen"
-   (#screen), absent du greeter (screen_overlay) : les regles ci-dessous ne touchent pas
-   l'ecran de connexion. */
+/* Ecran de verrouillage (xfce4-screensaver 4.20) uniquement.
+   Son dialogue reprend les noms de widgets de lightdm-gtk-greeter, et le nom CSS
+   "screen" (#screen) ne le distingue pas du greeter : le GtkOverlay du greeter a
+   l'id Builder screen_overlay mais le nom CSS "screen" (verifie dans les deux
+   binaires du rootfs). Les regles ci-dessous s'appuient donc sur des differences
+   de structure :
+   - le panneau du verrouillage est un GtkBox (noeud box), celui du greeter un
+     GtkEventBox (noeud eventbox) ;
+   - dans le bandeau, les libelles du verrouillage sont dans une boite verticale
+     supplementaire : #greeter_infobar > revealer > box > box > box > label ;
+     ceux du greeter sont directement dans la zone de contenu :
+     #greeter_infobar > revealer > box > box > label. */
 /* Nom de machine dessine par-dessus la marque "Agentic OS" : masque. Ses libelles n'ont
    qu'un id Builder, pas de nom CSS ; le nom de machine est le premier enfant du panneau,
    la date est au centre. */
-.lightdm-gtk-greeter#screen #panel_window > label:first-child {
+.lightdm-gtk-greeter#screen box#panel_window > label:first-child {
   opacity: 0;
 }
 /* Bandeau neutre pour tous ses messages : invite "Mot de passe :", erreur PAM, information
    et "Verification...". L'erreur partage son libelle avec les autres messages, sans classe
-   d'etat qui permette de la distinguer. */
-.lightdm-gtk-greeter#screen #login_window #greeter_infobar,
-.lightdm-gtk-greeter#screen #login_window #greeter_infobar > revealer,
-.lightdm-gtk-greeter#screen #login_window #greeter_infobar.error {
+   d'etat qui permette de la distinguer. Le fond #22222C est pose sur la boite verticale
+   propre au verrouillage et sur ses libelles ; le greeter garde son bandeau rouge. */
+.lightdm-gtk-greeter#screen #login_window #greeter_infobar > revealer > box > box > box,
+.lightdm-gtk-greeter#screen #login_window #greeter_infobar.error > revealer > box > box > box,
+.lightdm-gtk-greeter#screen #login_window #greeter_infobar > revealer > box > box > box > label,
+.lightdm-gtk-greeter#screen #login_window #greeter_infobar.error > revealer > box > box > box > label {
   background-color: #22222C;
+  background-image: none;
 }
-.lightdm-gtk-greeter#screen #login_window #greeter_infobar label,
-.lightdm-gtk-greeter#screen #login_window #greeter_infobar.error label {
+.lightdm-gtk-greeter#screen #login_window #greeter_infobar > revealer > box > box > box > label,
+.lightdm-gtk-greeter#screen #login_window #greeter_infobar.error > revealer > box > box > box > label {
   color: #F5F4F3;
 }
 
