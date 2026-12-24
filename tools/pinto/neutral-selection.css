@@ -236,17 +236,23 @@ button:link > label:backdrop, button:visited > label:backdrop {
   background-image: none;
 }
 
-/* Bureau : fond sombre a 60 % derriere les libelles, lisibles sur les photos claires. */
+/* Bureau : fond sombre a 82 % derriere les libelles, lisibles sur les photos claires.
+   Meme rendu quand le bureau est inactif (:backdrop) : la base y remettait un texte
+   blanc pur sans fond (XfdesktopIconView.view .label:backdrop). */
 XfdesktopIconView.view .label,
-.xfdesktop-icon-view.view .label {
-  background-color: rgba(20, 20, 24, 0.60);
+.xfdesktop-icon-view.view .label,
+XfdesktopIconView.view .label:backdrop,
+.xfdesktop-icon-view.view .label:backdrop {
+  background-color: rgba(20, 20, 24, 0.82);
   border-radius: 3px;
   padding: 1px 4px;
   color: #F4F4F7;
   text-shadow: none;
 }
 XfdesktopIconView.view .label:selected,
-.xfdesktop-icon-view.view .label:selected {
+.xfdesktop-icon-view.view .label:selected,
+XfdesktopIconView.view .label:selected:backdrop,
+.xfdesktop-icon-view.view .label:selected:backdrop {
   background-color: #2A2A33;
   color: #F4F4F7;
 }
