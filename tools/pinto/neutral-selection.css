@@ -444,8 +444,21 @@ treeview.view.trough:selected, treeview.view.trough:selected:focus { background-
 list row:selected, list row.activatable:selected { background-color: #2A2A33; background-image: none; color: #F4F4F7; }
 scrollbar slider:hover:active { background-color: #6A6A78; }
 scrollbar button:active, scrollbar button:checked { color: #F4F4F7; }
-treeview.view.progressbar:selected, treeview.view.progressbar:selected:focus, treeview.view.progressbar:selected:backdrop, treeview.view.progressbar:selected:focus:backdrop {
-  background-color: #FF2A35; background-image: none; border-color: #FF2A35; }
 .warning button:backdrop, .error button:backdrop, .warning button:backdrop label, .error button:backdrop label { color: #F4F4F7; }
 .warning button:backdrop:not(:hover):not(:active), .error button:backdrop:not(:hover):not(:active) {
   background-color: #1B1B22; background-image: none; border-color: #3A3A46; }
+
+/* Fenetre inactive : texte selectionne et pourcentage lisibles. */
+selection:backdrop, label:backdrop selection { background-color: #3A3A46; color: #F4F4F7; }
+treeview.view.progressbar, treeview.view.progressbar:backdrop,
+treeview.view.progressbar:selected, treeview.view.progressbar:selected:focus,
+treeview.view.progressbar:selected:backdrop, treeview.view.progressbar:selected:focus:backdrop {
+  background-color: #D8222B; background-image: none; border-color: #D8222B; color: #F4F4F7; }
+
+/* Action principale : libelle sombre, comme « Se connecter ». */
+button.suggested-action:not(:disabled), button.suggested-action:not(:disabled):backdrop {
+  background-color: #FF2A35; background-image: none; border-color: #FF2A35; }
+button.suggested-action:hover:not(:disabled), button.suggested-action:active:not(:disabled), button.suggested-action:checked:not(:disabled) {
+  background-color: #FF4550; border-color: #FF4550; }
+button.suggested-action:not(:disabled), button.suggested-action:not(:disabled) label,
+button.suggested-action:not(:disabled):backdrop, button.suggested-action:not(:disabled):backdrop label { color: #141418; text-shadow: none; }

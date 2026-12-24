@@ -46,6 +46,17 @@ def remap_text(text):
         return m.group(0)
     return re.sub(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(,\s*[0-9.]+)?\s*\)", rgb, text)
 
+def neutralise_labels(css):
+    """Libelles bleu pale des boutons en fenetre inactive -> neutres ; les liens ne changent pas."""
+    out = []
+    for line in css.split("\n"):
+        if re.search(r"(suggested-action|button):backdrop", line):
+            line = re.sub(r"\{ color: #(d0deed|cfd9e4); \}$", "{ color: #dcdce4; }", line, flags=re.I)
+        elif line.startswith("scrollbar "):
+            line = line.replace("#1a74d3", "#6a6a78")
+        out.append(line)
+    return "\n".join(out)
+
 def remap_png(path):
     """Recolour Greybird's blue assets (checkboxes, radios) to Braise red."""
     im = Image.open(path).convert("RGBA"); px = im.load(); changed = False
@@ -128,7 +139,7 @@ def build_gtk():
         p = THEME / "gtk-3.0" / name
         if p.exists():
             neutral = (Path(__file__).resolve().parent / "neutral-selection.css").read_text(encoding="utf-8")
-            p.write_text(p.read_text(encoding="utf-8") + OVERRIDE + neutral, encoding="utf-8")
+            p.write_text(neutralise_labels(p.read_text(encoding="utf-8")) + OVERRIDE + neutral, encoding="utf-8")
     (THEME / "gtk-4.0").mkdir()
     (THEME / "gtk-4.0" / "gtk.css").write_text(
         "/* Agentic-Braise GTK 4 : palette Braise (Pinto) */\n"
