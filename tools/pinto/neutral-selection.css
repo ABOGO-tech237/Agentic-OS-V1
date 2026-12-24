@@ -420,3 +420,11 @@ XfdesktopIconView.view:selected:backdrop,
 .xfdesktop-icon-view.view:selected:backdrop {
   color: #2A2A33;
 }
+
+/* Rectangle de selection a la souris : gris neutre. */
+.rubberband, rubberband, XfdesktopIconView.view .rubberband,
+.content-view rubberband, .content-view .rubberband,
+treeview.view rubberband, flowbox rubberband {
+  border-color: rgba(244, 244, 247, 0.40);
+  background-color: rgba(244, 244, 247, 0.10);
+}
