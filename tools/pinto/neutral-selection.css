@@ -428,3 +428,24 @@ treeview.view rubberband, flowbox rubberband {
   border-color: rgba(244, 244, 247, 0.40);
   background-color: rgba(244, 244, 247, 0.10);
 }
+
+/* Boutons des bandeaux et de l'action suggeree sans bleu ; rangee de liste en gris neutre. */
+.info button, .question button, .warning button, .error button {
+  background-image: none; background-color: #1B1B22; border-color: #3A3A46; color: #F4F4F7; }
+.info button:hover, .question button:hover, .warning button:hover, .error button:hover {
+  background-color: #2A2A33; background-image: none; border-color: #4A4A58; }
+.info button:active, .question button:active, .warning button:active, .error button:active {
+  background-color: #141418; background-image: none; border-color: #4A4A58; }
+button.suggested-action:hover { background-image: none; }
+button.suggested-action:active, button.suggested-action:checked {
+  background-color: #D8222B; background-image: none; border-color: #D8222B; }
+button.suggested-action:disabled { background-color: #2A2A33; background-image: none; border-color: #3A3A46; }
+treeview.view.trough:selected, treeview.view.trough:selected:focus { background-color: rgba(244, 244, 247, 0.12); }
+list row:selected, list row.activatable:selected { background-color: #2A2A33; background-image: none; color: #F4F4F7; }
+scrollbar slider:hover:active { background-color: #6A6A78; }
+scrollbar button:active, scrollbar button:checked { color: #F4F4F7; }
+treeview.view.progressbar:selected, treeview.view.progressbar:selected:focus, treeview.view.progressbar:selected:backdrop, treeview.view.progressbar:selected:focus:backdrop {
+  background-color: #FF2A35; background-image: none; border-color: #FF2A35; }
+.warning button:backdrop, .error button:backdrop, .warning button:backdrop label, .error button:backdrop label { color: #F4F4F7; }
+.warning button:backdrop:not(:hover):not(:active), .error button:backdrop:not(:hover):not(:active) {
+  background-color: #1B1B22; background-image: none; border-color: #3A3A46; }
