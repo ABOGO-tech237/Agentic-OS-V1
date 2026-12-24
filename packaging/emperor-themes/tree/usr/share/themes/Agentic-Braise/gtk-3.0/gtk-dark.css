@@ -2894,6 +2894,15 @@ menu separator, .menu separator, .context-menu separator,
   background-color: #22222C;
   background-image: none;
 }
+/* La boite verticale est plus petite que le bandeau (8 px en haut, en bas et a
+   gauche, 32 px a droite) : marges negatives compensees par un remplissage egal,
+   pour couvrir tout le bandeau sans deplacer les libelles. */
+.lightdm-gtk-greeter#screen #login_window #greeter_infobar > revealer > box > box > box,
+.lightdm-gtk-greeter#screen #login_window #greeter_infobar.error > revealer > box > box > box {
+  margin: -8px -32px -8px -8px;
+  padding: 8px 32px 8px 8px;
+  border-radius: 3px;
+}
 .lightdm-gtk-greeter#screen #login_window #greeter_infobar > revealer > box > box > box > label,
 .lightdm-gtk-greeter#screen #login_window #greeter_infobar.error > revealer > box > box > box > label {
   color: #F5F4F3;
