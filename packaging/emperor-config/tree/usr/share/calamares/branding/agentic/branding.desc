@@ -3,7 +3,7 @@ componentName: agentic
 welcomeStyleCalamares: false
 welcomeExpandingLogo: false
 windowExpanding: normal
-windowSize: 800px,520px
+windowSize: 800px,532px
 windowPlacement: center
 sidebar: widget
 navigation: widget
