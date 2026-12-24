@@ -2918,3 +2918,17 @@ menu separator, .menu separator, .context-menu separator,
   box-shadow: inset 0 0 0 1px #C8C8D6;
   outline: none;
 }
+
+/* Bureau : icones selectionnees sans teinte rouge. xfdesktop 4.20 peint les icones
+   selectionnees avec la couleur de texte de l'etat :active de la vue (alpha 0,4),
+   que la base fixe a #d8222b. Couleur neutre claire : leger eclaircissement neutre. */
+XfdesktopIconView.view:active,
+XfdesktopIconView.view:selected,
+XfdesktopIconView.view:active:backdrop,
+XfdesktopIconView.view:selected:backdrop,
+.xfdesktop-icon-view.view:active,
+.xfdesktop-icon-view.view:selected,
+.xfdesktop-icon-view.view:active:backdrop,
+.xfdesktop-icon-view.view:selected:backdrop {
+  color: #F4F4F7;
+}
