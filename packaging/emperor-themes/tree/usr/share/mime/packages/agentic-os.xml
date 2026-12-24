@@ -1,8 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- shared-mime-info 2.4 ne traduit pas « Folder » en français. -->
+<!-- Ni « Shell script » ni « Empty document » : traductions françaises ajoutées ici. -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="inode/directory">
     <comment>Folder</comment>
     <comment xml:lang="fr">Dossier</comment>
+  </mime-type>
+  <mime-type type="application/x-shellscript">
+    <comment>Shell script</comment>
+    <comment xml:lang="fr">Script shell</comment>
+  </mime-type>
+  <mime-type type="application/x-zerosize">
+    <comment>Empty document</comment>
+    <comment xml:lang="fr">Document vide</comment>
   </mime-type>
 </mime-info>
