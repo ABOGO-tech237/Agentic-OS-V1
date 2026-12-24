@@ -1,0 +1,92 @@
+#!/bin/bash
+# Session live seulement : place un lanceur fiable « Installer Agentic OS »
+# sur le bureau (~/Bureau), avec icône Papirus (Icon=calamares) et empreinte
+# gvfs metadata::xfce-exe-checksum pour lancer sans avertissement de lanceur
+# non fiable.
+#
+# Lancé par /etc/xdg/autostart/agentic-os-live-install-icon.desktop à chaque
+# ouverture de session XFCE. Hors session live, le script sort tout de suite :
+# ni le compte créé par Calamares ni les comptes ajoutés ensuite ne reçoivent
+# cette icône.
+#
+# Condition live : /cdrom/casper (même repère que live-keep-screen-on et
+# agentic-os-cursor-setup.service) + présence de calamares et du fichier source.
+# GNU GPL v3.
+set -u
+
+LIVE_MARKER=/cdrom/casper
+SRC=/usr/share/applications/agentic-install.desktop
+TAG=agentic-os-live-install-icon
+
+log() {
+  printf '%s\n' "$TAG: $*"
+  logger -t "$TAG" -- "$*" 2>/dev/null || true
+}
+
+if [[ ! -d "$LIVE_MARKER" ]]; then
+  exit 0
+fi
+
+if [[ ! -f "$SRC" ]] || ! command -v calamares >/dev/null 2>&1; then
+  exit 0
+fi
+
+if [[ -z "${HOME:-}" || ! -d "$HOME" ]]; then
+  exit 0
+fi
+
+desktop=""
+if command -v xdg-user-dir >/dev/null 2>&1; then
+  desktop=$(xdg-user-dir DESKTOP 2>/dev/null || true)
+fi
+if [[ -z "$desktop" || "$desktop" == "$HOME" ]]; then
+  desktop="$HOME/Bureau"
+fi
+mkdir -p "$desktop" || exit 0
+
+dst="$desktop/agentic-install.desktop"
+if [[ ! -f "$dst" ]] || ! cmp -s "$SRC" "$dst"; then
+  cp -f "$SRC" "$dst" || { log "échec copie vers $dst"; exit 0; }
+fi
+chmod 755 "$dst" || { log "échec chmod 755 sur $dst"; exit 0; }
+
+checksum=$(sha256sum "$dst" | awk '{print $1}')
+if [[ -z "$checksum" ]]; then
+  log "échec calcul sha256 pour $dst"
+  exit 0
+fi
+
+set_checksum() {
+  if command -v gio >/dev/null 2>&1; then
+    gio set -t string "$dst" metadata::xfce-exe-checksum "$checksum" 2>/dev/null && return 0
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    python3 - "$dst" "$checksum" <<'PY' 2>/dev/null && return 0
+import sys
+from gi.repository import Gio
+path, csum = sys.argv[1], sys.argv[2]
+f = Gio.File.new_for_path(path)
+f.set_attribute_string("metadata::xfce-exe-checksum", csum, Gio.FileQueryInfoFlags.NONE, None)
+info = f.query_info("metadata::xfce-exe-checksum", Gio.FileQueryInfoFlags.NONE, None)
+if info.get_attribute_string("metadata::xfce-exe-checksum") != csum:
+    sys.exit(1)
+PY
+  fi
+  return 1
+}
+
+ok=0
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  if set_checksum; then
+    ok=1
+    break
+  fi
+  sleep 0.5
+done
+
+if (( ok )); then
+  log "icône de bureau live prête ($dst)"
+else
+  log "empreinte metadata::xfce-exe-checksum non posée sur $dst"
+fi
+exit 0
