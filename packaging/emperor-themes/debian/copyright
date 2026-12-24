@@ -19,9 +19,10 @@ Files: usr/share/backgrounds/agentic-os/braise-1920x1080.jpg
  usr/share/agentic-os/fonds/braise.svg
  usr/share/backgrounds/agentic-os/agentic-os-a-plat.jpg
  usr/share/backgrounds/agentic-os/agentic-os-uni-sombre.jpg
+ usr/share/backgrounds/agentic-os/agentic-os-melange-ruban-traces.jpg
  tools/pinto/fonds/*
 Copyright: 2026 Agentic OS contributors
-Comment: Fonds Braise et fonds à plat / uni sombre dessinés pour Agentic OS.
+Comment: Fonds Braise, fonds à plat / uni sombre et mélange (ruban Braise et traces) dessinés pour Agentic OS.
  Le logo ∞ est le symbole officiel d'Agentic OS, repris sans modification de tracé.
 License: GPL-3
 
@@ -63,6 +64,38 @@ Comment: Titre d'origine : « Eruption at Night », éruption du Kīlauea 2021, 
  6000x3515, prise le 2021-12-11 (Nikon D5500).
  Modifications : recadrage 16:9 (6000x3375, depuis y=70), réduction Lanczos en
  1920x1080, réencodage JPEG progressif. Aucun autre effet.
+
+Files: usr/share/backgrounds/agentic-os/lac-de-lave-nyiragongo-logo-lave.jpg
+Copyright: 2018 Matti Barthel (https://imaggeo.egu.eu/user/matti/)
+           2026 Agentic OS contributors
+License: CC-BY-3.0
+Source: https://commons.wikimedia.org/wiki/File:Lava_Lake_of_Mount_Nyiragongo_in_DR_Congo_-_2018.jpg
+ (origine : https://imaggeo.egu.eu/view/13557/)
+Comment: Dérivé de lac-de-lave-nyiragongo.jpg (photo « Lava Lake of Mount
+ Nyiragongo in DR Congo - 2018 », recadrée 16:9 depuis y=436 et réduite en
+ 1920x1080). Modifié : logo ajouté. Le symbole ∞ officiel d'Agentic OS est
+ composé dans le ciel, rempli de la texture de lave de la photo.
+
+Files: usr/share/backgrounds/agentic-os/crepuscule-yaounde-logo-soleil.jpg
+Copyright: 2017 Shaowu Fan
+           2026 Agentic OS contributors
+License: CC-BY-3.0
+Source: https://commons.wikimedia.org/wiki/File:Bastos_under_the_moon.jpg
+Comment: Dérivé de crepuscule-yaounde.jpg (photo « Bastos under the moon »,
+ quartier Bastos, Yaoundé, recadrée 16:9 depuis y=744 et réduite en 1920x1080).
+ Modifié : logo ajouté. Le symbole ∞ officiel d'Agentic OS est composé en
+ lumière dorée au-dessus de la colline, les arbres et le palmier restant devant.
+
+Files: usr/share/backgrounds/agentic-os/eruption-de-nuit-logo-lave.jpg
+Copyright: 2021 incidencematrix (https://www.flickr.com/people/114641806@N08)
+           2026 Agentic OS contributors
+License: CC-BY-2.0
+Source: https://commons.wikimedia.org/wiki/File:Eruption_at_Night_-_Flickr_-_incidencematrix.jpg
+ (origine : https://www.flickr.com/photos/incidencematrix/53370017541/)
+Comment: Dérivé de eruption-de-nuit.jpg (photo « Eruption at Night », recadrée
+ 16:9 depuis y=70 et réduite en 1920x1080). Modifié : logo ajouté. Le symbole ∞
+ officiel d'Agentic OS est composé dans le ciel, rempli de la texture de lave
+ de la photo.
 
 License: CC-BY-2.0
  Creative Commons Attribution 2.0 Generic.
