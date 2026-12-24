@@ -403,6 +403,42 @@ if ! grep -q '^DEFAULT_INPUT_POLICY="DROP"' "$ROOTFS/etc/default/ufw"; then
   exit 1
 fi
 
+# Thème réellement appliqué. Le postinst d'emperor-themes n'échoue plus sur un
+# fichier de configuration illisible (XML xfconf invalide ou vide, dossier à la
+# place du fichier) : il avertit et laisse ce fichier intact. Dans le chroot de
+# construction, un tel fichier ne doit pas passer : la construction échoue ici.
+verifier_theme_applique() {
+  local root=${1%/} rc=0 f
+  local xml="$root/etc/xdg/xfce4/xfconf/xfce-perchannel-xml"
+  for f in "$xml/xfwm4.xml" "$xml/xsettings.xml" \
+           "$root/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml" \
+           "$root/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml"; do
+    if [[ ! -f "$f" ]]; then
+      log "thème : $f absent ou pas un fichier ordinaire"
+      rc=1
+    elif ! python3 -c 'import sys, xml.etree.ElementTree as ET; ET.parse(sys.argv[1])' "$f" 2>/dev/null; then
+      log "thème : $f n'est pas un XML valide"
+      rc=1
+    elif ! grep -q 'Agentic-Braise' "$f"; then
+      log "thème : Agentic-Braise n'est pas appliqué dans $f"
+      rc=1
+    fi
+  done
+  f="$root/etc/lightdm/lightdm-gtk-greeter.conf"
+  if [[ ! -f "$f" ]] || ! grep -q '^theme-name=Agentic-Braise$' "$f"; then
+    log "thème : l'écran de connexion n'utilise pas Agentic-Braise ($f)"
+    rc=1
+  fi
+  f="$root/etc/plymouth/plymouthd.conf"
+  if [[ ! -f "$f" ]] || ! grep -q '^Theme=agentic-braise$' "$f"; then
+    log "thème : Plymouth n'utilise pas agentic-braise ($f)"
+    rc=1
+  fi
+  return "$rc"
+}
+verifier_theme_applique "$ROOTFS" || exit 1
+log "thème Agentic-Braise appliqué (xfconf, skel, écran de connexion, Plymouth)"
+
 # zfs-share échoue au boot live (rien à exporter) et était avalé comme
 # exception, y compris hors réseau. On le masque s'il est dans l'image.
 if [[ -e "$ROOTFS/usr/lib/systemd/system/zfs-share.service" || -e "$ROOTFS/lib/systemd/system/zfs-share.service" ]]; then

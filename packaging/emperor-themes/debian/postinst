@@ -15,6 +15,54 @@ if [ -e "$saved" ] || [ -L "$saved" ]; then
   rm -f "$saved"
 fi
 
+# Premiere installation : « configure » sans second argument (dpkg n'a encore
+# jamais configure ce paquet, y compris quand un premier configure a echoue et
+# qu'il est relance). Le paquet pose alors l'ecran de connexion et Plymouth.
+# Mise a jour, reinstallation, reconfiguration ou passage depuis l'ancien
+# paquet : le second argument est une version, et l'etat en place est respecte
+# (fichier modifie ou supprime par l'administrateur). Les appels directs
+# d'apply-braise-theme et d'apply-pinto-theme gardent leur comportement.
+premiere_installation=non
+if [ "${1:-}" = configure ] && [ -z "${2:-}" ]; then
+  premiere_installation=oui
+fi
+if [ "$premiere_installation" = oui ]; then
+  AGENTIC_GREETER=poser
+  AGENTIC_ECRAN_CONNEXION=poser
+else
+  AGENTIC_GREETER=conserver
+  AGENTIC_ECRAN_CONNEXION=conserver
+fi
+export AGENTIC_GREETER AGENTIC_ECRAN_CONNEXION
+# Mode tolerant : un fichier de configuration illisible (XML invalide ou vide,
+# dossier a la place du fichier) ne fait pas echouer la configuration ; les
+# scripts avertissent et laissent ce fichier intact. Les autres erreurs
+# restent des echecs.
+AGENTIC_THEME_TOLERANT=1
+export AGENTIC_THEME_TOLERANT
+# Service utilisateur agentic-user-dirs : lien d'activation posé à la première
+# installation seulement. Ensuite, un lien retiré ou une unité masquée par
+# l'administrateur restent ainsi. Les appels directs d'apply-pinto-theme, sans
+# AGENTIC_USER_DIRS, gardent leur comportement.
+if [ "$premiere_installation" = oui ]; then
+  AGENTIC_USER_DIRS=poser
+else
+  AGENTIC_USER_DIRS=conserver
+fi
+export AGENTIC_USER_DIRS
+# Fichiers de /etc/xdg et /etc/skel écrits par les scripts de thème : posés à
+# la première installation seulement. Ensuite, les fichiers présents ne sont
+# pas modifiés et les fichiers supprimés par l'administrateur ne sont pas
+# recréés. Conséquence : une mise à jour ne porte plus de nouvelles valeurs de
+# thème dans ces fichiers. Les appels directs, sans AGENTIC_REGLAGES_XDG,
+# gardent leur comportement.
+if [ "$premiere_installation" = oui ]; then
+  AGENTIC_REGLAGES_XDG=poser
+else
+  AGENTIC_REGLAGES_XDG=conserver
+fi
+export AGENTIC_REGLAGES_XDG
+
 if [ -x /usr/libexec/agentic-os/apply-braise-theme ]; then
   /usr/libexec/agentic-os/apply-braise-theme
 fi
@@ -25,10 +73,16 @@ fi
 
 theme=/usr/share/plymouth/themes/agentic-braise/agentic-braise.plymouth
 if [ -f "$theme" ] && command -v update-alternatives >/dev/null 2>&1; then
+  # --install enregistre le theme ; en mode automatique, la priorite 200
+  # (superieure a xubuntu-logo, 150) le selectionne. --set, qui passerait
+  # l'alternative en mode manuel et annulerait un choix de l'administrateur,
+  # seulement a la premiere installation.
   update-alternatives --install \
     /usr/share/plymouth/themes/default.plymouth default.plymouth \
     "$theme" 200 || true
-  update-alternatives --set default.plymouth "$theme" || true
+  if [ "$premiere_installation" = oui ]; then
+    update-alternatives --set default.plymouth "$theme" || true
+  fi
 fi
 
 # Le noyau signé et l'initrd casper restent ceux de l'image Xubuntu.

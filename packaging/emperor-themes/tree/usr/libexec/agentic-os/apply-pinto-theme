@@ -6,13 +6,65 @@
 set -euo pipefail
 ROOT=${1:-/}
 ROOT=${ROOT%/}
+
+# Mode tolérant (AGENTIC_THEME_TOLERANT=1, postinst d'emperor-themes) : un
+# fichier de configuration qui est un dossier, ou un XML xfconf illisible (XML
+# invalide ou vide), est laissé intact ; un avertissement est écrit sur la
+# sortie d'erreur et le reste du thème est appliqué. Les autres erreurs
+# arrêtent toujours le script. Sans la variable (appels directs,
+# tools/pinto/run-session.sh), comportement inchangé.
+TOLERANT=0
+[[ "${AGENTIC_THEME_TOLERANT:-}" == 1 ]] && TOLERANT=1
+declare -A IGNORES=()
+
+avertir() {
+  echo "emperor-themes : avertissement : $1 $2 ; fichier laissé intact, le thème n'y est pas appliqué" >&2
+}
+
+# xml_lisible FICHIER : 0 si python3 sait lire ce XML.
+xml_lisible() {
+  python3 -c 'import sys, xml.etree.ElementTree as ET; ET.parse(sys.argv[1])' "$1" 2>/dev/null
+}
+
+# ignorer CIBLE [xml] : vrai si la cible doit être laissée intacte.
+ignorer() {
+  local cible=$1 type=${2:-}
+  [[ $TOLERANT -eq 1 ]] || return 1
+  if [[ -n "${IGNORES[$cible]:-}" ]]; then return 0; fi
+  if [[ -d "$cible" || ( -L "$cible" && ! -e "$cible" ) ]]; then
+    IGNORES[$cible]=1
+    avertir "$cible" "n'est pas un fichier ordinaire"
+    return 0
+  fi
+  if [[ "$type" == xml && -f "$cible" ]] && ! xml_lisible "$cible"; then
+    IGNORES[$cible]=1
+    avertir "$cible" "n'est pas un XML valide"
+    return 0
+  fi
+  return 1
+}
+
+# ecrire CIBLE [xml] : écrit l'entrée standard dans CIBLE, sauf si elle doit
+# être laissée intacte.
+ecrire() {
+  local cible=$1
+  if ignorer "$cible" "${2:-}"; then
+    cat >/dev/null
+    return 0
+  fi
+  cat > "$cible"
+}
 X=$ROOT/etc/xdg/xfce4
 XML=$X/xfconf/xfce-perchannel-xml
 SKEL=$ROOT/etc/skel/.config/xfce4
 WALL=/usr/share/backgrounds/agentic-os/braise-1920x1080.jpg
+# AGENTIC_REGLAGES_XDG=conserver (postinst d'emperor-themes hors première
+# installation) : les fichiers de /etc/xdg et /etc/skel ne sont ni modifiés ni
+# recréés. Sans la variable (appels directs), comportement inchangé.
+if [[ "${AGENTIC_REGLAGES_XDG:-poser}" != conserver ]]; then
 mkdir -p "$XML" "$SKEL/panel" "$X/terminal"
 
-cat > "$XML/xsettings.xml" <<'EOF'
+cat <<'EOF' | ecrire "$XML/xsettings.xml" xml
 <?xml version="1.0" encoding="UTF-8"?>
 <channel name="xsettings" version="1.0">
   <property name="Net" type="empty">
@@ -35,7 +87,7 @@ cat > "$XML/xsettings.xml" <<'EOF'
 </channel>
 EOF
 
-cat > "$XML/xfwm4.xml" <<'EOF'
+cat <<'EOF' | ecrire "$XML/xfwm4.xml" xml
 <?xml version="1.0" encoding="UTF-8"?>
 <channel name="xfwm4" version="1.0">
   <property name="general" type="empty">
@@ -78,9 +130,9 @@ EOF
   </property>
 </channel>
 EOF
-} > "$XML/xfce4-desktop.xml"
+} | ecrire "$XML/xfce4-desktop.xml" xml
 
-cat > "$XML/xfce4-panel.xml" <<'EOF'
+cat <<'EOF' | ecrire "$XML/xfce4-panel.xml" xml
 <?xml version="1.0" encoding="UTF-8"?>
 <channel name="xfce4-panel" version="1.0">
   <property name="configver" type="int" value="2"/>
@@ -158,7 +210,7 @@ cat > "$XML/xfce4-panel.xml" <<'EOF'
 </channel>
 EOF
 
-cat > "$XML/xfce4-notifyd.xml" <<'EOF'
+cat <<'EOF' | ecrire "$XML/xfce4-notifyd.xml" xml
 <?xml version="1.0" encoding="UTF-8"?>
 <channel name="xfce4-notifyd" version="1.0">
   <property name="theme" type="string" value="Agentic-Braise"/>
@@ -174,7 +226,7 @@ for pair in 11:xfce4-terminal-emulator 12:xfce4-file-manager 13:xfce4-web-browse
   if [[ -f "$ROOT/usr/share/applications/$f" ]]; then cp "$ROOT/usr/share/applications/$f" "$SKEL/panel/launcher-$id/$f"; fi
 done
 
-cat > "$SKEL/panel/whiskermenu-1.rc" <<'EOF'
+cat <<'EOF' | ecrire "$SKEL/panel/whiskermenu-1.rc"
 favorites=xfce4-terminal-emulator.desktop,emperor-ia.desktop,xfce4-file-manager.desktop,xfce4-web-browser.desktop,org.xfce.mousepad.desktop,emperor-ia-reglages.desktop,emperor-ia-journal.desktop,xfce-settings-manager.desktop
 button-icon=/usr/share/agentic-os/menu-logo.png
 show-button-title=false
@@ -207,7 +259,7 @@ EOF
 
 for t in "$X/terminal/terminalrc" "$SKEL/terminal/terminalrc"; do
   mkdir -p "$(dirname "$t")"
-  cat > "$t" <<'EOF'
+  cat <<'EOF' | ecrire "$t"
 [Configuration]
 FontName=JetBrains Mono 11
 FontUseSystem=FALSE
@@ -231,9 +283,15 @@ MiscDefaultGeometry=96x28
 TitleMode=TERMINAL_TITLE_REPLACE
 EOF
 done
+fi
 
+# AGENTIC_ECRAN_CONNEXION=conserver (postinst d'emperor-themes hors premiere
+# installation) : l'ecran de connexion et Plymouth ne sont plus reecrits, et un
+# fichier supprime par l'administrateur n'est pas recree. Sans la variable
+# (appels directs, tools/pinto/run-session.sh), comportement inchange.
+if [[ "${AGENTIC_ECRAN_CONNEXION:-poser}" != conserver ]]; then
 mkdir -p "$ROOT/etc/lightdm"
-cat > "$ROOT/etc/lightdm/lightdm-gtk-greeter.conf" <<'EOF'
+cat <<'EOF' | ecrire "$ROOT/etc/lightdm/lightdm-gtk-greeter.conf"
 [greeter]
 background=/usr/share/agentic-os/fonds/braise-greeter-1920x1080.jpg
 user-background=false
@@ -253,13 +311,18 @@ EOF
 
 if [[ -d "$ROOT/usr/share/plymouth/themes/agentic-braise" ]]; then
   mkdir -p "$ROOT/etc/plymouth"
-  printf '[Daemon]\nTheme=agentic-braise\nShowDelay=0\nDeviceTimeout=8\n' > "$ROOT/etc/plymouth/plymouthd.conf"
+  printf '[Daemon]\nTheme=agentic-braise\nShowDelay=0\nDeviceTimeout=8\n' | ecrire "$ROOT/etc/plymouth/plymouthd.conf"
+fi
 fi
 echo "apply-pinto-theme: OK ($ROOT)"
 
+# AGENTIC_REGLAGES_XDG=conserver (postinst d'emperor-themes hors première
+# installation) : les fichiers de /etc/xdg et /etc/skel ne sont ni modifiés ni
+# recréés. Sans la variable (appels directs), comportement inchangé.
+if [[ "${AGENTIC_REGLAGES_XDG:-poser}" != conserver ]]; then
 # Thunar (Pinto 04) : vue en liste, barre de chemin en fil d'Ariane, barre latérale en raccourcis
 mkdir -p "$XML" "$SKEL"
-cat > "$XML/thunar.xml" <<'EOF'
+cat <<'EOF' | ecrire "$XML/thunar.xml" xml
 <?xml version="1.0" encoding="UTF-8"?>
 <channel name="thunar" version="1.0">
   <property name="last-view" type="string" value="ThunarDetailsView"/>
@@ -293,7 +356,25 @@ echo "apply-pinto-theme: ordre de session OK"
 # recopie la configuration Pinto pour qu'elle gagne dans la session live.
 XU=$ROOT/etc/xdg/xdg-xubuntu/xfce4
 if [[ -d "$XU" ]]; then
-  cp -a "$X/." "$XU/"
+  if [[ $TOLERANT -eq 1 ]]; then
+    # Copie fichier par fichier : ni une source ni une destination laissée
+    # intacte n'est recopiée ou écrasée.
+    while IFS= read -r -d '' src; do
+      rel=${src#"$X"/}
+      if [[ -d "$src" && ! -L "$src" ]]; then
+        mkdir -p "$XU/$rel"
+        continue
+      fi
+      type=""
+      [[ "$src" == *.xml ]] && type=xml
+      ignorer "$src" "$type" && continue
+      ignorer "$XU/$rel" "$type" && continue
+      mkdir -p "$XU/$(dirname "$rel")"
+      cp -a "$src" "$XU/$rel"
+    done < <(find "$X" -mindepth 1 -print0)
+  else
+    cp -a "$X/." "$XU/"
+  fi
   echo "apply-pinto-theme: xdg-xubuntu OK"
 fi
 
@@ -302,14 +383,24 @@ fi
 # configuration Pinto pour que les tuiles et l'icone emperor-ia soient utilisees.
 SKX=$SKEL/xfconf/xfce-perchannel-xml
 mkdir -p "$SKX"
-cp -f "$XML"/*.xml "$SKX/"
+if [[ $TOLERANT -eq 1 ]]; then
+  for src in "$XML"/*.xml; do
+    [[ -e "$src" ]] || continue
+    dst="$SKX/$(basename "$src")"
+    ignorer "$src" xml && continue
+    ignorer "$dst" xml && continue
+    cp -f "$src" "$dst"
+  done
+else
+  cp -f "$XML"/*.xml "$SKX/"
+fi
 echo "apply-pinto-theme: skel xfconf OK"
 
 # Avatar de l'utilisateur (menu Whisker, greeter) : silhouette avatar-default de Papirus, aucun ~/.face livre.
 
 # Localisation FR Bureau + prompt terminal colore Agentic OS (Bello r2)
 mkdir -p "$ROOT/etc/skel/.config"
-cat > "$ROOT/etc/skel/.config/user-dirs.dirs" <<'EOF'
+cat <<'EOF' | ecrire "$ROOT/etc/skel/.config/user-dirs.dirs"
 XDG_DESKTOP_DIR="$HOME/Bureau"
 XDG_DOWNLOAD_DIR="$HOME/Téléchargements"
 XDG_TEMPLATES_DIR="$HOME/Modèles"
@@ -327,9 +418,13 @@ mkdir -p "$ROOT/etc/skel/Bureau" "$ROOT/etc/skel/Modèles" "$ROOT/etc/skel/Docum
   "$ROOT/etc/skel/Vidéos" "$ROOT/etc/skel/Public"
 printf 'fr_FR\n' > "$ROOT/etc/skel/.config/user-dirs.locale"
 # Filet : service utilisateur lance avant xdg-user-dirs.service (voir ensure-user-dirs).
-mkdir -p "$ROOT/etc/systemd/user/graphical-session-pre.target.wants"
-ln -sfn /usr/lib/systemd/user/agentic-user-dirs.service \
-  "$ROOT/etc/systemd/user/graphical-session-pre.target.wants/agentic-user-dirs.service"
+# AGENTIC_USER_DIRS=conserver (postinst d'emperor-themes hors première
+# installation) : le lien d'activation n'est ni créé ni recréé.
+if [[ "${AGENTIC_USER_DIRS:-poser}" != conserver ]]; then
+  mkdir -p "$ROOT/etc/systemd/user/graphical-session-pre.target.wants"
+  ln -sfn /usr/lib/systemd/user/agentic-user-dirs.service \
+    "$ROOT/etc/systemd/user/graphical-session-pre.target.wants/agentic-user-dirs.service"
+fi
 if [[ -f "$ROOT/etc/skel/.bashrc" ]] && ! grep -q "AGENTIC_PROMPT" "$ROOT/etc/skel/.bashrc"; then
   cat >> "$ROOT/etc/skel/.bashrc" <<'EOF'
 # AGENTIC_PROMPT
@@ -339,11 +434,12 @@ fi
 
 # Padding interne VTE garanti dans /etc/skel/.config/gtk-3.0/gtk.css (Bello r3)
 mkdir -p "$ROOT/etc/skel/.config/gtk-3.0"
-cat > "$ROOT/etc/skel/.config/gtk-3.0/gtk.css" <<'EOF'
+cat <<'EOF' | ecrire "$ROOT/etc/skel/.config/gtk-3.0/gtk.css"
 VteTerminal, TerminalScreen, vte-terminal {
   padding: 14px 16px 14px 16px;
 }
 EOF
+fi
 
 # Description courte FR pour Gestionnaire de parametres + clavier FR systeme (Bello r4)
 if [[ -f "$ROOT/usr/share/applications/xfce-settings-manager.desktop" ]]; then

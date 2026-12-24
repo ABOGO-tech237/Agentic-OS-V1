@@ -85,9 +85,41 @@ def ensure(parent: ET.Element, name: str, ptype: str | None = None, value: str |
     return ET.SubElement(parent, "property", attrib)
 
 
-def load_channel(path: Path, channel: str) -> ET.ElementTree:
+# Mode tolérant (AGENTIC_THEME_TOLERANT=1, postinst d'emperor-themes) : un
+# fichier xfconf illisible (XML invalide ou vide, dossier à la place du
+# fichier) est laissé intact, un avertissement est écrit sur la sortie
+# d'erreur, et le reste du thème est appliqué. Sans la variable (appel
+# direct), l'erreur arrête le script comme avant.
+TOLERANT = os.environ.get("AGENTIC_THEME_TOLERANT") == "1"
+IGNORES: set[Path] = set()
+
+
+def avertir(path: Path, raison: str) -> None:
+    IGNORES.add(path)
+    print(
+        f"emperor-themes : avertissement : {path} {raison} ; fichier laissé intact, "
+        "le thème n'y est pas appliqué",
+        file=sys.stderr,
+    )
+
+
+def load_channel(path: Path, channel: str) -> ET.ElementTree | None:
     if path.is_file():
-        return ET.parse(path)
+        try:
+            return ET.parse(path)
+        except ET.ParseError as exc:
+            if not TOLERANT:
+                raise
+            avertir(path, f"n'est pas un XML valide ({exc})")
+            return None
+        except OSError as exc:
+            if not TOLERANT:
+                raise
+            avertir(path, f"est illisible ({exc.strerror})")
+            return None
+    if TOLERANT and (path.exists() or path.is_symlink()):
+        avertir(path, "n'est pas un fichier ordinaire")
+        return None
     root = ET.Element("channel", {"name": channel, "version": "1.0"})
     return ET.ElementTree(root)
 
@@ -139,6 +171,9 @@ def channel_paths(name: str) -> list[Path]:
     if existing:
         return existing
     dest = under(f"{CHANNEL_DIRS[-1]}/{name}.xml")
+    if TOLERANT and (dest.is_dir() or (dest.is_symlink() and not dest.exists())):
+        avertir(dest, "n'est pas un fichier ordinaire")
+        return []
     dest.parent.mkdir(parents=True, exist_ok=True)
     return [dest]
 
@@ -146,19 +181,35 @@ def channel_paths(name: str) -> list[Path]:
 def apply_channels() -> None:
     for name, patch in PATCHERS.items():
         paths = channel_paths(name)
+        valides: list[Path] = []
         for path in paths:
             tree = load_channel(path, name)
+            if tree is None:
+                continue
             patch(tree.getroot())
             write_channel(tree, path)
+            valides.append(path)
         skel = under(f"/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/{name}.xml")
-        source = paths[0]
         if not skel.is_file():
-            skel.parent.mkdir(parents=True, exist_ok=True)
-            skel.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+            if TOLERANT and (skel.exists() or skel.is_symlink()):
+                avertir(skel, "n'est pas un fichier ordinaire")
+            elif paths and not valides:
+                # Le seul fichier système de ce canal est illisible : ne pas le
+                # recopier dans /etc/skel.
+                pass
+            else:
+                source = valides[0] if valides else paths[0]
+                skel.parent.mkdir(parents=True, exist_ok=True)
+                skel.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
         else:
             tree = load_channel(skel, name)
-            patch(tree.getroot())
-            write_channel(tree, skel)
+            if tree is not None:
+                # Mode tolérant : un fichier de /etc/skel déjà bon n'est pas
+                # réécrit (la réécriture changerait seulement sa mise en forme).
+                avant = ET.tostring(tree.getroot()) if TOLERANT else None
+                patch(tree.getroot())
+                if avant is None or ET.tostring(tree.getroot()) != avant:
+                    write_channel(tree, skel)
 
 
 def set_ini(path: Path, section: str, updates: dict[str, str], create: str) -> None:
@@ -210,11 +261,26 @@ def apply_terminal() -> None:
         under("/etc/xdg/xfce4/terminal/terminalrc"),
         under("/etc/skel/.config/xfce4/terminal/terminalrc"),
     ):
-        set_ini(path, "Configuration", TERMINAL_KEYS, TERMINAL)
+        if TOLERANT and (path.is_dir() or (path.is_symlink() and not path.exists())):
+            avertir(path, "n'est pas un fichier ordinaire")
+            continue
+        try:
+            set_ini(path, "Configuration", TERMINAL_KEYS, TERMINAL)
+        except OSError as exc:
+            if not TOLERANT:
+                raise
+            avertir(path, f"n'a pas pu être mis à jour ({exc.strerror})")
 
 
 def apply_greeter() -> None:
+    # AGENTIC_GREETER=conserver (postinst d'emperor-themes hors premiere
+    # installation) : le fichier de l'ecran de connexion n'est pas touche.
+    if os.environ.get("AGENTIC_GREETER") == "conserver":
+        return
     path = under("/etc/lightdm/lightdm-gtk-greeter.conf")
+    if TOLERANT and (path.is_dir() or (path.is_symlink() and not path.exists())):
+        avertir(path, "n'est pas un fichier ordinaire")
+        return
     updates = {
         "background": WALL,
         "theme-name": THEME,
@@ -232,8 +298,12 @@ def apply_greeter() -> None:
 
 
 def main() -> int:
-    apply_channels()
-    apply_terminal()
+    # AGENTIC_REGLAGES_XDG=conserver (postinst d'emperor-themes hors première
+    # installation) : les fichiers de /etc/xdg et /etc/skel ne sont ni modifiés
+    # ni recréés. Sans la variable (appel direct), comportement inchangé.
+    if os.environ.get("AGENTIC_REGLAGES_XDG") != "conserver":
+        apply_channels()
+        apply_terminal()
     apply_greeter()
     return 0
 
