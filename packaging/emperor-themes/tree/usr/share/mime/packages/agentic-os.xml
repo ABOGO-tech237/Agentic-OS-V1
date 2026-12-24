@@ -8,10 +8,46 @@
   </mime-type>
   <mime-type type="application/x-shellscript">
     <comment>Shell script</comment>
-    <comment xml:lang="fr">Script shell</comment>
+    <comment xml:lang="fr">script shell</comment>
   </mime-type>
   <mime-type type="application/x-zerosize">
     <comment>Empty document</comment>
-    <comment xml:lang="fr">Document vide</comment>
+    <comment xml:lang="fr">document vide</comment>
+  </mime-type>
+  <mime-type type="text/plain">
+    <comment>Plain text document</comment>
+    <comment xml:lang="fr">document texte</comment>
+  </mime-type>
+  <mime-type type="application/x-desktop">
+    <comment>Desktop entry</comment>
+    <comment xml:lang="fr">lanceur d’application</comment>
+  </mime-type>
+  <mime-type type="application/octet-stream">
+    <comment>Unknown</comment>
+    <comment xml:lang="fr">inconnu</comment>
+  </mime-type>
+  <mime-type type="application/x-executable">
+    <comment>Executable</comment>
+    <comment xml:lang="fr">exécutable</comment>
+  </mime-type>
+  <mime-type type="application/x-sharedlib">
+    <comment>Shared library</comment>
+    <comment xml:lang="fr">bibliothèque partagée</comment>
+  </mime-type>
+  <mime-type type="application/epub+zip">
+    <comment>Electronic book document</comment>
+    <comment xml:lang="fr">livre électronique</comment>
+  </mime-type>
+  <mime-type type="application/toml">
+    <comment>TOML document</comment>
+    <comment xml:lang="fr">document TOML</comment>
+  </mime-type>
+  <mime-type type="application/x-trash">
+    <comment>Backup file</comment>
+    <comment xml:lang="fr">fichier de sauvegarde</comment>
+  </mime-type>
+  <mime-type type="inode/symlink">
+    <comment>Symbolic link</comment>
+    <comment xml:lang="fr">lien symbolique</comment>
   </mime-type>
 </mime-info>
