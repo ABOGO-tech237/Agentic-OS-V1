@@ -4630,7 +4630,7 @@ Sortie
       <location filename="../src/calamares/DebugWindow.cpp" line="238"/>
       <source>About %1 Installer</source>
       <comment>@title</comment>
-      <translation>À propos de l'installateur d'%1</translation>
+      <translation>À propos de l'installateur %1</translation>
     </message>
     <message>
       <location filename="../src/modules/welcome/WelcomePage.cpp" line="213"/>

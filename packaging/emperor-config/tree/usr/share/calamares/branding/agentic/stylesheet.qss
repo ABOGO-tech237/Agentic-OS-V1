@@ -52,11 +52,6 @@ QLabel:disabled {
     border-color: #2C2C38;
 }
 
-/* Espace entre la page et les boutons du bas (legende de la page Partitions). */
-#viewManagerStack {
-    padding-bottom: 12px;
-}
-
 /* Champs de saisie */
 QLineEdit, QSpinBox, QDoubleSpinBox, QPlainTextEdit, QTextEdit {
     background-color: #1C1C22;
@@ -283,6 +278,12 @@ QPushButton:default {
     border-color: #5A5A6C;
 }
 
+/* Espace entre la page et les boutons du bas (legende de la page Partitions). Pris sur les
+   boutons : un padding sur #viewManagerStack fausse la hauteur que le Resume demande. */
+#view-button-back, #view-button-next, #view-button-cancel {
+    margin-top: 12px;
+}
+
 /* Action principale : rouge Braise, texte sombre #141418 (4,93:1). */
 QPushButton#view-button-next {
     background-color: #FF2A35;
@@ -416,6 +417,9 @@ QTextBrowser, #summaryStep {
 #summaryItemBody {
     color: #C8C8D0;
     background-color: transparent;
+    /* Marge par defaut 7 px : 16 px regagnes, le Resume tient dans 768 px de haut. */
+    qproperty-margin: 3;
+    padding-left: 4px;
 }
 
 /* Boites de dialogue */

@@ -80,7 +80,8 @@ FRAGMENTS = [
     ("CreatePartitionTableJob", "Création d'une une nouvelle", "Création d'une nouvelle"),
     ("RemoveUserJob", "hors du du système", "hors du système"),
     ("PartitionViewStep", f"à côté{FB}d'un autre", f"à côté{FB} d'un autre"),
-    ("WelcomePage", "À propos de l'installateur de %1", "À propos de l'installateur d'%1"),
+    # %1 vaut ici « Calamares », pas le nom du système (DebugWindow.cpp)
+    ("WelcomePage", "À propos de l'installateur de %1", "À propos de l'installateur %1"),
     # Aide « ? » de la page Partitions
     ("DeviceInfoWidget", "est uniquement envisageable que sur", "n'est envisageable que sur"),
     ("DeviceInfoWidget", "<em>primaires</em>peuvent", "<em>primaires</em> peuvent"),
