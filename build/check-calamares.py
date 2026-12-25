@@ -27,6 +27,7 @@ usage : check-calamares.py ROOT VERSION_ISO [DOSSIER_MODULES_CALAMARES]
 - fstab.conf est absent, ou laisse /tmp en tmpfs sur SSD.
 - displaymanager.conf ne choisit pas la session xubuntu, ou cette session
   est absente de /usr/share/xsessions.
+- users.conf laisse passer un mot de passe vide.
 - shellprocess@installed-boot ou shellprocess@check-installed-boot manque,
   est mal placée (installed-boot avant unpackfs ou whiteouts, ou après
   initramfs ; check-installed-boot avant initramfs ou après grubcfg ou
@@ -393,6 +394,8 @@ def main():
             check_fstab(conf_path)
         if module == "displaymanager":
             check_displaymanager(conf_path, root)
+        if module == "users":
+            check_users(conf_path)
         if module == "partition" and conf_path is not None and "partition" not in checked_once:
             checked_once.add("partition")
             check_partition(conf_path)
@@ -800,6 +803,18 @@ def check_displaymanager(path, root):
         err(f"displaymanager.conf : desktopFile doit valoir xubuntu (lu : {name!r})")
     elif not os.path.isfile(os.path.join(root, "usr/share/xsessions/xubuntu.desktop")):
         err("displaymanager.conf : session absente : /usr/share/xsessions/xubuntu.desktop")
+
+
+def check_users(path):
+    # Sans allowWeakPasswordsDefault, minLength n'est qu'un avertissement (patch Ubuntu
+    # fix-checkbox-warning-confusion) : un compte sans mot de passe serait accepté.
+    conf = load_yaml(path) if path is not None else None
+    conf = conf if isinstance(conf, dict) else {}
+    if conf.get("allowWeakPasswords") is not False or conf.get("allowWeakPasswordsDefault") is not True:
+        err("users.conf : allowWeakPasswords: false et allowWeakPasswordsDefault: true sont requis")
+    req = conf.get("passwordRequirements")
+    if not isinstance(req, dict) or not isinstance(req.get("minLength"), int) or req["minLength"] < 1:
+        err("users.conf : passwordRequirements.minLength doit valoir au moins 1")
 
 
 def check_tmp_mount(path):
