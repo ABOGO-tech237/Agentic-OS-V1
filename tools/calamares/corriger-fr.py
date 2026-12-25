@@ -75,6 +75,19 @@ FIX = [
     ("UnpackFSCJob", "Unpack filesystems", None, "Décompresser les systèmes de fichiers"),
 ]
 
+# Fautes dans des textes longs : (contexte, fragment d'origine, fragment corrigé), présent une seule fois
+FRAGMENTS = [
+    ("CreatePartitionTableJob", "Création d'une une nouvelle", "Création d'une nouvelle"),
+    ("RemoveUserJob", "hors du du système", "hors du système"),
+    ("PartitionViewStep", f"à côté{FB}d'un autre", f"à côté{FB} d'un autre"),
+    ("WelcomePage", "À propos de l'installateur de %1", "À propos de l'installateur d'%1"),
+    # Aide « ? » de la page Partitions
+    ("DeviceInfoWidget", "est uniquement envisageable que sur", "n'est envisageable que sur"),
+    ("DeviceInfoWidget", "<em>primaires</em>peuvent", "<em>primaires</em> peuvent"),
+    ("DeviceInfoWidget", "acccessible", "accessible"),
+    ("DeviceInfoWidget", "Cette installateur", "Cet installateur"),
+]
+
 
 def main():
     origine, depot = Path(sys.argv[1]), Path(sys.argv[2])
@@ -102,12 +115,20 @@ def main():
             blocs[i] = re.sub(r"<message[ >].*?</message>", remplace, bloc, flags=re.S)
         if fait != 1:
             sys.exit(f"{fait} chaîne(s) trouvée(s) au lieu d'une : {ctx} | {src}")
+    for ctx, vieux, neuf in FRAGMENTS:
+        fait = 0
+        for i, bloc in enumerate(blocs):
+            if f"<name>{ctx}</name>" in bloc:
+                fait += bloc.count(escape(vieux))
+                blocs[i] = bloc.replace(escape(vieux), escape(neuf))
+        if fait != 1:
+            sys.exit(f"{fait} fragment(s) trouvé(s) au lieu d'un : {ctx} | {vieux}")
     ts = depot / "tools/calamares/calamares_fr.ts"
     qm = depot / "packaging/emperor-config/tree/usr/share/calamares/lang/calamares_fr.qm"
     ts.write_text("".join(blocs), encoding="utf-8")
     qm.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run([lrelease, str(ts), "-qm", str(qm)], check=True)
-    print(f"{len(FIX)} chaînes corrigées")
+    print(f"{len(FIX) + len(FRAGMENTS)} corrections")
 
 
 if __name__ == "__main__":
