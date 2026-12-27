@@ -18,8 +18,8 @@ run_gui python3 "$ROOT/tests/test_agentic_computer.py"
 unset AGENTICD_COMPUTER
 
 bash "$ROOT/build/package-agentic-office.sh" "$ROOT/out/debs-v24-selftest"
-test -f "$ROOT/out/debs-v24-selftest/agentic-office_2.4.0_all.deb"
-listing=$(dpkg-deb -c "$ROOT/out/debs-v24-selftest/agentic-office_2.4.0_all.deb")
+test -f "$ROOT/out/debs-v24-selftest/agentic-office_2.4.1_all.deb"
+listing=$(dpkg-deb -c "$ROOT/out/debs-v24-selftest/agentic-office_2.4.1_all.deb")
 grep -q 'usr/share/agentic-office/agentic-office.oxt$' <<<"$listing"
 grep -q 'usr/share/applications/agentic-docs.desktop$' <<<"$listing"
 grep -q 'panel-2' "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
@@ -44,7 +44,7 @@ grep -q 'suivi-budget.ots$' <<<"$listing"
 grep -q 'presentation-sobre.otp$' <<<"$listing"
 
 stage=$(mktemp -d)
-dpkg-deb -x "$ROOT/out/debs-v24-selftest/agentic-office_2.4.0_all.deb" "$stage"
+dpkg-deb -x "$ROOT/out/debs-v24-selftest/agentic-office_2.4.1_all.deb" "$stage"
 python3 - "$stage/usr/share/agentic-office/agentic-office.oxt" <<'PY'
 import sys, zipfile
 from xml.etree import ElementTree as ET
@@ -75,9 +75,17 @@ python3 "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/merge-lo
   "$stage/merged-profile.xcu"
 grep -q 'notebookbar.ui' "$stage/merged-profile.xcu"
 xmllint --noout "$ROOT/packaging/agentic-office/tree/etc/fonts/conf.d/56-agentic-office-metric.conf"
-xmllint --noout "$ROOT/packaging/agentic-office/tree/etc/libreoffice/registry/zz-agentic-office.xcd"
+test ! -e "$ROOT/packaging/agentic-office/tree/etc/libreoffice/registry/zz-agentic-office.xcd"
 grep -q 'OfficeNotebookBar' "$ROOT/packaging/agentic-office/extension/Addons.xcu"
-grep -q 'fill-missing' "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
+grep -q 'Registered' "$ROOT/packaging/agentic-office/extension/registry/data/org/openoffice/Office/UI/Factories.xcu"
+if grep -q 'NotebookBarItems\\|ToolBarItems' "$ROOT/packaging/agentic-office/extension/Addons.xcu"; then
+  echo "Addons.xcu contient encore un nœud intermédiaire" >&2
+  exit 1
+fi
+if grep -q 'seed-profile' "$ROOT/packaging/agentic-office/tree/usr/bin/agentic-docs"; then
+  echo "agentic-docs réécrit encore le profil à chaque lancement" >&2
+  exit 1
+fi
 
 if command -v soffice >/dev/null 2>&1 && python3 -c 'import uno' >/dev/null 2>&1; then
   run_gui python3 "$ROOT/tests/lo_headless_office.py"

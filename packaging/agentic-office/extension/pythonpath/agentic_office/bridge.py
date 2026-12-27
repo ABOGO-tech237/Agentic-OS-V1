@@ -8,7 +8,16 @@ import json
 import os
 import socket
 from pathlib import Path
+import sys
 from typing import Any, Protocol
+
+
+def _log_bridge_error(exc: BaseException, sock: Path) -> None:
+    errno = getattr(exc, "errno", None)
+    sys.stderr.write(
+        "agentic-office: "
+        f"{type(exc).__name__} errno={errno} socket={sock}\n"
+    )
 
 from .errors import OfficeError, daemon_unreachable, from_daemon, network_error
 
@@ -89,16 +98,13 @@ class DaemonBridge:
 
     def _connect(self) -> tuple[http.client.HTTPConnection, dict[str, str]]:
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
-        if self.sock.exists():
-            return UnixHTTPConnection(str(self.sock)), headers
-        if not self.token_file.is_file():
+        if not self.sock.exists():
             raise daemon_unreachable()
-        token = self.token_file.read_text(encoding="utf-8").strip()
-        headers["Authorization"] = f"Bearer {token}"
+        conn = UnixHTTPConnection(str(self.sock))
         try:
-            conn = http.client.HTTPConnection(self.host, self.port, timeout=360)
             conn.connect()
         except OSError as exc:
+            _log_bridge_error(exc, self.sock)
             raise daemon_unreachable() from exc
         return conn, headers
 
@@ -125,12 +131,15 @@ class DaemonBridge:
                 code="delai",
             ) from exc
         except (OSError, http.client.HTTPException) as exc:
+            _log_bridge_error(exc, self.sock)
             if isinstance(exc, TimeoutError) or "timed out" in str(exc).lower():
                 raise OfficeError(
                     "Le daemon a dépassé le délai imparti. "
                     "Le modèle local peut être lent sur processeur seul.",
                     code="delai",
                 ) from exc
+            if isinstance(exc, OSError):
+                raise daemon_unreachable() from exc
             raise network_error() from exc
         try:
             data = json.loads(raw)

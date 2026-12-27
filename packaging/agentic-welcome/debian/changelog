@@ -1,3 +1,9 @@
+agentic-welcome (2.5.1) resolute; urgency=medium
+
+  * L'accueil ne joint agenticd que par le socket Unix.
+
+ -- Agentic OS <agentic-os@localhost>  Sun, 27 Dec 2026 23:00:00 +0000
+
 agentic-welcome (2.5.0) resolute; urgency=medium
 
   * Lot V2-5 : assistant graphique de premier démarrage, choix du

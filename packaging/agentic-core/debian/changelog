@@ -1,3 +1,10 @@
+agentic-core (2.3.1) resolute; urgency=medium
+
+  * Clients limités au socket Unix, jeton loopback renouvelé,
+    garde-fous Computer Use et arrêt propre du daemon.
+
+ -- Agentic OS <agentic-os@localhost>  Sun, 27 Dec 2026 23:00:00 +0000
+
 agentic-core (2.3.0) resolute; urgency=medium
 
   * Lot V2-3 : moteur Computer Use hybride AT-SPI2 + X11,

@@ -21,8 +21,29 @@ if [ "$1" = "configure" ]; then
   if command -v unopkg >/dev/null 2>&1 && [ -f /usr/share/agentic-office/agentic-office.oxt ]; then
     unopkg add --shared --force /usr/share/agentic-office/agentic-office.oxt >/dev/null 2>&1 || true
   fi
-  # Ancien nom chargé avant writer.xcd / calc.xcd / impress.xcd, donc écrasé.
-  rm -f /etc/libreoffice/registry/agentic-office.xcd
+  rm -f /etc/libreoffice/registry/agentic-office.xcd \
+    /etc/libreoffice/registry/zz-agentic-office.xcd
+  if [ -f /usr/share/agentic-office/apparmor-local-soffice ] \
+    && [ -d /etc/apparmor.d/local ]; then
+    install -m 644 /usr/share/agentic-office/apparmor-local-soffice \
+      /etc/apparmor.d/local/usr.lib.libreoffice.program.soffice.bin
+    profile=/etc/apparmor.d/usr.lib.libreoffice.program.soffice.bin
+    if [ -f "$profile" ] && ! grep -q 'local/usr.lib.libreoffice.program.soffice.bin' "$profile"; then
+      python3 - "$profile" <<'PY'
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+needle = "  #include if exists <local/usr.lib.libreoffice.program.soffice.bin>\n"
+if needle not in text and text.rstrip().endswith("}"):
+    path.write_text(text.rstrip()[:-1] + needle + "}\n", encoding="utf-8")
+PY
+    fi
+    if command -v apparmor_parser >/dev/null 2>&1 \
+      && [ -f /etc/apparmor.d/usr.lib.libreoffice.program.soffice.bin ]; then
+      apparmor_parser -r /etc/apparmor.d/usr.lib.libreoffice.program.soffice.bin >/dev/null 2>&1 || true
+    fi
+  fi
 fi
 
 exit 0

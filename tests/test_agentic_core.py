@@ -780,5 +780,118 @@ class UserOverlayAndRuntimeTests(unittest.TestCase):
                 db.close()
 
 
+class BlockingReviewTests(unittest.TestCase):
+    def test_clients_do_not_send_token_to_port_8090(self) -> None:
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        seen: list[str] = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_args: object) -> None:
+                return
+
+            def do_POST(self) -> None:  # noqa: N802
+                seen.append(self.headers.get("Authorization") or "")
+                self.send_response(200)
+                self.end_headers()
+
+            do_GET = do_POST
+            do_PUT = do_POST
+
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        (root / "run").mkdir()
+        (root / "data").mkdir()
+        env = EnvGuard(
+            AGENTICD_RUNTIME_DIR=str(root / "run"),
+            AGENTICD_DATA_DIR=str(root / "data"),
+        )
+        env.__enter__()
+        token = root / "data" / "loopback.token"
+        token.write_text("jeton-persistant\n", encoding="utf-8")
+        token.chmod(0o600)
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        (root / "run" / "agenticd.port").write_text(
+            f"{server.server_address[1]}\n", encoding="utf-8"
+        )
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            sys.path.insert(0, str(REPO / "packaging/agentic-chat/tree/usr/libexec/agentic-chat"))
+            sys.path.insert(0, str(REPO / "packaging/agentic-welcome/tree/usr/libexec/agentic-welcome"))
+            sys.path.insert(0, str(REPO / "packaging/agentic-office/extension/pythonpath"))
+            from agentic_chat.client import DaemonClient as Chat
+            from agentic_chat.errors import ChatError
+            from agentic_welcome.client import DaemonClient as Welcome
+            from agentic_welcome.errors import WelcomeError
+            from agentic_office.bridge import DaemonBridge
+            from agentic_office.errors import OfficeError
+            from agentic_os.cli import api
+            from agentic_os.errors import AgenticError
+
+            for call in (
+                lambda: Chat().secret_set("openai", "FAUSSE-CLE"),
+                lambda: Welcome().secret_set("openai", "FAUSSE-CLE"),
+                lambda: DaemonBridge().complete("texte"),
+                lambda: api("POST", "/v1/computer/stop", {"reason": "x"}),
+            ):
+                with self.assertRaises((ChatError, WelcomeError, OfficeError, AgenticError)):
+                    call()
+            self.assertEqual(seen, [])
+        finally:
+            server.shutdown()
+            env.__exit__(None, None, None)
+            tmp.cleanup()
+
+    def test_sigterm_removes_socket_and_port(self) -> None:
+        import signal
+        import subprocess
+        import time
+
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        runtime = root / "run"
+        data = root / "data"
+        runtime.mkdir()
+        data.mkdir()
+        env = os.environ.copy()
+        env.update(
+            {
+                "AGENTICD_RUNTIME_DIR": str(runtime),
+                "AGENTICD_DATA_DIR": str(data),
+                "AGENTICD_CONFIG": str(CONFIG),
+                "AGENTICD_SECRETS": "memory",
+                "AGENTICD_SYSTEMD": "0",
+                "AGENTICD_LOOPBACK": "1",
+            }
+        )
+        proc = subprocess.Popen(
+            [sys.executable, str(REPO / "packaging/agentic-core/tree/usr/libexec/agenticd/main.py"), "serve"],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        sock = runtime / "agenticd.sock"
+        port = runtime / "agenticd.port"
+        try:
+            for _ in range(50):
+                if sock.exists() and port.exists():
+                    break
+                time.sleep(0.1)
+            self.assertTrue(sock.exists())
+            first = (data / "loopback.token").read_text(encoding="utf-8")
+            proc.send_signal(signal.SIGTERM)
+            proc.wait(timeout=5)
+            self.assertFalse(sock.exists())
+            self.assertFalse(port.exists())
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            tmp.cleanup()
+        self.assertTrue(first.strip())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

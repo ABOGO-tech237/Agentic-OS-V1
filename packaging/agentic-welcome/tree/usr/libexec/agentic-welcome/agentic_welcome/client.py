@@ -82,14 +82,10 @@ class DaemonClient:
 
     def _connect(self) -> tuple[http.client.HTTPConnection, dict[str, str]]:
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
-        if self.sock.exists():
-            return UnixHTTPConnection(str(self.sock)), headers
-        if not self.token_file.is_file():
+        if not self.sock.exists():
             raise daemon_unreachable()
-        token = self.token_file.read_text(encoding="utf-8").strip()
-        headers["Authorization"] = f"Bearer {token}"
+        conn = UnixHTTPConnection(str(self.sock))
         try:
-            conn = http.client.HTTPConnection(self.host, self.port, timeout=30)
             conn.connect()
         except OSError as exc:
             raise daemon_unreachable() from exc

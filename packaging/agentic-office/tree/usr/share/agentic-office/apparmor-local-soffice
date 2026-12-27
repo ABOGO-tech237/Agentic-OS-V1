@@ -1,0 +1,2 @@
+# Règle locale Agentic OS : LibreOffice joint le socket utilisateur d'agenticd.
+owner /run/user/[0-9]*/agenticd.sock rw,

@@ -7,6 +7,8 @@ import base64
 import json
 import os
 import re
+import secrets
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -17,7 +19,14 @@ from ..redact import redact_obj
 from .actions import ALLOWED_ACTIONS, open_actor
 from .atspi import load_tree, summarize_tree
 from .audit import write_audit
-from .autonomy import DEFAULT_AUTONOMY, DEFAULT_MAX_STEPS, AutonomyController, normalize_autonomy
+from .autonomy import (
+    DEFAULT_AUTONOMY,
+    DEFAULT_MAX_STEPS,
+    SENSITIVE_WINDOW_RE,
+    AutonomyController,
+    normalize_action,
+    normalize_autonomy,
+)
 from .capture import capture_screen
 from .indicator import hide_indicator, indicator_active, show_indicator
 
@@ -51,22 +60,98 @@ def parse_action(text: str) -> dict[str, Any]:
     if kind not in ALLOWED_ACTIONS and kind != "explain":
         raise AgenticError(f"Action planifiée refusée : {kind or 'vide'}.", code="plan")
     data["type"] = kind
-    return data
+    return normalize_action(data)
+
+
+def _walk(node: dict[str, Any]):
+    yield node
+    for child in node.get("children") or []:
+        if isinstance(child, dict):
+            yield from _walk(child)
+
+
+def focused_node(tree: dict[str, Any]) -> dict[str, Any] | None:
+    for node in _walk(tree):
+        if node.get("focused"):
+            return node
+    return None
+
+
+def focused_window_name(tree: dict[str, Any]) -> str:
+    for node in _walk(tree):
+        role = str(node.get("role") or "").lower()
+        if role in {"frame", "window", "dialog"} and node.get("focused"):
+            return str(node.get("name") or "")
+    focused = focused_node(tree)
+    if focused:
+        return str(focused.get("name") or "")
+    return ""
 
 
 def hits_password(action: dict[str, Any], tree: dict[str, Any]) -> bool:
-    if str(action.get("type") or "") not in {"click", "double_click", "type", "right_click"}:
+    kind = str(action.get("type") or "")
+    if kind not in {"click", "double_click", "type", "right_click", "key"}:
+        return False
+    focused = focused_node(tree)
+    if kind in {"type", "key"}:
+        if focused and focused.get("password"):
+            return True
+        if focused is None and tree.get("password_boxes"):
+            return True
         return False
     try:
         x = int(action.get("x"))
         y = int(action.get("y"))
     except (TypeError, ValueError):
-        return str(action.get("type")) == "type" and bool(tree.get("password_boxes"))
+        return bool(focused and focused.get("password"))
     for box in tree.get("password_boxes") or []:
         bx, by, bw, bh = box
         if bx <= x <= bx + bw and by <= y <= by + bh:
             return True
     return False
+
+
+def secrets_token() -> str:
+    return secrets.token_hex(16)
+
+
+def _launch_dialog(approval: dict[str, Any], secret: str) -> None:
+    helper = Path(__file__).resolve().parents[2] / "cu-approve.py"
+    if not helper.is_file():
+        helper = Path("/usr/libexec/agenticd/cu-approve.py")
+    if not helper.is_file():
+        return
+    proc = subprocess.Popen(  # noqa: S603
+        [os.environ.get("AGENTICD_PYTHON", "python3"), str(helper)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    if proc.stdin is not None:
+        proc.stdin.write(
+            json.dumps(
+                {
+                    "id": approval.get("id"),
+                    "action": approval.get("action"),
+                    "detail": approval.get("detail"),
+                    "confirm": secret,
+                },
+                ensure_ascii=False,
+            ).encode("utf-8")
+        )
+        proc.stdin.close()
+
+
+def sensitive_context(action: dict[str, Any], tree: dict[str, Any]) -> bool:
+    kind = str(action.get("type") or "")
+    if kind not in {"click", "double_click", "type", "key", "right_click"}:
+        return False
+    name = focused_window_name(tree)
+    if name and SENSITIVE_WINDOW_RE.search(name):
+        return True
+    title = str(action.get("title") or "")
+    return bool(title and SENSITIVE_WINDOW_RE.search(title))
 
 
 class ComputerEngine:
@@ -92,6 +177,8 @@ class ComputerEngine:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._approval_wait = threading.Event()
+        self._approval_secrets: dict[str, str] = {}
+        self.approver = None
         self.state: dict[str, Any] = self._idle_state()
 
     def _idle_state(self) -> dict[str, Any]:
@@ -152,13 +239,16 @@ class ComputerEngine:
         if not prompt:
             raise AgenticError("Décrivez la tâche à accomplir sur l'écran.", code="requete")
         with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                raise AgenticError("Une boucle Computer Use est déjà en cours.", code="occupe", status=409)
             if self.state.get("running"):
                 raise AgenticError("Une boucle Computer Use est déjà en cours.", code="occupe", status=409)
             if body.get("autonomy"):
                 self.autonomy.set_level(str(body.get("autonomy")))
             if body.get("max_steps"):
                 self.autonomy.max_steps = max(1, min(40, int(body.get("max_steps"))))
-            self._stop.clear()
+            self._stop = threading.Event()
+            stop = self._stop
             self.state = self._idle_state()
             self.state.update(
                 {
@@ -171,7 +261,7 @@ class ComputerEngine:
             )
         self._thread = threading.Thread(
             target=self._run,
-            args=(prompt, body.get("conversation_id"), str(body.get("target") or "screen")),
+            args=(prompt, body.get("conversation_id"), str(body.get("target") or "screen"), stop),
             name="agenticd-computer",
             daemon=True,
         )
@@ -272,19 +362,42 @@ class ComputerEngine:
         )
         return parse_action(str(reply.get("content") or ""))
 
-    def _wait_approval(self, pid: str) -> str:
+    def decide_human(self, pid: str, decision: str, confirm: str) -> dict[str, Any]:
+        expected = self._approval_secrets.get(pid)
+        if expected and confirm != expected:
+            raise AgenticError(
+                "Cette validation doit être confirmée dans la fenêtre prévue.",
+                code="validation",
+                status=403,
+            )
+        decided = self.store.decide_approval(pid, decision)
+        self._approval_secrets.pop(pid, None)
+        self.notify_approval()
+        return decided
+
+    def _ask_human(self, approval: dict[str, Any]) -> None:
+        secret = secrets_token()
+        self._approval_secrets[str(approval["id"])] = secret
+        if self.approver is not None:
+            self.approver(approval, secret)
+            return
+        if os.environ.get("AGENTICD_COMPUTER") == "mock" or os.environ.get("AGENTICD_APPROVAL") == "manual":
+            return
+        _launch_dialog(approval, secret)
+
+    def _wait_approval(self, pid: str, stop: threading.Event) -> str:
         deadline = time.time() + 180
-        while time.time() < deadline and not self._stop.is_set():
+        while time.time() < deadline and not stop.is_set():
             current = self.store.get_approval(pid)
             if current["status"] != "pending":
                 return str(current["status"])
             self._approval_wait.wait(0.1)
             self._approval_wait.clear()
-        if self._stop.is_set():
+        if stop.is_set():
             return "stopped"
         return "timeout"
 
-    def _run(self, prompt: str, cid: str | None, target: str) -> None:
+    def _run(self, prompt: str, cid: str | None, target: str, stop: threading.Event) -> None:
         history: list[str] = []
         show_indicator()
         with self._lock:
@@ -293,23 +406,28 @@ class ComputerEngine:
         summary = ""
         try:
             for step in range(1, self.autonomy.max_steps + 1):
-                if self._stop.is_set():
+                if stop.is_set():
                     summary = "Boucle interrompue par l'arrêt d'urgence."
                     break
                 with self._lock:
                     self.state["step"] = step
                 observation = self.observe(target)
+                tree = observation.get("tree") or {}
+                if tree.get("unavailable") and self.autonomy.level != "observation":
+                    summary = "AT-SPI est indisponible : aucune action n'est exécutée."
+                    self._journal("Accessibilité", summary, "blocked", cid)
+                    break
                 self._journal(
                     f"Observation {step}",
                     f"{observation.get('screenshot', {}) and observation['screenshot'].get('masked_boxes', 0)} champ(s) masqué(s)",
                     "done",
                     cid,
                 )
-                if self._stop.is_set():
+                if stop.is_set():
                     summary = "Boucle interrompue par l'arrêt d'urgence."
                     break
                 try:
-                    action = self._plan(prompt, observation, history)
+                    action = normalize_action(self._plan(prompt, observation, history))
                 except AgenticError as exc:
                     self._journal("Planification", exc.message, "error", cid)
                     summary = exc.message
@@ -325,8 +443,14 @@ class ComputerEngine:
                     summary = str(action.get("summary") or action.get("text") or "Tâche terminée.")
                     self._journal("Terminé", summary, "done", cid)
                     break
-                password_target = hits_password(action, observation.get("tree") or {})
-                decision = self.autonomy.decide(action, step, password_target=password_target)
+                tree = observation.get("tree") or {}
+                password_target = hits_password(action, tree)
+                decision = self.autonomy.decide(
+                    action,
+                    step,
+                    password_target=password_target,
+                    sensitive_context=sensitive_context(action, tree),
+                )
                 label = f"{kind} ({decision['risk']})"
                 if not decision["allow"] and not decision["approval"]:
                     self._journal(label, str(decision["reason"]), "blocked", cid)
@@ -348,12 +472,13 @@ class ComputerEngine:
                         cid,
                     )
                     self._journal(label, "en attente de validation", "pending", cid)
-                    verdict = self._wait_approval(approval["id"])
+                    self._ask_human(approval)
+                    verdict = self._wait_approval(approval["id"], stop)
                     if verdict != "allowed":
                         self._journal(label, f"décision {verdict}", "denied", cid)
                         summary = "Action refusée ou interrompue."
                         break
-                if self._stop.is_set():
+                if stop.is_set():
                     summary = "Boucle interrompue par l'arrêt d'urgence."
                     break
                 if decision["execute"] or decision["approval"]:

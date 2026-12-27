@@ -12,7 +12,7 @@ else
   python3 "$ROOT/tests/test_agentic_chat.py"
 fi
 bash "$ROOT/build/package-agentic-chat.sh" "$ROOT/out/debs-v22-selftest"
-test -f "$ROOT/out/debs-v22-selftest/agentic-chat_2.3.0_all.deb"
+test -f "$ROOT/out/debs-v22-selftest/agentic-chat_2.3.1_all.deb"
 python3 "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/main.py" --version
 desktop="$ROOT/packaging/agentic-chat/tree/usr/share/applications/agentic-chat.desktop"
 grep -q 'Name=Agentic Chat' "$desktop"

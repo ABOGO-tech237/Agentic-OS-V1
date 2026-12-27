@@ -450,5 +450,125 @@ class ClipboardWriteTests(unittest.TestCase):
         self.assertIn("presse-papiers-agentic", read["text"])
 
 
+class BlockingGuardTests(unittest.TestCase):
+    def test_aliases_and_focus_require_approval(self) -> None:
+        from agentic_os.computer.autonomy import AutonomyController, canonical_shortcut, normalize_action
+        from agentic_os.computer.engine import hits_password
+
+        ctrl = AutonomyController("autonome_borne")
+        typed = normalize_action({"type": "type", "x": 0, "y": 0, "text": "abc", "key": "ignored"})
+        self.assertNotIn("key", typed)
+        keyed = normalize_action({"type": "key", "key": "F4+alt"})
+        self.assertEqual(keyed["keys"], "alt+f4")
+        self.assertEqual(canonical_shortcut("control+alt+Delete"), "ctrl+alt+delete")
+        tree = {
+            "password_boxes": [(100, 100, 200, 30)],
+            "role": "desktop",
+            "children": [
+                {
+                    "role": "password text",
+                    "name": "mdp",
+                    "password": True,
+                    "focused": True,
+                    "bbox": [100, 100, 200, 30],
+                    "children": [],
+                }
+            ],
+        }
+        self.assertTrue(hits_password(typed, tree))
+        paste = ctrl.decide(normalize_action({"type": "key", "keys": "ctrl+v"}), 1)
+        self.assertTrue(paste["approval"])
+        alt = ctrl.decide(keyed, 1)
+        self.assertFalse(alt["execute"])
+        terminal = ctrl.decide(
+            {"type": "click", "x": 1, "y": 1},
+            1,
+            sensitive_context=True,
+        )
+        self.assertTrue(terminal["approval"])
+
+    def test_unavailable_atspi_refuses_action(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        (root / "run").mkdir()
+        (root / "data").mkdir()
+        env = EnvGuard(
+            AGENTICD_RUNTIME_DIR=str(root / "run"),
+            AGENTICD_DATA_DIR=str(root / "data"),
+            AGENTICD_COMPUTER="mock",
+            AGENTICD_INDICATOR="0",
+        )
+        env.__enter__()
+        db = Store(root / "data" / "cu.sqlite")
+        actor = MockActor()
+        empty = parse_tree({"role": "desktop", "children": []})
+        empty["unavailable"] = True
+        engine = ComputerEngine(
+            store=db,
+            complete=lambda role, payload: {"content": "{}"},
+            profile_getter=lambda: "local",
+            actor=actor,
+            observer=lambda _t: {"tree": empty, "summary": ""},
+            planner=lambda _p: {"type": "click", "x": 1, "y": 1},
+        )
+        try:
+            engine.set_autonomy("assiste")
+            engine.start({"prompt": "clique"})
+            engine._thread.join(3)
+            self.assertEqual(actor.calls, [])
+            self.assertIn("AT-SPI", engine.status()["summary"])
+        finally:
+            engine.stop("fin")
+            db.close()
+            env.__exit__(None, None, None)
+            tmp.cleanup()
+
+    def test_restart_waits_for_previous_thread(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        (root / "run").mkdir()
+        (root / "data").mkdir()
+        env = EnvGuard(
+            AGENTICD_RUNTIME_DIR=str(root / "run"),
+            AGENTICD_DATA_DIR=str(root / "data"),
+            AGENTICD_COMPUTER="mock",
+            AGENTICD_INDICATOR="0",
+        )
+        env.__enter__()
+        db = Store(root / "data" / "race.sqlite")
+        actor = MockActor()
+        gate = threading.Event()
+        empty = parse_tree({"role": "desktop", "children": []})
+
+        def planner(payload: dict) -> dict:
+            if payload["prompt"] == "ancienne":
+                gate.wait(5)
+                return {"type": "type", "text": "ANCIENNE"}
+            return {"type": "done"}
+
+        engine = ComputerEngine(
+            store=db,
+            complete=lambda role, payload: {"content": "{}"},
+            profile_getter=lambda: "local",
+            actor=actor,
+            observer=lambda _t: {"tree": empty},
+            planner=planner,
+        )
+        try:
+            engine.start({"prompt": "ancienne"})
+            time.sleep(0.2)
+            engine.stop("Ctrl+Alt+Esc")
+            with self.assertRaises(AgenticError):
+                engine.start({"prompt": "nouvelle"})
+            gate.set()
+            engine._thread.join(3)
+            self.assertEqual(actor.calls, [])
+        finally:
+            engine.stop("fin")
+            db.close()
+            env.__exit__(None, None, None)
+            tmp.cleanup()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

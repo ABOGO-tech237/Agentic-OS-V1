@@ -34,12 +34,23 @@ def api(method: str, path: str, body: dict | None = None) -> dict:
     payload = None if body is None else json.dumps(body).encode("utf-8")
     headers = {"Content-Type": "application/json"}
     sock = socket_path()
-    if sock.exists():
-        conn: http.client.HTTPConnection = UnixHTTPConnection(str(sock))
-    else:
-        token = token_path().read_text(encoding="utf-8").strip()
-        conn = http.client.HTTPConnection("127.0.0.1", loopback_port())
-        headers["Authorization"] = f"Bearer {token}"
+    if not sock.exists():
+        raise AgenticError(
+            "Le daemon agenticd n'est pas joignable. "
+            "Vérifiez que le service utilisateur agenticd est démarré.",
+            code="daemon",
+            status=503,
+        )
+    conn: http.client.HTTPConnection = UnixHTTPConnection(str(sock))
+    try:
+        conn.connect()
+    except OSError as exc:
+        raise AgenticError(
+            "Le daemon agenticd n'est pas joignable. "
+            "Vérifiez que le service utilisateur agenticd est démarré.",
+            code="daemon",
+            status=503,
+        ) from exc
     conn.request(method, path, body=payload, headers=headers)
     response = conn.getresponse()
     data = json.loads(response.read().decode("utf-8") or "{}")

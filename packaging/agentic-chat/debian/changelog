@@ -1,3 +1,9 @@
+agentic-chat (2.3.1) resolute; urgency=medium
+
+  * Le chat ne joint agenticd que par le socket Unix.
+
+ -- Agentic OS <agentic-os@localhost>  Sun, 27 Dec 2026 23:00:00 +0000
+
 agentic-chat (2.3.0) resolute; urgency=medium
 
   * Lot V2-3 : sélecteur d'autonomie Computer Use, journal en direct,

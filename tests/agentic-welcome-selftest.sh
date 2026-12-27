@@ -12,12 +12,12 @@ else
   python3 "$ROOT/tests/test_agentic_welcome.py"
 fi
 bash "$ROOT/build/package-agentic-welcome.sh" "$ROOT/out/debs-v25-selftest"
-test -f "$ROOT/out/debs-v25-selftest/agentic-welcome_2.5.0_all.deb"
-listing=$(dpkg-deb -c "$ROOT/out/debs-v25-selftest/agentic-welcome_2.5.0_all.deb")
+test -f "$ROOT/out/debs-v25-selftest/agentic-welcome_2.5.1_all.deb"
+listing=$(dpkg-deb -c "$ROOT/out/debs-v25-selftest/agentic-welcome_2.5.1_all.deb")
 grep -q 'usr/bin/agentic-welcome$' <<<"$listing"
 grep -q 'usr/share/applications/agentic-welcome.desktop$' <<<"$listing"
 grep -q 'etc/xdg/autostart/agentic-welcome.desktop$' <<<"$listing"
-python3 "$ROOT/packaging/agentic-welcome/tree/usr/libexec/agentic-welcome/main.py" --version | grep -q 'agentic-welcome 2.5.0'
+python3 "$ROOT/packaging/agentic-welcome/tree/usr/libexec/agentic-welcome/main.py" --version | grep -q 'agentic-welcome 2.5.1'
 desktop="$ROOT/packaging/agentic-welcome/tree/usr/share/applications/agentic-welcome.desktop"
 grep -q 'Name=Assistant de premier démarrage' "$desktop"
 grep -q '/usr/libexec/agentic-welcome/autostart' "$ROOT/packaging/agentic-welcome/tree/etc/xdg/autostart/agentic-welcome.desktop"

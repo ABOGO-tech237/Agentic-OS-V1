@@ -341,15 +341,7 @@ class ChatWindow(Adw.ApplicationWindow):
         card.append(_label(str(approval.get("action") or "Action sensible")))
         card.append(_label(str(approval.get("detail") or ""), "muted"))
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        allow = Gtk.Button(label="Autoriser")
-        allow.add_css_class("accent")
-        deny = Gtk.Button(label="Refuser")
-        deny.add_css_class("deny")
-        pid = str(approval.get("id"))
-        allow.connect("clicked", lambda *_: self._decide(pid, True))
-        deny.connect("clicked", lambda *_: self._decide(pid, False))
-        row.append(allow)
-        row.append(deny)
+        card.append(_label("Confirmez dans la fenêtre de validation.", "muted"))
         card.append(row)
         return card
 

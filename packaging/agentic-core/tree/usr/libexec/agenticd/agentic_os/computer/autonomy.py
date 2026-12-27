@@ -31,6 +31,42 @@ SYSTEM_KEYS = {
     "super+l",
     "alt+f4",
 }
+PASTE_KEYS = {
+    "ctrl+v",
+    "ctrl+shift+v",
+    "shift+insert",
+}
+MOD_ORDER = ("ctrl", "alt", "shift", "super")
+MOD_ALIASES = {
+    "control": "ctrl",
+    "ctrl": "ctrl",
+    "alt": "alt",
+    "shift": "shift",
+    "super": "super",
+    "meta": "super",
+}
+ALLOWED_FIELDS = {
+    "type",
+    "x",
+    "y",
+    "x1",
+    "y1",
+    "x2",
+    "y2",
+    "text",
+    "keys",
+    "title",
+    "name",
+    "window_id",
+    "direction",
+    "amount",
+    "summary",
+}
+SENSITIVE_WINDOW_RE = re.compile(
+    r"(?i)(terminal|xfce4-terminal|xterm|konsole|keepass|bitwarden|seahorse|"
+    r"mots de passe|password|polkit|pkexec|authentification|authentication|"
+    r"synaptic|gparted|users-admin|software-properties)"
+)
 
 
 def normalize_autonomy(value: str | None) -> str:
@@ -54,11 +90,37 @@ def normalize_autonomy(value: str | None) -> str:
     return raw
 
 
+def canonical_shortcut(raw: str) -> str:
+    parts = [part.strip().lower() for part in str(raw or "").replace(" ", "").split("+") if part.strip()]
+    mods: list[str] = []
+    keys: list[str] = []
+    for part in parts:
+        alias = MOD_ALIASES.get(part)
+        if alias:
+            if alias not in mods:
+                mods.append(alias)
+        else:
+            keys.append(part)
+    ordered = [mod for mod in MOD_ORDER if mod in mods]
+    return "+".join(ordered + keys)
+
+
+def normalize_action(action: dict[str, Any]) -> dict[str, Any]:
+    """Garde uniquement les champs autorisés et canonise le raccourci."""
+    clean = {key: action[key] for key in ALLOWED_FIELDS if key in action}
+    raw_keys = action.get("keys") or action.get("key") or clean.get("keys") or ""
+    if raw_keys:
+        clean["keys"] = canonical_shortcut(str(raw_keys))
+    clean.pop("key", None)
+    clean["type"] = str(clean.get("type") or action.get("type") or "").strip()
+    return clean
+
+
 def action_blob(action: dict[str, Any]) -> str:
     parts = [
         str(action.get("type") or ""),
         str(action.get("text") or ""),
-        str(action.get("keys") or ""),
+        str(action.get("keys") or action.get("key") or ""),
         str(action.get("title") or ""),
         str(action.get("detail") or ""),
         str(action.get("command") or ""),
@@ -66,15 +128,19 @@ def action_blob(action: dict[str, Any]) -> str:
     return " ".join(parts)
 
 
-def classify(action: dict[str, Any], password_target: bool = False) -> str:
+def classify(
+    action: dict[str, Any],
+    password_target: bool = False,
+    sensitive_context: bool = False,
+) -> str:
     kind = str(action.get("type") or "")
     blob = action_blob(action)
-    keys = str(action.get("keys") or "").lower().replace(" ", "")
+    keys = canonical_shortcut(str(action.get("keys") or action.get("key") or ""))
     if kind in READ_ONLY:
         return "read"
     if DESTRUCTIVE_RE.search(blob) or keys in SYSTEM_KEYS:
         return "destructive"
-    if password_target or kind in SENSITIVE:
+    if password_target or sensitive_context or kind in SENSITIVE or keys in PASTE_KEYS:
         return "sensitive"
     if kind in SAFE:
         return "safe"
@@ -99,9 +165,14 @@ class AutonomyController:
         action: dict[str, Any],
         step: int,
         password_target: bool = False,
+        sensitive_context: bool = False,
     ) -> dict[str, Any]:
         kind = str(action.get("type") or "")
-        risk = classify(action, password_target=password_target)
+        risk = classify(
+            action,
+            password_target=password_target,
+            sensitive_context=sensitive_context,
+        )
         if step > self.max_steps:
             return {
                 "allow": False,

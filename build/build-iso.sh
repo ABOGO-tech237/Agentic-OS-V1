@@ -282,10 +282,10 @@ ln -sfn /etc/systemd/system/agentic-os-autostart-journal.service \
 log "couche Emperor, paquets et durcissement"
 bash "$SCRIPT_DIR/chroot-customize.sh" "$ROOTFS" "$WORK/debs"
 bash "$SCRIPT_DIR/install-lotc.sh" "$ROOTFS" "$WORK/debs-ia/emperor-ia_0.3.0_all.deb"
-bash "$SCRIPT_DIR/install-v21.sh" "$ROOTFS" "$WORK/debs-v21/agentic-core_2.3.0_all.deb"
-bash "$SCRIPT_DIR/install-v22.sh" "$ROOTFS" "$WORK/debs-v22/agentic-chat_2.3.0_all.deb"
-bash "$SCRIPT_DIR/install-v24.sh" "$ROOTFS" "$WORK/debs-v24/agentic-office_2.4.0_all.deb"
-bash "$SCRIPT_DIR/install-v25.sh" "$ROOTFS" "$WORK/debs-v25/agentic-welcome_2.5.0_all.deb"
+bash "$SCRIPT_DIR/install-v21.sh" "$ROOTFS" "$WORK/debs-v21/agentic-core_2.3.1_all.deb"
+bash "$SCRIPT_DIR/install-v22.sh" "$ROOTFS" "$WORK/debs-v22/agentic-chat_2.3.1_all.deb"
+bash "$SCRIPT_DIR/install-v24.sh" "$ROOTFS" "$WORK/debs-v24/agentic-office_2.4.1_all.deb"
+bash "$SCRIPT_DIR/install-v25.sh" "$ROOTFS" "$WORK/debs-v25/agentic-welcome_2.5.1_all.deb"
 if [[ "$RELEASE_MODELS" == "1" ]]; then
   export AGENTIC_RELEASE_MODEL_CACHE=1
 fi
@@ -624,7 +624,8 @@ grep -q 'hold-autostart' "$VROOT/merged/usr/libexec/agentic-welcome/autostart"
 test -x "$VROOT/merged/usr/libexec/agentic-office/merge-lo-profile"
 test -f "$VROOT/merged/usr/share/agentic-office/registrymodifications.xcu"
 test -f "$VROOT/merged/usr/lib/libreoffice/share/registry/data/zz-agentic-office.xcu"
-test -f "$VROOT/merged/etc/libreoffice/registry/zz-agentic-office.xcd"
+test -f "$VROOT/merged/usr/lib/libreoffice/share/registry/data/zz-agentic-office.xcu"
+test ! -e "$VROOT/merged/etc/libreoffice/registry/zz-agentic-office.xcd"
 model_report=$(bash "$SCRIPT_DIR/verify-installed-models.sh" "$VROOT/merged")
 log "vérification de la pile réussie"
 {

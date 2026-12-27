@@ -4,14 +4,18 @@
 
 from __future__ import annotations
 
+import os
 import sys
+import tempfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
 OOR = "http://openoffice.org/2001/registry"
+XS = "http://www.w3.org/2001/XMLSchema"
+XSI = "http://www.w3.org/2001/XMLSchema-instance"
 ET.register_namespace("oor", OOR)
-ET.register_namespace("xs", "http://www.w3.org/2001/XMLSchema")
-ET.register_namespace("xsi", "http://www.w3.org/2001/XMLSchema-instance")
+ET.register_namespace("xs", XS)
+ET.register_namespace("xsi", XSI)
 
 
 def item_key(item: ET.Element) -> tuple[str, str]:
@@ -31,6 +35,32 @@ def load_items(path: Path) -> ET.Element:
     return root
 
 
+def write_atomic(root: ET.Element, target: Path) -> None:
+    # LibreOffice écrit oor:type="xs:string". Sans xmlns:xs, il s'arrête
+    # à cet attribut et ignore le reste du profil.
+    root.set("xmlns:oor", OOR)
+    root.set("xmlns:xs", XS)
+    root.set("xmlns:xsi", XSI)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".registrymodifications.", dir=str(target.parent))
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        ET.ElementTree(root).write(tmp, encoding="UTF-8", xml_declaration=True)
+        text = tmp.read_text(encoding="utf-8")
+        if "xmlns:xs=" not in text:
+            text = text.replace(
+                "<oor:items",
+                f'<oor:items xmlns:xs="{XS}" xmlns:xsi="{XSI}"',
+                1,
+            )
+            tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, target)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
 def merge(overlay: Path, target: Path, fill_missing: bool = False) -> None:
     source = ET.parse(overlay).getroot()
     dest = load_items(target)
@@ -47,9 +77,7 @@ def merge(overlay: Path, target: Path, fill_missing: bool = False) -> None:
                     dest.remove(current)
         dest.append(item)
         existing.add(key)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tree = ET.ElementTree(dest)
-    tree.write(target, encoding="UTF-8", xml_declaration=True)
+    write_atomic(dest, target)
 
 
 def main(argv: list[str]) -> int:

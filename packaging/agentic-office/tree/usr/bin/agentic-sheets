@@ -3,7 +3,4 @@
 set -e
 export LANG="${AGENTIC_OFFICE_LANG:-fr_FR.UTF-8}"
 export LC_ALL="${LC_ALL:-$LANG}"
-if [ -x /usr/libexec/agentic-office/seed-profile ]; then
-  /usr/libexec/agentic-office/seed-profile || true
-fi
 exec /usr/bin/soffice --calc "$@"

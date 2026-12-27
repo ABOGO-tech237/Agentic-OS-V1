@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -23,7 +24,7 @@ PROFILE = (
     REPO
     / "packaging/agentic-office/tree/usr/share/agentic-office/registrymodifications.xcu"
 )
-XCD = REPO / "packaging/agentic-office/tree/etc/libreoffice/registry/zz-agentic-office.xcd"
+XCD = REPO / "packaging/agentic-office/tree/usr/lib/libreoffice/share/registry/data/zz-agentic-office.xcu"
 FONTS = REPO / "packaging/agentic-office/tree/etc/fonts/conf.d/56-agentic-office-metric.conf"
 EXT = REPO / "packaging/agentic-office/extension"
 sys.path.insert(0, str(CORE))
@@ -377,7 +378,9 @@ class MockHttpOfficeTests(unittest.TestCase):
             token.write_text("jeton-test\n", encoding="utf-8")
             sock = Path(tmp.name) / "missing.sock"
             bridge = DaemonBridge(sock=sock, token_file=token, host=str(host), port=int(port))
-            self.assertEqual(bridge.complete("Consigne"), "Texte office")
+            with self.assertRaises(OfficeError) as ctx:
+                bridge.complete("Consigne")
+            self.assertEqual(ctx.exception.code, "daemon")
             tmp.cleanup()
         finally:
             server.shutdown()
@@ -386,7 +389,7 @@ class MockHttpOfficeTests(unittest.TestCase):
 
 class PackageTests(unittest.TestCase):
     def test_built_oxt_if_present(self) -> None:
-        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.4.0_all.deb"
+        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.4.1_all.deb"
         if not oxt.is_file():
             self.skipTest("paquet non construit")
         # Contrôle effectué par le selftest shell ; ici on relit l'oxt du stage si besoin.
@@ -407,6 +410,41 @@ class SidebarAndBridgeTests(unittest.TestCase):
         self.assertEqual(writer.count("Réglages"), 1)
         self.assertEqual(calc.count("Réglages"), 1)
         self.assertEqual(impress.count("Réglages"), 1)
+
+    def test_factories_and_ribbon_schema(self) -> None:
+        factories = (
+            REPO
+            / "packaging/agentic-office/extension/registry/data/org/openoffice/Office/UI/Factories.xcu"
+        ).read_text(encoding="utf-8")
+        self.assertIn('oor:name="Registered"', factories)
+        self.assertLess(factories.index('oor:name="Registered"'), factories.index("UIElementFactories"))
+        addons = (REPO / "packaging/agentic-office/extension/Addons.xcu").read_text(encoding="utf-8")
+        self.assertNotIn("NotebookBarItems", addons)
+        self.assertNotIn("ToolBarItems", addons)
+        self.assertIn("com.sun.star.text.TextDocument", addons)
+
+    def test_merge_keeps_xmlns_xs(self) -> None:
+        merge = REPO / "packaging/agentic-office/tree/usr/libexec/agentic-office/merge-lo-profile"
+        overlay = REPO / "packaging/agentic-office/tree/usr/share/agentic-office/registrymodifications.xcu"
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "registrymodifications.xcu"
+            target.write_text(
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<oor:items xmlns:oor="http://openoffice.org/2001/registry" '
+                'xmlns:xs="http://www.w3.org/2001/XMLSchema">\n'
+                '<item oor:path="/org.openoffice.Office.Common/Save/Document">'
+                '<prop oor:name="WarnAlienFormat" oor:op="fuse" oor:type="xs:string">'
+                "<value>true</value></prop></item>\n"
+                "</oor:items>\n",
+                encoding="utf-8",
+            )
+            subprocess.run(
+                [sys.executable, str(merge), "--fill-missing", str(overlay), str(target)],
+                check=True,
+            )
+            text = target.read_text(encoding="utf-8")
+            self.assertIn("xmlns:xs=", text)
+            self.assertIn("WarnAlienFormat", text)
 
     def test_bridge_reads_per_user_loopback_port(self) -> None:
         from agentic_office.bridge import loopback_port

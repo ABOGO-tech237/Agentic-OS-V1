@@ -34,9 +34,9 @@ from .store import Store
 SO_PEERCRED = getattr(socket, "SO_PEERCRED", 17)
 
 
-def ensure_token(path: Path) -> str:
+def ensure_token(path: Path, rotate: bool = False) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.is_file():
+    if path.is_file() and not rotate:
         mode = stat.S_IMODE(path.stat().st_mode)
         if mode != 0o600:
             raise AgenticError(
@@ -46,9 +46,12 @@ def ensure_token(path: Path) -> str:
             )
         return path.read_text(encoding="utf-8").strip()
     token = secrets.token_hex(32)
-    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(token + "\n")
+    os.replace(tmp, path)
+    os.chmod(path, 0o600)
     return token
 
 
@@ -189,8 +192,11 @@ class App:
             return 201, {"ok": True, "approval": approval}
         if method == "POST" and route.startswith("/v1/approvals/"):
             pid = route.split("/")[-1]
-            decided = self.db.decide_approval(pid, str(body.get("decision") or ""))
-            self.computer.notify_approval()
+            decided = self.computer.decide_human(
+                pid,
+                str(body.get("decision") or ""),
+                str(body.get("confirm") or ""),
+            )
             return 200, {"ok": True, "approval": decided}
         if method == "GET" and route == "/v1/computer":
             return 200, {"ok": True, **self.computer.status()}
@@ -670,6 +676,11 @@ class UnixHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
         self.server_name = "localhost"
         self.server_port = 0
 
+    def get_request(self):
+        request, client_address = super().get_request()
+        sys.stderr.write(f"agenticd: connexion unix acceptée {self.unix_path}\n")
+        return request, client_address
+
     def server_close(self) -> None:
         super().server_close()
         try:
@@ -720,31 +731,36 @@ def serve(config_path: Path | None = None) -> None:
     import signal
 
     app = App(config=load_config(config_path) if config_path else None)
-    app.apply_startup_profile()
-    app.start_worker()
+    stop = threading.Event()
 
     def _emergency(_signum: int, _frame: object) -> None:
         app.computer.stop("Signal d'arrêt d'urgence")
 
+    def _terminate(_signum: int, _frame: object) -> None:
+        stop.set()
+
     signal.signal(signal.SIGUSR1, _emergency)
+    signal.signal(signal.SIGTERM, _terminate)
+    signal.signal(signal.SIGINT, _terminate)
     sock = socket_path()
     sock.parent.mkdir(parents=True, exist_ok=True)
+    # Le socket doit exister avant le profil : sinon un client se rabattait
+    # sur le port loopback et livrait le jeton au premier écouteur.
     unix = UnixHTTPServer(str(sock), app)
-    host = str(app.config["daemon"]["loopback_host"])
-    port = int(app.config["daemon"]["loopback_port"])
+    thread_unix = threading.Thread(target=unix.serve_forever, name="agenticd-unix", daemon=True)
+    thread_unix.start()
     loop = None
-    if os.environ.get("AGENTICD_LOOPBACK", "1") != "0":
-        loop = bind_loopback(host, port, app)
-        write_port(loop.server_address[1])
-    threads = [
-        threading.Thread(target=unix.serve_forever, name="agenticd-unix", daemon=True),
-    ]
-    if loop is not None:
-        threads.append(threading.Thread(target=loop.serve_forever, name="agenticd-loop", daemon=True))
-    for thread in threads:
-        thread.start()
     try:
-        threading.Event().wait()
+        app.apply_startup_profile()
+        app.start_worker()
+        host = str(app.config["daemon"]["loopback_host"])
+        port = int(app.config["daemon"]["loopback_port"])
+        if os.environ.get("AGENTICD_LOOPBACK", "1") != "0":
+            app.token = ensure_token(token_path(), rotate=True)
+            loop = bind_loopback(host, port, app)
+            write_port(loop.server_address[1])
+            threading.Thread(target=loop.serve_forever, name="agenticd-loop", daemon=True).start()
+        stop.wait()
     except KeyboardInterrupt:
         pass
     finally:
@@ -755,4 +771,8 @@ def serve(config_path: Path | None = None) -> None:
         if loop is not None:
             loop.shutdown()
             loop.server_close()
+        try:
+            port_path().unlink()
+        except FileNotFoundError:
+            pass
         app.db.close()

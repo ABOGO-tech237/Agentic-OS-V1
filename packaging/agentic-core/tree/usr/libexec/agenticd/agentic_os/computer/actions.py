@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from typing import Any
 
@@ -179,10 +180,12 @@ class X11Actor:
         keys = str(action.get("keys") or action.get("key") or "").strip()
         if not keys:
             raise AgenticError("Aucun raccourci n'est indiqué.", code="action")
+        if not re.fullmatch(r"[a-z0-9_+]+", keys.lower()):
+            raise AgenticError("Raccourci refusé.", code="action")
         lowered = keys.lower().replace(" ", "")
         if lowered in {"ctrl+alt+esc", "control+alt+escape"}:
             raise AgenticError("Le raccourci d'arrêt d'urgence ne peut pas être injecté.", code="action")
-        self._xdotool(["key", "--clearmodifiers", keys])
+        self._xdotool(["key", "--clearmodifiers", "--", keys])
         return {"ok": True, "type": "key", "keys": keys}
 
     def _focus(self, action: dict[str, Any]) -> dict[str, Any]:
@@ -193,6 +196,8 @@ class X11Actor:
             return {"ok": True, "type": "focus_window", "window_id": wid}
         if not title:
             raise AgenticError("Indiquez la fenêtre à activer.", code="action")
+        if title.startswith("-") or "\n" in title or "\x00" in title:
+            raise AgenticError("Titre de fenêtre refusé.", code="action")
         if shutil.which("wmctrl") and os.environ.get("AGENTICD_COMPUTER") != "mock":
             proc = self.runner.run(["wmctrl", "-a", title])
             if proc.returncode == 0:

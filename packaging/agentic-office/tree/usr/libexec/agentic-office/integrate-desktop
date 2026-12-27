@@ -5,29 +5,16 @@ set -euo pipefail
 
 MARKER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/agentic-office"
 MARKER="$MARKER_DIR/desktop-integrated"
-PROFILE_SRC="/usr/share/agentic-office/registrymodifications.xcu"
-PROFILE_SKEL="/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu"
-PROFILE_DST="${XDG_CONFIG_HOME:-$HOME/.config}/libreoffice/4/user/registrymodifications.xcu"
 PANEL_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/xfce4/panel"
 LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/agentic-dock-${UID:-$(id -u)}.lock"
 
 mkdir -p "$MARKER_DIR"
 
 seed_profile() {
-  local src="$PROFILE_SRC"
-  [[ -f "$PROFILE_SKEL" ]] && src="$PROFILE_SKEL"
-  [[ -f "$src" ]] || src="$PROFILE_SRC"
-  [[ -f "$src" ]] || return 0
-  mkdir -p "$(dirname "$PROFILE_DST")"
-  if [[ ! -f "$PROFILE_DST" ]]; then
-    cp "$src" "$PROFILE_DST"
-    return 0
-  fi
-  # N'ajoute que les clés absentes : un format choisi ensuite par
-  # l'utilisateur reste en place.
-  if [[ -x /usr/libexec/agentic-office/merge-lo-profile ]]; then
-    /usr/libexec/agentic-office/merge-lo-profile --fill-missing "$src" "$PROFILE_DST" || true
-  fi
+  # Les formats et le ruban viennent de la couche système
+  # /usr/lib/libreoffice/share/registry/data/zz-agentic-office.xcu.
+  # Le profil utilisateur n'est plus réécrit à chaque session.
+  return 0
 }
 
 dock_panel() {
