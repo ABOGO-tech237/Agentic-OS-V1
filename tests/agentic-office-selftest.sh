@@ -58,7 +58,11 @@ with zipfile.ZipFile(path) as archive:
     ET.fromstring(archive.read("Addons.xcu"))
 print("oxt ok")
 PY
-xmllint --noout "$ROOT/packaging/agentic-office/tree/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu"
+xmllint --noout "$ROOT/packaging/agentic-office/tree/usr/share/agentic-office/registrymodifications.xcu"
+python3 "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/merge-lo-profile" \
+  "$ROOT/packaging/agentic-office/tree/usr/share/agentic-office/registrymodifications.xcu" \
+  "$stage/merged-profile.xcu"
+grep -q 'notebookbar.ui' "$stage/merged-profile.xcu"
 xmllint --noout "$ROOT/packaging/agentic-office/tree/etc/fonts/conf.d/56-agentic-office-metric.conf"
 xmllint --noout "$ROOT/packaging/agentic-office/tree/etc/libreoffice/registry/agentic-office.xcd"
 

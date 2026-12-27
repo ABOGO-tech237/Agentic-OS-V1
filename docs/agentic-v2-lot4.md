@@ -10,7 +10,7 @@ Agentic Docs, Agentic Sheets et Agentic Slides s'appuient sur LibreOffice des ar
 - enregistrement par défaut `.docx`, `.xlsx`, `.pptx` ;
 - substitutions `fontconfig` : Carlito pour Calibri, Caladea pour Cambria, Liberation pour Arial, Times New Roman et Courier New.
 
-Le profil est livré dans `/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu` et dans `/etc/libreoffice/registry/agentic-office.xcd`.
+Le profil est livré dans `/usr/share/agentic-office/registrymodifications.xcu`, fusionné dans `/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu` (déjà fourni par `xubuntu-default-settings`) et dans `/etc/libreoffice/registry/agentic-office.xcd`.
 
 ## Modèles
 

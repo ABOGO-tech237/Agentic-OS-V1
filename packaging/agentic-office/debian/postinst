@@ -1,5 +1,5 @@
 #!/bin/sh
-# Met à jour icônes, lanceurs, polices et l'extension système. GNU GPL v3.
+# Met à jour icônes, lanceurs, polices, profil LibreOffice et l'extension système.
 set -e
 
 if [ "$1" = "configure" ]; then
@@ -11,6 +11,12 @@ if [ "$1" = "configure" ]; then
   fi
   if command -v fc-cache >/dev/null 2>&1; then
     fc-cache -f >/dev/null 2>&1 || true
+  fi
+  if [ -x /usr/libexec/agentic-office/merge-lo-profile ] \
+    && [ -f /usr/share/agentic-office/registrymodifications.xcu ]; then
+    /usr/libexec/agentic-office/merge-lo-profile \
+      /usr/share/agentic-office/registrymodifications.xcu \
+      /etc/skel/.config/libreoffice/4/user/registrymodifications.xcu
   fi
   if command -v unopkg >/dev/null 2>&1 && [ -f /usr/share/agentic-office/agentic-office.oxt ]; then
     unopkg add --shared --force /usr/share/agentic-office/agentic-office.oxt >/dev/null 2>&1 || true
