@@ -18,6 +18,7 @@ class ServiceController(Protocol):
     def start_local(self) -> None: ...
     def stop_local(self) -> None: ...
     def local_active(self) -> bool: ...
+    def local_enabled(self) -> bool: ...
 
 
 class SystemdUserController:
@@ -30,6 +31,7 @@ class SystemdUserController:
         )
 
     def start_local(self) -> None:
+        self._run(["enable", LOCAL_UNIT])
         result = self._run(["start", LOCAL_UNIT])
         if result.returncode != 0:
             raise AgenticError(
@@ -49,10 +51,16 @@ class SystemdUserController:
                     code="profil",
                     status=503,
                 )
+        # Désactive le démarrage automatique pour libérer la RAM au prochain login.
+        self._run(["disable", LOCAL_UNIT])
 
     def local_active(self) -> bool:
         result = self._run(["is-active", LOCAL_UNIT])
         return result.stdout.strip() == "active"
+
+    def local_enabled(self) -> bool:
+        result = self._run(["is-enabled", LOCAL_UNIT])
+        return result.stdout.strip() in {"enabled", "enabled-runtime", "static", "indirect"}
 
 
 class MemoryServiceController:
@@ -60,19 +68,25 @@ class MemoryServiceController:
 
     def __init__(self, active: bool = True) -> None:
         self.active = active
+        self.enabled = active
         self.starts = 0
         self.stops = 0
 
     def start_local(self) -> None:
+        self.enabled = True
         self.active = True
         self.starts += 1
 
     def stop_local(self) -> None:
         self.active = False
+        self.enabled = False
         self.stops += 1
 
     def local_active(self) -> bool:
         return self.active
+
+    def local_enabled(self) -> bool:
+        return self.enabled
 
 
 def open_controller() -> ServiceController:
@@ -106,7 +120,12 @@ class ProfileManager:
         return chosen
 
     def status(self) -> dict[str, object]:
+        enabled = True
+        checker = getattr(self.controller, "local_enabled", None)
+        if callable(checker):
+            enabled = bool(checker())
         return {
             "profile": self.profile,
             "local_server": "active" if self.controller.local_active() else "inactive",
+            "local_enabled": enabled,
         }

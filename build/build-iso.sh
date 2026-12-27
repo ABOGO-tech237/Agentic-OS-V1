@@ -65,6 +65,7 @@ bash "$SCRIPT_DIR/package-emperor-ia.sh" "$WORK/debs-ia"
 bash "$SCRIPT_DIR/package-agentic-core.sh" "$WORK/debs-v21"
 bash "$SCRIPT_DIR/package-agentic-chat.sh" "$WORK/debs-v22"
 bash "$SCRIPT_DIR/package-agentic-office.sh" "$WORK/debs-v24"
+bash "$SCRIPT_DIR/package-agentic-welcome.sh" "$WORK/debs-v25"
 
 EXTRACT="$WORK/extract"
 UPPER="$WORK/upper"
@@ -250,7 +251,7 @@ chmod 755 "$ROOTFS/usr/sbin/policy-rc.d"
 cat >"$ROOTFS/etc/agentic-os-build" <<EOF
 AGENTIC_OS_NAME=Agentic OS
 AGENTIC_OS_VERSION=$AGENTIC_VERSION
-AGENTIC_OS_LOT=V2-1
+AGENTIC_OS_LOT=V2-5
 AGENTIC_OS_DATE=$AGENTIC_BUILD_DATE
 AGENTIC_OS_GIT_SHA=$AGENTIC_GIT_SHA
 AGENTIC_OS_LAYER=$TOP
@@ -261,6 +262,7 @@ install -D -m 0755 "$SCRIPT_DIR/session-marker" "$ROOTFS/usr/local/sbin/agentic-
 install -D -m 0755 "$SCRIPT_DIR/autostart-journal" "$ROOTFS/usr/local/sbin/agentic-os-autostart-journal"
 install -D -m 0755 "$SCRIPT_DIR/lotb-probe" "$ROOTFS/usr/local/sbin/agentic-os-lotb-probe"
 install -D -m 0755 "$SCRIPT_DIR/lotc-probe" "$ROOTFS/usr/local/sbin/agentic-os-lotc-probe"
+install -D -m 0755 "$SCRIPT_DIR/lotv2-probe" "$ROOTFS/usr/local/sbin/agentic-os-lotv2-probe"
 install -D -m 0644 "$SCRIPT_DIR/agentic-os-marker.service" "$ROOTFS/etc/systemd/system/agentic-os-marker.service"
 install -D -m 0644 "$SCRIPT_DIR/agentic-os-session.service" "$ROOTFS/etc/systemd/system/agentic-os-session.service"
 install -D -m 0644 "$SCRIPT_DIR/agentic-os-autostart-journal.service" \
@@ -280,6 +282,7 @@ bash "$SCRIPT_DIR/install-lotc.sh" "$ROOTFS" "$WORK/debs-ia/emperor-ia_0.3.0_all
 bash "$SCRIPT_DIR/install-v21.sh" "$ROOTFS" "$WORK/debs-v21/agentic-core_2.3.0_all.deb"
 bash "$SCRIPT_DIR/install-v22.sh" "$ROOTFS" "$WORK/debs-v22/agentic-chat_2.3.0_all.deb"
 bash "$SCRIPT_DIR/install-v24.sh" "$ROOTFS" "$WORK/debs-v24/agentic-office_2.4.0_all.deb"
+bash "$SCRIPT_DIR/install-v25.sh" "$ROOTFS" "$WORK/debs-v25/agentic-welcome_2.5.0_all.deb"
 if [[ "$RELEASE_MODELS" == "1" ]]; then
   export AGENTIC_RELEASE_MODEL_CACHE=1
 fi
@@ -402,6 +405,7 @@ test -x "$UPPER/usr/local/sbin/agentic-os-session-marker"
 test -x "$UPPER/usr/local/sbin/agentic-os-autostart-journal"
 test -x "$UPPER/usr/local/sbin/agentic-os-lotb-probe"
 test -x "$UPPER/usr/local/sbin/agentic-os-lotc-probe"
+test -x "$UPPER/usr/local/sbin/agentic-os-lotv2-probe"
 test -s "$UPPER/usr/share/agentic-os/live-whiteouts.txt"
 test -L "$UPPER/etc/systemd/system/multi-user.target.wants/agentic-os-marker.service"
 test -L "$UPPER/etc/systemd/system/graphical.target.wants/agentic-os-session.service"
@@ -473,6 +477,7 @@ verify_pkg agentic-chat
 verify_pkg gir1.2-gtk-4.0
 verify_pkg gir1.2-adw-1
 verify_pkg agentic-office
+verify_pkg agentic-welcome
 verify_pkg libreoffice-writer
 verify_pkg libreoffice-calc
 verify_pkg libreoffice-impress
@@ -531,6 +536,11 @@ test -f "$VROOT/merged/usr/share/agentic-office/agentic-office.oxt"
 test -f "$VROOT/merged/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu"
 test -f "$VROOT/merged/etc/fonts/conf.d/56-agentic-office-metric.conf"
 test -f "$VROOT/merged/usr/lib/libreoffice/share/template/common/agentic/rapport-structure.ott"
+test -x "$VROOT/merged/usr/bin/agentic-welcome"
+test -f "$VROOT/merged/usr/share/applications/agentic-welcome.desktop"
+test -f "$VROOT/merged/etc/xdg/autostart/agentic-welcome.desktop"
+test -f "$VROOT/merged/usr/share/icons/hicolor/scalable/apps/agentic-welcome.svg"
+grep -q 'agentic-welcome --autostart' "$VROOT/merged/etc/xdg/autostart/agentic-welcome.desktop"
 model_report=$(bash "$SCRIPT_DIR/verify-installed-models.sh" "$VROOT/merged")
 log "vérification de la pile réussie"
 {
@@ -542,8 +552,8 @@ log "vérification de la pile réussie"
   echo "whiteouts=$WHITEOUT_COUNT"
 } >"$WORK/lotb-verify.txt"
 {
-  echo "lot=V2-4"
-  dpkg-query --admindir="$VROOT/merged/var/lib/dpkg" -W emperor-ia llama.cpp-tools agentic-core systemd-zram-generator agentic-chat agentic-office libreoffice-writer
+  echo "lot=V2-5"
+  dpkg-query --admindir="$VROOT/merged/var/lib/dpkg" -W emperor-ia llama.cpp-tools agentic-core systemd-zram-generator agentic-chat agentic-office agentic-welcome libreoffice-writer
   printf '%s\n' "$model_report"
 } >"$WORK/lotc-verify.txt"
 umount "$VROOT/merged"

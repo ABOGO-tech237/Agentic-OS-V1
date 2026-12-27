@@ -1,0 +1,91 @@
+/* Thème Braise de l'assistant de premier démarrage. GNU GPL v3. */
+@define-color braise_bg #141418;
+@define-color braise_panel #1C1C22;
+@define-color braise_fg #ececf1;
+@define-color braise_muted #9a9aa3;
+@define-color braise_accent #FF2A35;
+@define-color braise_border #2a2a32;
+
+window,
+.background {
+  background-color: #141418;
+  color: #ececf1;
+}
+
+headerbar,
+.top-bar {
+  background-color: #1C1C22;
+  color: #ececf1;
+  border-bottom: 1px solid #2a2a32;
+}
+
+.welcome-title {
+  font-size: 26px;
+  font-weight: 800;
+}
+
+.welcome-lead {
+  color: #9a9aa3;
+  font-size: 15px;
+}
+
+.profile-card {
+  background-color: #1C1C22;
+  border: 1px solid #2a2a32;
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.profile-card.selected {
+  border: 2px solid #FF2A35;
+  background-color: #3a1518;
+}
+
+.profile-card.recommended {
+  border-color: #FF2A35;
+}
+
+.badge {
+  color: #FF2A35;
+  font-weight: 700;
+}
+
+.muted {
+  color: #9a9aa3;
+}
+
+.entry-point {
+  background-color: #1C1C22;
+  border: 1px solid #2a2a32;
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+button.accent,
+button.suggested-action {
+  background-color: #FF2A35;
+  color: #ffffff;
+  border: none;
+}
+
+entry,
+textview,
+textview text {
+  background-color: #1C1C22;
+  color: #ececf1;
+}
+
+.error-banner {
+  background-color: #3a1518;
+  color: #ffd6d8;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+
+.ok-banner {
+  background-color: #1C1C22;
+  color: #c8f0c8;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #2a2a32;
+}

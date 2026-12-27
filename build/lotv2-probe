@@ -1,0 +1,95 @@
+#!/bin/sh
+# Preuves Agentic OS v2, lues par tests/smoke-check.sh. Le script observe.
+
+pkg_installed() {
+  dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'
+}
+
+present_file() {
+  if [ -e "$1" ]; then
+    echo present
+  else
+    echo absent
+  fi
+}
+
+exec_file() {
+  if [ -x "$1" ]; then
+    echo present
+  else
+    echo absent
+  fi
+}
+
+if [ "${1:-}" = "--self-test" ]; then
+  echo "lotv2-probe autotest ok"
+  exit 0
+fi
+
+echo "--- LOTV2_BEGIN ---"
+
+if pkg_installed agentic-core; then
+  echo "AGENTIC_OS_AGENTIC_CORE=installed"
+else
+  echo "AGENTIC_OS_AGENTIC_CORE=absent"
+fi
+if pkg_installed agentic-chat; then
+  echo "AGENTIC_OS_AGENTIC_CHAT=installed"
+else
+  echo "AGENTIC_OS_AGENTIC_CHAT=absent"
+fi
+if pkg_installed agentic-office; then
+  echo "AGENTIC_OS_AGENTIC_OFFICE=installed"
+else
+  echo "AGENTIC_OS_AGENTIC_OFFICE=absent"
+fi
+if pkg_installed agentic-welcome; then
+  echo "AGENTIC_OS_AGENTIC_WELCOME=installed"
+else
+  echo "AGENTIC_OS_AGENTIC_WELCOME=absent"
+fi
+if pkg_installed systemd-zram-generator; then
+  echo "AGENTIC_OS_ZRAM_PKG=installed"
+else
+  echo "AGENTIC_OS_ZRAM_PKG=absent"
+fi
+
+echo "AGENTIC_OS_AGENTICD=$(exec_file /usr/bin/agenticd)"
+echo "AGENTIC_OS_AGENTIC_CHAT_BIN=$(exec_file /usr/bin/agentic-chat)"
+echo "AGENTIC_OS_AGENTIC_WELCOME_BIN=$(exec_file /usr/bin/agentic-welcome)"
+echo "AGENTIC_OS_AGENTIC_DOCS=$(exec_file /usr/bin/agentic-docs)"
+echo "AGENTIC_OS_CU_STOP=$(exec_file /usr/bin/agentic-cu-stop)"
+echo "AGENTIC_OS_AGENTICD_UNIT=$(present_file /usr/lib/systemd/user/agenticd.service)"
+echo "AGENTIC_OS_AGENTS_SLICE=$(present_file /usr/lib/systemd/user/agentic-agents.slice)"
+echo "AGENTIC_OS_ZRAM_CONF=$(present_file /etc/systemd/zram-generator.conf)"
+echo "AGENTIC_OS_CHAT_DESKTOP=$(present_file /usr/share/applications/agentic-chat.desktop)"
+echo "AGENTIC_OS_OFFICE_DESKTOP=$(present_file /usr/share/applications/agentic-docs.desktop)"
+echo "AGENTIC_OS_WELCOME_DESKTOP=$(present_file /usr/share/applications/agentic-welcome.desktop)"
+echo "AGENTIC_OS_WELCOME_AUTOSTART=$(present_file /etc/xdg/autostart/agentic-welcome.desktop)"
+
+if grep -q 'compression-algorithm = zstd' /etc/systemd/zram-generator.conf 2>/dev/null; then
+  echo "AGENTIC_OS_ZRAM_ZSTD=yes"
+else
+  echo "AGENTIC_OS_ZRAM_ZSTD=no"
+fi
+if grep -q 'zram-size = ram / 2' /etc/systemd/zram-generator.conf 2>/dev/null; then
+  echo "AGENTIC_OS_ZRAM_HALF=yes"
+else
+  echo "AGENTIC_OS_ZRAM_HALF=no"
+fi
+if grep -q 'Super' /usr/libexec/agentic-chat/integrate-desktop 2>/dev/null; then
+  echo "AGENTIC_OS_SHORTCUT_CHAT=yes"
+else
+  echo "AGENTIC_OS_SHORTCUT_CHAT=no"
+fi
+if grep -q 'Primary><Alt>Escape' /usr/libexec/agentic-chat/integrate-desktop 2>/dev/null \
+  || grep -q 'Primary><Alt>Escape' /usr/libexec/agenticd/install-cu-shortcut 2>/dev/null; then
+  echo "AGENTIC_OS_SHORTCUT_CU=yes"
+else
+  echo "AGENTIC_OS_SHORTCUT_CU=no"
+fi
+
+enabled=$(systemctl --global is-enabled agenticd.service 2>/dev/null || true)
+echo "AGENTIC_OS_AGENTICD_ENABLED=${enabled:-unknown}"
+
+echo "--- LOTV2_END ---"

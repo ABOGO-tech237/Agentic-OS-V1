@@ -25,9 +25,10 @@ from .config import ROLES, load_config, save_user_overlay
 from .errors import AgenticError
 from .paths import data_dir, db_path, socket_path, token_path
 from .profiles import ProfileManager, open_controller
+from .http_client import request_json
 from .redact import redact_obj, redact_text
 from .router import Router
-from .secrets import SecretStore, open_store, status_payload
+from .secrets import SecretStore, open_store, require_key, status_payload
 from .store import Store
 
 SO_PEERCRED = getattr(socket, "SO_PEERCRED", 17)
@@ -161,6 +162,9 @@ class App:
         if method == "PUT" and route.startswith("/v1/roles/"):
             role = route.split("/")[-1]
             return 200, {"ok": True, **self.set_role(role, body)}
+        if method == "PUT" and route.startswith("/v1/providers/"):
+            provider = route.split("/")[-1]
+            return 200, {"ok": True, **self.set_provider(provider, body)}
         if method == "GET" and route == "/v1/actions":
             cid = parse_qs(parsed.query).get("conversation_id", [None])[0]
             return 200, {"ok": True, "actions": self.db.list_actions(cid)}
@@ -296,6 +300,99 @@ class App:
         self.config = load_config()
         self.router = Router(self.config, self.secrets)
         return self.catalog()
+
+    def set_provider(self, provider: str, body: dict[str, Any]) -> dict[str, Any]:
+        if provider not in self.config["providers"]:
+            raise AgenticError(f"Fournisseur inconnu : {provider}.", code="fournisseur")
+        overlay_spec: dict[str, Any] = {}
+        model = str(body.get("model") or "").strip()
+        base_url = str(body.get("base_url") or "").strip()
+        if model:
+            overlay_spec["model"] = model
+        if base_url:
+            if not base_url.startswith("http://") and not base_url.startswith("https://"):
+                raise AgenticError(
+                    "L'URL du fournisseur doit commencer par http:// ou https://.",
+                    code="config",
+                )
+            overlay_spec["base_url"] = base_url.rstrip("/")
+        if not overlay_spec:
+            raise AgenticError(
+                "Indiquez un modèle ou une URL de fournisseur.",
+                code="config",
+            )
+        save_user_overlay({"providers": {provider: overlay_spec}})
+        self.config = load_config()
+        self.router = Router(self.config, self.secrets)
+        return self.catalog()
+
+    def probe_provider(self, provider: str) -> dict[str, Any]:
+        if provider not in self.config["providers"]:
+            raise AgenticError(f"Fournisseur inconnu : {provider}.", code="fournisseur")
+        spec = self.config["providers"][provider]
+        adapter = str(spec.get("adapter") or "")
+        if adapter != "local_llama":
+            require_key(self.secrets, provider)
+        if os.environ.get("AGENTICD_PROBE", "") == "mock":
+            return {
+                "ok": True,
+                "provider": provider,
+                "present": True,
+                "verified": True,
+                "reachable": True,
+            }
+        key = None
+        if adapter != "local_llama" or str(spec.get("auth") or "required") != "optional":
+            try:
+                key = self.secrets.get_key(provider)
+            except AgenticError:
+                key = None
+        headers: dict[str, str] = {}
+        base = str(spec.get("base_url") or "").rstrip("/")
+        if adapter == "anthropic_messages":
+            if key:
+                headers["x-api-key"] = key
+            headers["anthropic-version"] = "2023-06-01"
+            url = base + "/v1/models" if not base.endswith("/v1") else base + "/models"
+        elif adapter == "local_llama":
+            import urllib.error
+            import urllib.request
+
+            try:
+                with urllib.request.urlopen("http://127.0.0.1:8088/health", timeout=8) as response:
+                    if int(getattr(response, "status", 200) or 200) >= 400:
+                        raise AgenticError(
+                            "Le modèle local ne répond pas.",
+                            code="reseau",
+                            status=503,
+                        )
+            except AgenticError:
+                raise
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                raise AgenticError(
+                    "Le modèle local (emperor-ia-server) n'est pas joignable.",
+                    code="reseau",
+                    status=503,
+                ) from exc
+            return {
+                "ok": True,
+                "provider": provider,
+                "present": True,
+                "verified": True,
+                "reachable": True,
+            }
+        else:
+            if key:
+                headers["Authorization"] = f"Bearer {key}"
+            url = base + "/models" if base.endswith("/v1") else base + "/v1/models"
+        request_json(provider, "GET", url, headers, None, timeout=12.0)
+        return {
+            "ok": True,
+            "provider": provider,
+            "present": True,
+            "verified": True,
+            "reachable": True,
+        }
 
     def prepare_chat(self, body: dict[str, Any]) -> tuple[str, dict[str, Any], str | None, str]:
         role = str(body.get("role") or "chat")
@@ -448,6 +545,8 @@ class App:
                     status=404,
                 )
             return 200, {"ok": True, "provider": provider, "present": True, "verified": True}
+        if method == "POST" and action == "probe":
+            return 200, self.probe_provider(provider)
         raise AgenticError("Route inconnue.", code="route", status=404)
 
     def _work_loop(self) -> None:

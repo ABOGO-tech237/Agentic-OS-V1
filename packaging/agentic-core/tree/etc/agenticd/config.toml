@@ -53,22 +53,27 @@ adapter = "responses"
 base_url = "https://api.openai.com/v1"
 model = "gpt-4o-mini"
 
+[providers.openai_compat]
+adapter = "chat_completions"
+base_url = "https://api.openai.com/v1"
+model = "gpt-4o-mini"
+
 [roles.chat]
 local = ["local"]
-api = ["openai", "openrouter", "xai", "mistral", "anthropic"]
-hybrid = ["local", "openai", "openrouter"]
+api = ["openai", "openrouter", "xai", "mistral", "anthropic", "openai_compat"]
+hybrid = ["local", "openai", "openrouter", "openai_compat"]
 
 [roles.vision]
 local = ["local"]
-api = ["openai", "anthropic", "openrouter"]
-hybrid = ["openai", "anthropic", "local"]
+api = ["openai", "anthropic", "openrouter", "openai_compat"]
+hybrid = ["openai", "anthropic", "openai_compat", "local"]
 
 [roles.office]
 local = ["local"]
-api = ["openai", "mistral", "anthropic"]
-hybrid = ["local", "mistral", "openai"]
+api = ["openai", "mistral", "anthropic", "openai_compat"]
+hybrid = ["local", "mistral", "openai", "openai_compat"]
 
 [roles.code]
 local = ["local"]
-api = ["openai_responses", "openai", "anthropic", "xai"]
-hybrid = ["local", "openai_responses", "anthropic"]
+api = ["openai_responses", "openai", "anthropic", "xai", "openai_compat"]
+hybrid = ["local", "openai_responses", "anthropic", "openai_compat"]

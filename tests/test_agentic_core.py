@@ -121,6 +121,7 @@ class ConfigTests(unittest.TestCase):
         self.assertIn("local", data["providers"])
         self.assertEqual(data["providers"]["anthropic"]["adapter"], "anthropic_messages")
         self.assertEqual(data["providers"]["openai_responses"]["adapter"], "responses")
+        self.assertEqual(data["providers"]["openai_compat"]["adapter"], "chat_completions")
 
     def test_rejects_plaintext_key(self) -> None:
         raw = CONFIG.read_text(encoding="utf-8") + '\napi_key = "should-not-load"\n'
@@ -198,6 +199,7 @@ class ProfileAndStoreTests(unittest.TestCase):
         self.profiles.apply("api")
         self.assertEqual(self.profiles.profile, "api")
         self.assertFalse(self.ctl.local_active())
+        self.assertFalse(self.ctl.local_enabled())
         self.assertEqual(self.ctl.stops, 1)
 
     def test_local_and_hybrid_start_server(self) -> None:

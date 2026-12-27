@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+# Tests du lot V2-5 : assistant de premier démarrage. GNU GPL v3.
+"""Profils, marqueur, coffre-fort mocké et fenêtre headless."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+CORE = REPO / "packaging/agentic-core/tree/usr/libexec/agenticd"
+WELCOME = REPO / "packaging/agentic-welcome/tree/usr/libexec/agentic-welcome"
+CONFIG = REPO / "packaging/agentic-core/tree/etc/agenticd/config.toml"
+sys.path.insert(0, str(CORE))
+sys.path.insert(0, str(WELCOME))
+
+from agentic_os.config import load_config  # noqa: E402
+from agentic_os.daemon import App, UnixHTTPServer  # noqa: E402
+from agentic_os.profiles import MemoryServiceController, ProfileManager  # noqa: E402
+from agentic_os.secrets import MemorySecretStore  # noqa: E402
+from agentic_os.store import Store  # noqa: E402
+
+from agentic_welcome.controller import WelcomeController  # noqa: E402
+from agentic_welcome.errors import WelcomeError  # noqa: E402
+from agentic_welcome.onboarding import is_done, marker_path, should_autostart  # noqa: E402
+
+SECRET = "welcome-test-secret-value-xyz"
+
+
+class EnvGuard:
+    def __init__(self, **values: str) -> None:
+        self.values = values
+        self.old: dict[str, str | None] = {}
+
+    def __enter__(self) -> "EnvGuard":
+        for key, value in self.values.items():
+            self.old[key] = os.environ.get(key)
+            os.environ[key] = value
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        for key, old in self.old.items():
+            if old is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = old
+
+
+class FakeClient:
+    def __init__(self) -> None:
+        self.profile = "local"
+        self.secrets: dict[str, str] = {}
+        self.roles: dict[str, tuple[str, str]] = {}
+        self.providers: dict[str, dict[str, str]] = {}
+        self.local_active = True
+        self.local_enabled = True
+
+    def health(self) -> dict:
+        return {"ok": True}
+
+    def get_profile(self) -> dict:
+        return {
+            "ok": True,
+            "profile": self.profile,
+            "local_server": "active" if self.local_active else "inactive",
+            "local_enabled": self.local_enabled,
+        }
+
+    def set_profile(self, profile: str) -> dict:
+        self.profile = profile
+        if profile == "api":
+            self.local_active = False
+            self.local_enabled = False
+        else:
+            self.local_active = True
+            self.local_enabled = True
+        return self.get_profile()
+
+    def catalog(self) -> dict:
+        return {"ok": True, "profile": self.profile}
+
+    def set_role(self, role: str, provider: str, model: str) -> dict:
+        self.roles[role] = (provider, model)
+        return self.catalog()
+
+    def set_provider(self, provider: str, base_url: str = "", model: str = "") -> dict:
+        self.providers[provider] = {"base_url": base_url, "model": model}
+        return self.catalog()
+
+    def secret_status(self, provider: str) -> dict:
+        return {"ok": True, "provider": provider, "present": provider in self.secrets}
+
+    def secret_set(self, provider: str, key: str) -> dict:
+        self.secrets[provider] = key
+        return {"ok": True, "provider": provider, "present": True}
+
+    def secret_probe(self, provider: str) -> dict:
+        if provider not in self.secrets and provider != "local":
+            raise WelcomeError("Aucune clé API n'est enregistrée.", code="cle_absente")
+        return {"ok": True, "provider": provider, "present": True, "verified": True, "reachable": True}
+
+
+class ControllerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.env = EnvGuard(
+            AGENTIC_WELCOME_CONFIG=str(root / "agentic-os"),
+            XDG_CONFIG_HOME=str(root / "config"),
+        )
+        self.env.__enter__()
+        self.client = FakeClient()
+        self.ctl = WelcomeController(self.client)
+
+    def tearDown(self) -> None:
+        self.env.__exit__(None, None, None)
+        self.tmp.cleanup()
+
+    def test_profile_switch_and_marker(self) -> None:
+        self.assertTrue(should_autostart())
+        self.ctl.choose_profile("local")
+        self.ctl.apply()
+        self.assertEqual(self.client.profile, "local")
+        self.assertTrue(self.client.local_active)
+        self.ctl.finish()
+        self.assertTrue(is_done())
+        self.assertFalse(should_autostart())
+        self.assertIn("profile=local", marker_path().read_text(encoding="utf-8"))
+
+        self.ctl.choose_profile("hybrid")
+        self.ctl.save_key(SECRET)
+        self.ctl.apply()
+        self.assertEqual(self.client.profile, "hybrid")
+        self.assertTrue(self.client.local_active)
+        self.assertEqual(self.client.roles["vision"][0], "openai")
+
+        self.ctl.choose_profile("api")
+        self.ctl.apply()
+        self.assertEqual(self.client.profile, "api")
+        self.assertFalse(self.client.local_active)
+        self.assertFalse(self.client.local_enabled)
+
+    def test_secret_never_echoed(self) -> None:
+        self.ctl.choose_profile("api")
+        stored = self.ctl.save_key(SECRET)
+        self.assertTrue(stored["present"])
+        self.assertNotIn(SECRET, json.dumps(stored))
+        probed = self.ctl.test_connection()
+        self.assertTrue(probed["reachable"])
+        self.assertNotIn(SECRET, json.dumps(probed))
+        self.assertEqual(self.client.secrets["openai"], SECRET)
+
+    def test_api_requires_key(self) -> None:
+        self.ctl.choose_profile("api")
+        with self.assertRaises(WelcomeError):
+            self.ctl.apply()
+
+
+class DaemonIntegrationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.env = EnvGuard(
+            AGENTICD_RUNTIME_DIR=str(root / "run"),
+            AGENTICD_DATA_DIR=str(root / "data"),
+            AGENTICD_CONFIG=str(CONFIG),
+            AGENTICD_SECRETS="memory",
+            AGENTICD_SYSTEMD="0",
+            AGENTICD_LOOPBACK="0",
+            AGENTICD_PROBE="mock",
+            AGENTIC_WELCOME_CONFIG=str(root / "agentic-os"),
+            XDG_RUNTIME_DIR=str(root / "run"),
+            XDG_CONFIG_HOME=str(root / "config"),
+        )
+        self.env.__enter__()
+        (root / "run").mkdir()
+        (root / "data").mkdir()
+        (root / "config").mkdir()
+        self.db = Store(root / "data" / "agenticd.sqlite")
+        self.secrets = MemorySecretStore()
+        self.svc = MemoryServiceController(True)
+        profiles = ProfileManager(self.db, self.svc, "local")
+        self.app = App(
+            config=load_config(CONFIG),
+            store=self.db,
+            secrets_store=self.secrets,
+            profiles=profiles,
+        )
+        self.sock = str(root / "run" / "agenticd.sock")
+        self.unix = UnixHTTPServer(self.sock, self.app)
+        self.thread = threading.Thread(target=self.unix.serve_forever, daemon=True)
+        self.thread.start()
+        deadline = time.time() + 2
+        while time.time() < deadline and not Path(self.sock).exists():
+            time.sleep(0.01)
+        from agentic_welcome.client import DaemonClient
+
+        self.client = DaemonClient(sock=Path(self.sock), token_file=root / "data" / "loopback.token")
+        self.ctl = WelcomeController(self.client)
+
+    def tearDown(self) -> None:
+        self.unix.shutdown()
+        self.unix.server_close()
+        self.db.close()
+        self.env.__exit__(None, None, None)
+        self.tmp.cleanup()
+
+    def test_daemon_api_profile_secret_and_probe(self) -> None:
+        self.ctl.choose_profile("api")
+        self.ctl.choose_provider("openai")
+        stored = self.ctl.save_key(SECRET)
+        self.assertTrue(stored["present"])
+        self.assertNotIn(SECRET, json.dumps(stored))
+        probed = self.ctl.test_connection()
+        self.assertTrue(probed["verified"])
+        self.assertNotIn(SECRET, json.dumps(probed))
+        self.ctl.apply()
+        info = self.client.get_profile()
+        self.assertEqual(info["profile"], "api")
+        self.assertEqual(info["local_server"], "inactive")
+        self.assertFalse(info.get("local_enabled", True))
+        self.assertEqual(self.secrets.get_key("openai"), SECRET)
+        self.ctl.finish()
+        self.assertTrue(is_done())
+
+        self.ctl.choose_profile("local")
+        self.ctl.apply()
+        local = self.client.get_profile()
+        self.assertEqual(local["profile"], "local")
+        self.assertEqual(local["local_server"], "active")
+
+
+class HeadlessUiTests(unittest.TestCase):
+    def test_window_builds_offscreen(self) -> None:
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            gi.require_version("Adw", "1")
+            from gi.repository import Adw, Gtk
+        except (ImportError, ValueError):
+            self.skipTest("GTK4 / Libadwaita indisponibles")
+        if not Gtk.init_check():
+            self.skipTest("affichage GTK indisponible")
+        Adw.init()
+        from agentic_welcome.theme import apply_braise
+        from agentic_welcome.window import WelcomeWindow
+
+        apply_braise()
+        app = Adw.Application(application_id="org.agentic.Welcome.Test")
+        app.register(None)
+        ctl = WelcomeController(FakeClient())
+        win = WelcomeWindow(app, ctl)
+        self.assertEqual(win.get_title(), "Bienvenue dans Agentic OS")
+        win.show_page("profil")
+        win.controller.choose_profile("local")
+        win.show_page("api")
+        win.show_page("fin")
+        self.assertEqual(win.page, "fin")
+        win.destroy()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

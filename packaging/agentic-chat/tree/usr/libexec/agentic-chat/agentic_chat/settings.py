@@ -3,6 +3,9 @@
 
 from __future__ import annotations
 
+import shutil
+import subprocess
+
 import gi
 
 gi.require_version("Gtk", "4.0")
@@ -44,6 +47,9 @@ class SettingsWindow(Adw.PreferencesWindow):
             self.profile_row.set_selected(1)
         self.profile_row.connect("notify::selected", self._on_profile)
         profile_group.add(self.profile_row)
+        welcome_btn = Gtk.Button(label="Assistant de premier démarrage")
+        welcome_btn.connect("clicked", self._on_welcome)
+        profile_group.add(welcome_btn)
         self.page.add(profile_group)
 
         roles_group = Adw.PreferencesGroup(title="Fournisseur et modèle par rôle")
@@ -99,6 +105,14 @@ class SettingsWindow(Adw.PreferencesWindow):
         actions.add_suffix(delete)
         row.add_row(actions)
         return row
+
+    def _on_welcome(self, _btn: Gtk.Button) -> None:
+        binary = shutil.which("agentic-welcome") or "/usr/bin/agentic-welcome"
+        try:
+            subprocess.Popen([binary], start_new_session=True)  # noqa: S603
+            self.status.set_text("Assistant de premier démarrage ouvert.")
+        except OSError:
+            self.status.set_text("Impossible d'ouvrir l'assistant de premier démarrage.")
 
     def _on_profile(self, row: Adw.ComboRow, _pspec: object) -> None:
         index = int(row.get_selected())

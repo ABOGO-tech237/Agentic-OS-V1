@@ -146,3 +146,6 @@ jobs:
           bash tests/agentic-chat-selftest.sh
           bash tests/agentic-computer-selftest.sh
           bash tests/agentic-office-selftest.sh
+          bash tests/agentic-welcome-selftest.sh
+          bash tests/agentic-v2-selftest.sh
+          bash tests/lotv2-smoke-selftest.sh

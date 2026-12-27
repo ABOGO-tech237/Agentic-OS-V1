@@ -61,6 +61,13 @@ run_probes() {
   else
     emit "AGENTIC_OS_LOTC_PROBE=absent"
   fi
+  if [ -x /usr/local/sbin/agentic-os-lotv2-probe ]; then
+    /usr/local/sbin/agentic-os-lotv2-probe | while IFS= read -r line; do
+      emit "$line"
+    done
+  else
+    emit "AGENTIC_OS_LOTV2_PROBE=absent"
+  fi
 }
 
 # /health puis l'état réel de l'unité. Le serveur n'est ni arrêté ni relancé.
@@ -194,7 +201,7 @@ PY
     echo "la sonde n'a pas annoncé son saut : $out" >&2
     exit 1
   fi
-  if printf '%s\n' "$out" | grep -q 'LOTC_BEGIN'; then
+  if printf '%s\n' "$out" | grep -q 'LOTC_BEGIN\|LOTV2_BEGIN'; then
     echo "la sonde a tourné sans credential" >&2
     exit 1
   fi

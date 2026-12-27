@@ -127,3 +127,12 @@ Conséquence : l'ISO installe `agentic-core` 2.3.0 et `agentic-chat` 2.3.0. Libr
 Le lot V2-4 livre Agentic Docs, Agentic Sheets et Agentic Slides sur LibreOffice. Le profil active le ruban moderne, les formats OOXML et l'interface française. L'extension `agentic-office.oxt` relie Writer, Calc et Impress au rôle `office` d'`agenticd`. Aucun Snap ni Flatpak.
 
 Conséquence : l'ISO installe `agentic-office` 2.4.0. L'IDE reste dans un lot suivant.
+
+## ADR-014 — Assistant de premier démarrage et ISO v2, lot V2-5
+
+- Statut : accepté
+- Date : 2026-12-27
+
+Le lot V2-5 livre `agentic-welcome`, assistant GTK4 + Libadwaita, thème Braise, 100 % en français. Le premier démarrage propose trois profils : clé API externe, modèle local hors-ligne, ou hybride. Les clés restent dans libsecret. Le profil `api` arrête et désactive `emperor-ia-server`. L'ISO v2 assemble les lots V2-1 à V2-5. Aucun Snap ni Flatpak.
+
+Conséquence : l'ISO installe `agentic-welcome` 2.5.0. Le profil par défaut de l'image reste `local` tant que l'assistant n'a pas été terminé, pour conserver l'assistant hors-ligne et les preuves du lot C.

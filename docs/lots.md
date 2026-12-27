@@ -347,4 +347,12 @@ Le paquet `agentic-office` 2.4.0 installe Agentic Docs, Agentic Sheets et Agenti
 
 Le détail est dans `docs/agentic-v2-lot4.md`. Les tests `tests/agentic-office-selftest.sh` tournent dans `security-checks.yml`.
 
+## Lot V2-5 — assistant de premier démarrage et ISO v2
+
+Branche `cursor/lot-v2-5-agentic-welcome-cae4`, empilée sur le lot V2-4 (PR #11), le lot V2-3 (PR #10), le lot V2-2 (PR #9) et le lot V2-1 (PR #8). ADR-014.
+
+Le paquet `agentic-welcome` 2.5.0 ouvre l'assistant GTK4 de premier démarrage. Le profil par défaut de l'image reste `local` tant que le parcours n'est pas terminé. L'ISO v2 installe les composants V2-1 à V2-5. Le Computer Use reste fourni par `agentic-core`.
+
+Le détail est dans `docs/agentic-v2-lot5.md`. Les tests `tests/agentic-welcome-selftest.sh` et `tests/agentic-v2-selftest.sh` tournent dans `security-checks.yml`.
+
 
