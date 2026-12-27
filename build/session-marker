@@ -24,6 +24,22 @@ ci_probe_requested() {
   [ -n "$dir" ] && [ -f "$dir/agentic.ci" ]
 }
 
+# La sonde lot C (inférence) retarde SESSION_MARKER bien au-delà de 75 s.
+# Tant que ce fichier existe, welcome / chat / office n'ouvrent rien et
+# ne retouchent pas le tableau de bord, pour laisser la capture QEMU.
+HOLD_DIR=/run/agentic-os
+HOLD_FILE=$HOLD_DIR/hold-autostart
+
+hold_autostart() {
+  mkdir -p "$HOLD_DIR"
+  : >"$HOLD_FILE"
+  chmod 644 "$HOLD_FILE"
+}
+
+release_autostart() {
+  rm -f "$HOLD_FILE"
+}
+
 lightdm_state() {
   timeout 3 systemctl is-active lightdm 2>/dev/null || echo absent
 }
@@ -60,6 +76,13 @@ run_probes() {
     done
   else
     emit "AGENTIC_OS_LOTC_PROBE=absent"
+  fi
+  if [ -x /usr/local/sbin/agentic-os-lotv2-probe ]; then
+    /usr/local/sbin/agentic-os-lotv2-probe | while IFS= read -r line; do
+      emit "$line"
+    done
+  else
+    emit "AGENTIC_OS_LOTV2_PROBE=absent"
   fi
 }
 
@@ -194,12 +217,16 @@ PY
     echo "la sonde n'a pas annoncé son saut : $out" >&2
     exit 1
   fi
-  if printf '%s\n' "$out" | grep -q 'LOTC_BEGIN'; then
+  if printf '%s\n' "$out" | grep -q 'LOTC_BEGIN\|LOTV2_BEGIN'; then
     echo "la sonde a tourné sans credential" >&2
     exit 1
   fi
   echo "AGENTIC_OS_CI_PROBE=skipped"
   echo "AGENTIC_OS_EMPEROR_IA_STILL_ACTIVE=yes"
+  if ! grep -q 'hold-autostart' "$0"; then
+    echo "retenue d'autostart CI absente" >&2
+    exit 1
+  fi
   echo "session-marker autotest ok"
   exit 0
 fi
@@ -218,6 +245,7 @@ if ! ci_probe_requested; then
   exit 0
 fi
 
+hold_autostart
 emit "AGENTIC_OS_SESSION_WAIT debut"
 waited=0
 limit=1200
@@ -230,6 +258,9 @@ while [ "$waited" -lt "$limit" ]; do
     run_probes
     release_assistant
     emit "AGENTIC_OS_SESSION_MARKER"
+    # Le harnais capture 20 s après SESSION_MARKER.
+    sleep 30
+    release_autostart
     exit 0
   fi
   sleep 5
@@ -243,4 +274,5 @@ emit "AGENTIC_OS_LIGHTDM=$(lightdm_state)"
 run_probes
 release_assistant
 emit "AGENTIC_OS_SESSION_ABSENT"
+release_autostart
 exit 1

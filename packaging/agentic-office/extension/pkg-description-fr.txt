@@ -1,0 +1,2 @@
+Assistant IA natif d'Agentic Docs, Agentic Sheets et Agentic Slides.
+Les commandes passent par le daemon agenticd, rôle office, en profil api, local ou hybrid.

@@ -89,3 +89,50 @@ Les poids ne sont pas dans git. Ils sont dans l'ISO, sous `/usr/share/emperor-ia
 - Qwen3-1.7B Q4_K_M, révision `d7f544eead698dbd1f15126ef60b45a1e1933222`, SHA256 `b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897`, 1107409472 octets
 
 `llama-server` n'écoute que sur `127.0.0.1:8088`, sans interface web (`--no-webui`) ni endpoint `/slots` (`--no-slots`). `emperor-ia setup` crée une clé locale en mode 0600, `~/.local/share/emperor-ia/api-key`, passée par `--api-key-file`. Le client envoie `Authorization: Bearer`. Sans cette clé, une complétion répond 401. Le service revérifie le SHA256 du GGUF contre `models.pin` avant de lancer le moteur et refuse de démarrer si le condensat ne correspond pas. Le contexte est borné à 4096 tokens pour rester dans 8 Go. Le service utilisateur a `MemoryHigh=6G`, `MemoryMax=6.5G`, `Nice=10`, et un nombre de threads égal aux cœurs physiques. Il est activé pour chaque utilisateur : les deux GGUF sont déjà sur le disque. Le 4B est le modèle par défaut ; le 1.7B est le secours si la RAM totale est sous 7 Gio. `emperor-ia setup` ne télécharge plus rien, sauf si on lui passe `--download`. Toute écriture (paquet, mise à jour, application, volume, luminosité) attend le mot `oui` sur un terminal interactif ; un tube ou un fichier est un refus. Whisper et Piper ne sont pas installés. La preuve AppArmor est la ligne du noyau (`/sys/kernel/security/apparmor/profiles`) : `/usr/bin/llama-server (enforce)` et `emperor-ia (enforce)`.
+
+## ADR-010 — Socle Agentic OS v2, lot V2-1
+
+- Statut : accepté
+- Date : 2026-12-27
+
+Le lot V2-1 pose le daemon utilisateur `agenticd`, le routeur multi-modèles, le coffre-fort libsecret, la tranche `agentic-agents.slice` et zram zstd à 50 % de la RAM. Les clients GTK4, Computer Use, Office et IDE se brancheront ensuite sur l'API locale.
+
+Le profil par défaut reste `local` : `emperor-ia-server` continue de démarrer, pour conserver l'assistant hors-ligne et les preuves du lot C. Le profil `api` arrête ce service. Les clés API ne sont jamais écrites dans un fichier de configuration.
+
+Conséquence : l'ISO installe `agentic-core` 2.1.0. ADR-006 et ADR-009 restent en vigueur pour le moteur local.
+
+## ADR-011 — Application de chat native, lot V2-2
+
+- Statut : accepté
+- Date : 2026-12-27
+
+Le lot V2-2 livre `agentic-chat`, client GTK4 + Libadwaita en Python PyGObject, thème Braise, 100 % en français. Le client ne parle qu'à `agenticd`. Les clés API restent dans libsecret. L'intégration XFCE pose le lanceur, l'icône ∞ et `Super+Espace`.
+
+Conséquence : l'ISO installe `agentic-chat` 2.2.0. Le Computer Use, LibreOffice UNO et l'IDE restent dans les lots suivants.
+
+## ADR-012 — Computer Use hybride, lot V2-3
+
+- Statut : accepté
+- Date : 2026-12-27
+
+Le lot V2-3 ajoute le moteur Computer Use dans `agenticd` : arbre AT-SPI2, captures X11 masquées, actions `xdotool` / `wmctrl` / `xclip`, trois niveaux d'autonomie et arrêt d'urgence `Ctrl+Alt+Esc`. Le rôle `vision` observe, le rôle `chat` planifie. Aucun Snap ni Flatpak.
+
+Conséquence : l'ISO installe `agentic-core` 2.3.0 et `agentic-chat` 2.3.0. LibreOffice UNO et l'IDE restent dans les lots suivants.
+
+## ADR-013 — Suite Agentic Office, lot V2-4
+
+- Statut : accepté
+- Date : 2026-12-27
+
+Le lot V2-4 livre Agentic Docs, Agentic Sheets et Agentic Slides sur LibreOffice. Le profil active le ruban moderne, les formats OOXML et l'interface française. L'extension `agentic-office.oxt` relie Writer, Calc et Impress au rôle `office` d'`agenticd`. Aucun Snap ni Flatpak.
+
+Conséquence : l'ISO installe `agentic-office` 2.4.0. L'IDE reste dans un lot suivant.
+
+## ADR-014 — Assistant de premier démarrage et ISO v2, lot V2-5
+
+- Statut : accepté
+- Date : 2026-12-27
+
+Le lot V2-5 livre `agentic-welcome`, assistant GTK4 + Libadwaita, thème Braise, 100 % en français. Le premier démarrage propose trois profils : clé API externe, modèle local hors-ligne, ou hybride. Les clés restent dans libsecret. Le profil `api` arrête et désactive `emperor-ia-server`. L'ISO v2 assemble les lots V2-1 à V2-5. Aucun Snap ni Flatpak.
+
+Conséquence : l'ISO installe `agentic-welcome` 2.5.0. Le profil par défaut de l'image reste `local` tant que l'assistant n'a pas été terminé, pour conserver l'assistant hors-ligne et les preuves du lot C.

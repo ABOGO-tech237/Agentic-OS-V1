@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Contrôles du lot V2-5 : assistant, marqueur, coffre mocké, paquet.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+export AGENTICD_PROBE=mock
+if command -v xvfb-run >/dev/null 2>&1; then
+  xvfb-run -a python3 "$ROOT/tests/test_agentic_welcome.py"
+elif [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]]; then
+  python3 "$ROOT/tests/test_agentic_welcome.py"
+else
+  python3 "$ROOT/tests/test_agentic_welcome.py"
+fi
+bash "$ROOT/build/package-agentic-welcome.sh" "$ROOT/out/debs-v25-selftest"
+test -f "$ROOT/out/debs-v25-selftest/agentic-welcome_2.5.0_all.deb"
+listing=$(dpkg-deb -c "$ROOT/out/debs-v25-selftest/agentic-welcome_2.5.0_all.deb")
+grep -q 'usr/bin/agentic-welcome$' <<<"$listing"
+grep -q 'usr/share/applications/agentic-welcome.desktop$' <<<"$listing"
+grep -q 'etc/xdg/autostart/agentic-welcome.desktop$' <<<"$listing"
+python3 "$ROOT/packaging/agentic-welcome/tree/usr/libexec/agentic-welcome/main.py" --version | grep -q 'agentic-welcome 2.5.0'
+desktop="$ROOT/packaging/agentic-welcome/tree/usr/share/applications/agentic-welcome.desktop"
+grep -q 'Name=Assistant de premier démarrage' "$desktop"
+grep -q '/usr/libexec/agentic-welcome/autostart' "$ROOT/packaging/agentic-welcome/tree/etc/xdg/autostart/agentic-welcome.desktop"
+grep -q 'sleep 75' "$ROOT/packaging/agentic-welcome/tree/usr/libexec/agentic-welcome/autostart"
+grep -q 'hold-autostart' "$ROOT/packaging/agentic-welcome/tree/usr/libexec/agentic-welcome/autostart"
+grep -q 'xfce4-panel' "$ROOT/packaging/agentic-welcome/tree/usr/libexec/agentic-welcome/autostart"
+grep -q 'onboarding-done' "$ROOT/packaging/agentic-welcome/tree/usr/libexec/agentic-welcome/agentic_welcome/onboarding.py"
+echo "agentic-welcome-selftest ok"

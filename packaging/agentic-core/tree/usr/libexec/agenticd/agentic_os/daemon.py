@@ -1,0 +1,735 @@
+# Serveur HTTP Unix et loopback. GNU GPL v3.
+"""API locale d'agenticd pour les futurs clients."""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import socket
+import socketserver
+import stat
+import struct
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+from . import VERSION
+from .adapters import content_as_text
+from .computer.autonomy import DEFAULT_AUTONOMY, DEFAULT_MAX_STEPS, normalize_autonomy
+from .computer.engine import ComputerEngine
+from .config import ROLES, load_config, save_user_overlay
+from .errors import AgenticError
+from .paths import data_dir, db_path, socket_path, token_path
+from .profiles import ProfileManager, open_controller
+from .http_client import request_json
+from .redact import redact_obj, redact_text
+from .router import Router
+from .secrets import SecretStore, open_store, require_key, status_payload
+from .store import Store
+
+SO_PEERCRED = getattr(socket, "SO_PEERCRED", 17)
+
+
+def ensure_token(path: Path) -> str:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_file():
+        mode = stat.S_IMODE(path.stat().st_mode)
+        if mode != 0o600:
+            raise AgenticError(
+                "Le jeton loopback n'est pas en mode 0600.",
+                code="jeton",
+                status=500,
+            )
+        return path.read_text(encoding="utf-8").strip()
+    token = secrets.token_hex(32)
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(token + "\n")
+    return token
+
+
+def peer_uid(conn: socket.socket) -> int | None:
+    try:
+        creds = conn.getsockopt(socket.SOL_SOCKET, SO_PEERCRED, struct.calcsize("3i"))
+        _pid, uid, _gid = struct.unpack("3i", creds)
+        return int(uid)
+    except OSError:
+        return None
+
+
+class App:
+    def __init__(
+        self,
+        config: dict[str, Any] | None = None,
+        store: Store | None = None,
+        secrets_store: SecretStore | None = None,
+        profiles: ProfileManager | None = None,
+    ) -> None:
+        self.config = config or load_config()
+        data_dir().mkdir(parents=True, exist_ok=True)
+        self.db = store or Store(db_path())
+        self.secrets = secrets_store or open_store()
+        default_profile = str(self.config["daemon"]["profile"])
+        self.profiles = profiles or ProfileManager(self.db, open_controller(), default_profile)
+        self.router = Router(self.config, self.secrets)
+        self.token = ensure_token(token_path())
+        computer_cfg = self.config.get("computer") or {}
+        self.computer = ComputerEngine(
+            store=self.db,
+            complete=self._complete_role,
+            profile_getter=lambda: self.profiles.profile,
+            max_steps=int(computer_cfg.get("max_steps") or DEFAULT_MAX_STEPS),
+            default_autonomy=str(computer_cfg.get("default_autonomy") or DEFAULT_AUTONOMY),
+        )
+        self._lock = threading.Lock()
+        self._worker_stop = threading.Event()
+        self._worker = threading.Thread(target=self._work_loop, name="agenticd-tasks", daemon=True)
+
+    def _complete_role(self, role: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return self.router.complete(role, self.profiles.profile, payload)
+
+    def start_worker(self) -> None:
+        if not self._worker.is_alive():
+            self._worker.start()
+
+    def stop_worker(self) -> None:
+        self._worker_stop.set()
+
+    def apply_startup_profile(self) -> None:
+        try:
+            self.profiles.apply()
+        except AgenticError:
+            # En CI ou hors session systemd, le profil reste enregistré.
+            if os.environ.get("AGENTICD_SYSTEMD", "1") != "0":
+                raise
+
+    def health(self) -> dict[str, Any]:
+        return {"ok": True, "service": "agenticd", "version": VERSION}
+
+    def status(self) -> dict[str, Any]:
+        info = self.profiles.status()
+        return {
+            "ok": True,
+            "version": VERSION,
+            "profile": info["profile"],
+            "local_server": info["local_server"],
+            "socket": str(socket_path()),
+            "loopback": (
+                f"{self.config['daemon']['loopback_host']}:"
+                f"{self.config['daemon']['loopback_port']}"
+            ),
+            "conversations": len(self.db.list_conversations()),
+            "tasks": len(self.db.list_tasks()),
+            "computer": self.computer.status(),
+        }
+
+    def handle(self, method: str, path: str, body: dict[str, Any] | None) -> tuple[int, dict[str, Any]]:
+        try:
+            return self._dispatch(method, path, body or {})
+        except AgenticError as exc:
+            return exc.status, {"ok": False, "error": exc.message, "code": exc.code}
+        except Exception:
+            return 500, {"ok": False, "error": "Erreur interne du daemon.", "code": "interne"}
+
+    def _dispatch(self, method: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        parsed = urlparse(path)
+        route = parsed.path.rstrip("/") or "/"
+        if method == "GET" and route == "/health":
+            return 200, self.health()
+        if method == "GET" and route == "/v1/status":
+            return 200, self.status()
+        if method == "GET" and route == "/v1/profile":
+            return 200, {"ok": True, **self.profiles.status()}
+        if method == "PUT" and route == "/v1/profile":
+            profile = self.profiles.apply(str(body.get("profile") or ""))
+            return 200, {"ok": True, **self.profiles.status(), "profile": profile}
+        if method == "GET" and route == "/v1/conversations":
+            query = parse_qs(parsed.query).get("q", [""])[0]
+            return 200, {"ok": True, "conversations": self.db.list_conversations(query)}
+        if method == "POST" and route == "/v1/conversations":
+            conv = self.db.create_conversation(str(body.get("title") or "Conversation"))
+            return 201, {"ok": True, "conversation": conv}
+        if route.startswith("/v1/conversations/"):
+            return self._conversation(method, route, body)
+        if method == "POST" and route == "/v1/chat":
+            return 200, {"ok": True, "reply": self._chat(body)}
+        if method == "GET" and route == "/v1/catalog":
+            return 200, {"ok": True, **self.catalog()}
+        if method == "PUT" and route.startswith("/v1/roles/"):
+            role = route.split("/")[-1]
+            return 200, {"ok": True, **self.set_role(role, body)}
+        if method == "PUT" and route.startswith("/v1/providers/"):
+            provider = route.split("/")[-1]
+            return 200, {"ok": True, **self.set_provider(provider, body)}
+        if method == "GET" and route == "/v1/actions":
+            cid = parse_qs(parsed.query).get("conversation_id", [None])[0]
+            return 200, {"ok": True, "actions": self.db.list_actions(cid)}
+        if method == "POST" and route == "/v1/actions":
+            action = self.db.add_action(
+                str(body.get("kind") or "info"),
+                str(body.get("label") or "Action"),
+                str(body.get("detail") or ""),
+                str(body.get("status") or "done"),
+                body.get("conversation_id"),
+            )
+            return 201, {"ok": True, "action": action}
+        if method == "GET" and route == "/v1/approvals":
+            status_filter = parse_qs(parsed.query).get("status", [None])[0]
+            return 200, {"ok": True, "approvals": self.db.list_approvals(status_filter)}
+        if method == "POST" and route == "/v1/approvals":
+            approval = self.db.create_approval(
+                str(body.get("action") or "action"),
+                str(body.get("detail") or ""),
+                body.get("conversation_id"),
+            )
+            return 201, {"ok": True, "approval": approval}
+        if method == "POST" and route.startswith("/v1/approvals/"):
+            pid = route.split("/")[-1]
+            decided = self.db.decide_approval(pid, str(body.get("decision") or ""))
+            self.computer.notify_approval()
+            return 200, {"ok": True, "approval": decided}
+        if method == "GET" and route == "/v1/computer":
+            return 200, {"ok": True, **self.computer.status()}
+        if method == "GET" and route == "/v1/computer/status":
+            return 200, {"ok": True, **self.computer.status()}
+        if method == "POST" and route == "/v1/computer/observe":
+            target = str(body.get("target") or "screen")
+            observation = self.computer.observe(target)
+            observation.pop("image_b64", None)
+            return 200, {"ok": True, "observation": redact_obj(observation)}
+        if method == "POST" and route == "/v1/computer/start":
+            return 202, {"ok": True, **self.computer.start(body)}
+        if method == "POST" and route == "/v1/computer/stop":
+            reason = str(body.get("reason") or "Arrêt d'urgence")
+            return 200, {"ok": True, **self.computer.stop(reason)}
+        if method == "PUT" and route == "/v1/computer/autonomy":
+            level = normalize_autonomy(str(body.get("autonomy") or body.get("level") or ""))
+            return 200, {"ok": True, **self.computer.set_autonomy(level)}
+        if method == "GET" and route == "/v1/tasks":
+            return 200, {"ok": True, "tasks": self.db.list_tasks()}
+        if method == "POST" and route == "/v1/tasks":
+            kind = str(body.get("kind") or "chat")
+            task = self.db.enqueue_task(kind, body.get("payload") or body)
+            return 201, {"ok": True, "task": task}
+        if method == "GET" and route.startswith("/v1/tasks/"):
+            tid = route.split("/")[-1]
+            return 200, {"ok": True, "task": self.db.get_task(tid)}
+        if route.startswith("/v1/secrets/"):
+            return self._secrets(method, route, body)
+        raise AgenticError("Route inconnue.", code="route", status=404)
+
+    def _conversation(self, method: str, route: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        parts = route.split("/")
+        if len(parts) < 4:
+            raise AgenticError("Route inconnue.", code="route", status=404)
+        cid = parts[3]
+        if method == "GET" and len(parts) == 4:
+            return 200, {"ok": True, "conversation": self.db.get_conversation(cid)}
+        if method == "PUT" and len(parts) == 4:
+            conv = self.db.rename_conversation(cid, str(body.get("title") or ""))
+            return 200, {"ok": True, "conversation": conv}
+        if method == "DELETE" and len(parts) == 4:
+            self.db.delete_conversation(cid)
+            return 200, {"ok": True, "deleted": True, "id": cid}
+        if method == "POST" and len(parts) == 5 and parts[4] == "messages":
+            msg = self.db.add_message(cid, str(body.get("role") or "user"), str(body.get("content") or ""))
+            return 201, {"ok": True, "message": msg}
+        raise AgenticError("Route inconnue.", code="route", status=404)
+
+    def catalog(self) -> dict[str, Any]:
+        profile = self.profiles.profile
+        providers = []
+        for name, spec in self.config["providers"].items():
+            adapter = str(spec.get("adapter") or "")
+            needs_key = adapter != "local_llama" and str(spec.get("auth") or "required") != "optional"
+            present = False
+            if needs_key:
+                try:
+                    present = self.secrets.has_key(name)
+                except AgenticError:
+                    present = False
+            providers.append(
+                {
+                    "id": name,
+                    "adapter": adapter,
+                    "model": spec.get("model"),
+                    "base_url": spec.get("base_url"),
+                    "needs_key": needs_key,
+                    "secret_present": present if needs_key else None,
+                }
+            )
+        roles = {}
+        for role in ROLES:
+            chain = list(self.config["roles"][role][profile])
+            first = chain[0]
+            roles[role] = {
+                "chain": chain,
+                "provider": first,
+                "model": self.config["providers"][first].get("model"),
+            }
+        return {
+            "profile": profile,
+            "local_server": self.profiles.status()["local_server"],
+            "providers": providers,
+            "roles": roles,
+        }
+
+    def set_role(self, role: str, body: dict[str, Any]) -> dict[str, Any]:
+        if role not in ROLES:
+            raise AgenticError(
+                f"Rôle inconnu : {role}. Rôles admis : chat, vision, office, code.",
+                code="role",
+            )
+        provider = str(body.get("provider") or "")
+        if provider not in self.config["providers"]:
+            raise AgenticError(f"Fournisseur inconnu : {provider}.", code="fournisseur")
+        model = str(body.get("model") or self.config["providers"][provider].get("model") or "")
+        profile = self.profiles.profile
+        chain = [provider] + [
+            item for item in self.config["roles"][role][profile] if item != provider
+        ]
+        overlay = {
+            "providers": {provider: {"model": model}} if model else {},
+            "roles": {role: {profile: chain}},
+        }
+        save_user_overlay(overlay)
+        self.config = load_config()
+        self.router = Router(self.config, self.secrets)
+        return self.catalog()
+
+    def set_provider(self, provider: str, body: dict[str, Any]) -> dict[str, Any]:
+        if provider not in self.config["providers"]:
+            raise AgenticError(f"Fournisseur inconnu : {provider}.", code="fournisseur")
+        overlay_spec: dict[str, Any] = {}
+        model = str(body.get("model") or "").strip()
+        base_url = str(body.get("base_url") or "").strip()
+        if model:
+            overlay_spec["model"] = model
+        if base_url:
+            if not base_url.startswith("http://") and not base_url.startswith("https://"):
+                raise AgenticError(
+                    "L'URL du fournisseur doit commencer par http:// ou https://.",
+                    code="config",
+                )
+            overlay_spec["base_url"] = base_url.rstrip("/")
+        if not overlay_spec:
+            raise AgenticError(
+                "Indiquez un modèle ou une URL de fournisseur.",
+                code="config",
+            )
+        save_user_overlay({"providers": {provider: overlay_spec}})
+        self.config = load_config()
+        self.router = Router(self.config, self.secrets)
+        return self.catalog()
+
+    def probe_provider(self, provider: str) -> dict[str, Any]:
+        if provider not in self.config["providers"]:
+            raise AgenticError(f"Fournisseur inconnu : {provider}.", code="fournisseur")
+        spec = self.config["providers"][provider]
+        adapter = str(spec.get("adapter") or "")
+        if adapter != "local_llama":
+            require_key(self.secrets, provider)
+        if os.environ.get("AGENTICD_PROBE", "") == "mock":
+            return {
+                "ok": True,
+                "provider": provider,
+                "present": True,
+                "verified": True,
+                "reachable": True,
+            }
+        key = None
+        if adapter != "local_llama" or str(spec.get("auth") or "required") != "optional":
+            try:
+                key = self.secrets.get_key(provider)
+            except AgenticError:
+                key = None
+        headers: dict[str, str] = {}
+        base = str(spec.get("base_url") or "").rstrip("/")
+        if adapter == "anthropic_messages":
+            if key:
+                headers["x-api-key"] = key
+            headers["anthropic-version"] = "2023-06-01"
+            url = base + "/v1/models" if not base.endswith("/v1") else base + "/models"
+        elif adapter == "local_llama":
+            import urllib.error
+            import urllib.request
+
+            try:
+                with urllib.request.urlopen("http://127.0.0.1:8088/health", timeout=8) as response:
+                    if int(getattr(response, "status", 200) or 200) >= 400:
+                        raise AgenticError(
+                            "Le modèle local ne répond pas.",
+                            code="reseau",
+                            status=503,
+                        )
+            except AgenticError:
+                raise
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                raise AgenticError(
+                    "Le modèle local (emperor-ia-server) n'est pas joignable.",
+                    code="reseau",
+                    status=503,
+                ) from exc
+            return {
+                "ok": True,
+                "provider": provider,
+                "present": True,
+                "verified": True,
+                "reachable": True,
+            }
+        else:
+            if key:
+                headers["Authorization"] = f"Bearer {key}"
+            url = base + "/models" if base.endswith("/v1") else base + "/v1/models"
+        request_json(provider, "GET", url, headers, None, timeout=12.0)
+        return {
+            "ok": True,
+            "provider": provider,
+            "present": True,
+            "verified": True,
+            "reachable": True,
+        }
+
+    def prepare_chat(self, body: dict[str, Any]) -> tuple[str, dict[str, Any], str | None, str]:
+        role = str(body.get("role") or "chat")
+        messages = body.get("messages")
+        prompt = str(body.get("prompt") or "")
+        attachments = body.get("attachments") or []
+        if attachments:
+            prompt = self._apply_attachments(prompt, attachments, messages)
+            if body.get("prompt") is not None:
+                body["prompt"] = prompt
+        if not messages and prompt:
+            messages = [{"role": "user", "content": prompt}]
+        elif messages and attachments:
+            messages = list(messages)
+            last = dict(messages[-1])
+            last["content"] = self._apply_attachments(
+                content_as_text(last.get("content")),
+                attachments,
+                None,
+            )
+            messages[-1] = last
+        payload = {
+            "messages": messages,
+            "model": body.get("model"),
+            "max_tokens": body.get("max_tokens"),
+            "temperature": body.get("temperature", 0.2),
+        }
+        cid = body.get("conversation_id")
+        user_text = prompt or (
+            content_as_text(messages[-1]["content"]) if messages else ""
+        )
+        return role, payload, str(cid) if cid else None, user_text
+
+    def _apply_attachments(
+        self,
+        prompt: str,
+        attachments: list[Any],
+        _messages: Any,
+    ) -> Any:
+        texts = [prompt] if prompt else []
+        images: list[dict[str, Any]] = []
+        for item in attachments:
+            if not isinstance(item, dict):
+                raise AgenticError("Pièce jointe mal formée.", code="requete")
+            name = str(item.get("name") or "fichier")
+            mime = str(item.get("mime") or "text/plain")
+            if mime.startswith("image/") and item.get("image_b64"):
+                images.append(
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:{mime};base64,{item['image_b64']}"},
+                    }
+                )
+                texts.append(f"[Capture d'écran jointe : {name}]")
+            elif item.get("text") is not None:
+                texts.append(f"--- {name} ---\n{item.get('text')}")
+            else:
+                raise AgenticError(
+                    f"La pièce jointe {name} n'est pas lisible.",
+                    code="requete",
+                )
+        joined = "\n\n".join(part for part in texts if part)
+        if images:
+            return [{"type": "text", "text": joined}, *images]
+        return joined
+
+    def _persist_chat(self, cid: str | None, user_text: str, reply: dict[str, Any]) -> None:
+        if not cid:
+            return
+        if user_text:
+            self.db.add_message(cid, "user", user_text)
+        self.db.add_message(cid, "assistant", str(reply.get("content") or ""))
+
+    def _chat(self, body: dict[str, Any]) -> dict[str, Any]:
+        role, payload, cid, user_text = self.prepare_chat(body)
+        action = self.db.add_action(
+            "chat",
+            "Génération de la réponse",
+            f"rôle {role}",
+            "running",
+            cid,
+        )
+        try:
+            reply = self.router.complete(role, self.profiles.profile, payload)
+            self.db.finish_action(action["id"], "done", str(reply.get("provider") or ""))
+        except AgenticError as exc:
+            self.db.finish_action(action["id"], "error", exc.message)
+            raise
+        persist_user = user_text if (body.get("prompt") or body.get("attachments")) else ""
+        self._persist_chat(cid, persist_user, reply)
+        return redact_obj(reply)
+
+    def stream_chat(self, body: dict[str, Any]):
+        role, payload, cid, user_text = self.prepare_chat(body)
+        action = self.db.add_action(
+            "chat",
+            "Génération en flux",
+            f"rôle {role}",
+            "running",
+            cid,
+        )
+        yield {"type": "status", "text": "Connexion au routeur…"}
+        collected: list[str] = []
+        reply: dict[str, Any] | None = None
+        try:
+            for kind, item in self.router.stream(role, self.profiles.profile, payload):
+                if kind == "status":
+                    label = item.get("label") if isinstance(item, dict) else str(item)
+                    yield {"type": "status", "text": label}
+                elif kind == "delta":
+                    collected.append(str(item))
+                    yield {"type": "delta", "text": str(item)}
+                elif kind == "done":
+                    reply = dict(item)
+            if reply is None:
+                reply = {
+                    "content": "".join(collected),
+                    "role": role,
+                    "profile": self.profiles.profile,
+                }
+            elif not reply.get("content"):
+                reply["content"] = "".join(collected)
+            self.db.finish_action(action["id"], "done", str(reply.get("provider") or ""))
+            persist_user = user_text if (body.get("prompt") or body.get("attachments")) else ""
+            self._persist_chat(cid, persist_user, reply)
+            yield {"type": "done", "reply": redact_obj(reply)}
+        except AgenticError as exc:
+            self.db.finish_action(action["id"], "error", exc.message)
+            yield {"type": "error", "error": exc.message, "code": exc.code}
+
+    def _secrets(self, method: str, route: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        parts = route.split("/")
+        provider = parts[3] if len(parts) > 3 else ""
+        action = parts[4] if len(parts) > 4 else ""
+        if method == "PUT" and not action:
+            key = str(body.get("key") or "")
+            self.secrets.set_key(provider, key)
+            return 200, {"ok": True, **status_payload(self.secrets, provider)}
+        if method == "DELETE" and not action:
+            deleted = self.secrets.delete_key(provider)
+            return 200, {"ok": True, "provider": provider, "deleted": deleted}
+        if method == "GET" and action in {"", "status"}:
+            return 200, {"ok": True, **status_payload(self.secrets, provider)}
+        if method == "POST" and action == "verify":
+            present = self.secrets.has_key(provider)
+            if not present:
+                raise AgenticError(
+                    f"Aucune clé API n'est enregistrée pour le fournisseur {provider}.",
+                    code="cle_absente",
+                    status=404,
+                )
+            return 200, {"ok": True, "provider": provider, "present": True, "verified": True}
+        if method == "POST" and action == "probe":
+            return 200, self.probe_provider(provider)
+        raise AgenticError("Route inconnue.", code="route", status=404)
+
+    def _work_loop(self) -> None:
+        while not self._worker_stop.is_set():
+            with self._lock:
+                task = self.db.next_queued()
+            if task is None:
+                self._worker_stop.wait(0.05)
+                continue
+            try:
+                payload = task["payload"]
+                if task["kind"] != "chat":
+                    raise AgenticError(
+                        f"Type de tâche non pris en charge : {task['kind']}.",
+                        code="tache",
+                    )
+                result = self._chat(payload)
+                self.db.finish_task(task["id"], result, None)
+            except AgenticError as exc:
+                self.db.finish_task(task["id"], None, exc.message)
+            except Exception:
+                self.db.finish_task(task["id"], None, "Erreur interne pendant la tâche.")
+
+
+class Handler(BaseHTTPRequestHandler):
+    server: "DaemonServer"
+
+    def log_message(self, fmt: str, *args: object) -> None:
+        message = redact_text(fmt % args)
+        sys.stderr.write(f"agenticd: {message}\n")
+
+    def _read_body(self) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0:
+            return {}
+        if length > 8_000_000:
+            raise AgenticError("Corps de requête trop grand.", code="requete", status=413)
+        raw = self.rfile.read(length)
+        if not raw:
+            return {}
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except json.JSONDecodeError as exc:
+            raise AgenticError("JSON illisible.", code="requete") from exc
+        if not isinstance(data, dict):
+            raise AgenticError("Le corps JSON doit être un objet.", code="requete")
+        return data
+
+    def _authorized(self) -> bool:
+        if getattr(self.server, "unix", False):
+            uid = peer_uid(self.connection)
+            return uid is None or uid == os.getuid()
+        if self.path.split("?", 1)[0].rstrip("/") == "/health":
+            return True
+        header = self.headers.get("Authorization") or ""
+        expected = f"Bearer {self.server.app.token}"
+        return header == expected
+
+    def _send(self, status: int, payload: dict[str, Any]) -> None:
+        blob = json.dumps(redact_obj(payload), ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(blob)))
+        self.end_headers()
+        self.wfile.write(blob)
+
+    def _send_sse(self, events) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        for event in events:
+            blob = json.dumps(redact_obj(event), ensure_ascii=False)
+            self.wfile.write(f"data: {blob}\n\n".encode("utf-8"))
+            self.wfile.flush()
+
+    def _handle(self) -> None:
+        try:
+            if not self._authorized():
+                self._send(401, {"ok": False, "error": "Jeton loopback manquant ou invalide.", "code": "auth"})
+                return
+            body = self._read_body() if self.command in {"POST", "PUT"} else {}
+            route = self.path.split("?", 1)[0].rstrip("/") or "/"
+            if self.command == "POST" and route == "/v1/chat" and body.get("stream"):
+                self._send_sse(self.server.app.stream_chat(body))
+                return
+            status, payload = self.server.app.handle(self.command, self.path, body)
+            self._send(status, payload)
+        except AgenticError as exc:
+            self._send(exc.status, {"ok": False, "error": exc.message, "code": exc.code})
+
+    def do_GET(self) -> None:  # noqa: N802
+        self._handle()
+
+    def do_POST(self) -> None:  # noqa: N802
+        self._handle()
+
+    def do_PUT(self) -> None:  # noqa: N802
+        self._handle()
+
+    def do_DELETE(self) -> None:  # noqa: N802
+        self._handle()
+
+
+class UnixHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    address_family = socket.AF_UNIX
+    daemon_threads = True
+    allow_reuse_address = True
+    unix = True
+
+    def __init__(self, path: str, app: App) -> None:
+        self.app = app
+        self.unix_path = path
+        if os.path.exists(path):
+            os.unlink(path)
+        super().__init__(path, Handler)
+        os.chmod(path, 0o600)
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        self.server_name = "localhost"
+        self.server_port = 0
+
+    def server_close(self) -> None:
+        super().server_close()
+        try:
+            os.unlink(self.unix_path)
+        except FileNotFoundError:
+            pass
+
+
+class LoopbackHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    unix = False
+
+    def __init__(self, host: str, port: int, app: App) -> None:
+        if host != "127.0.0.1":
+            raise AgenticError("L'écoute loopback n'admet que 127.0.0.1.", code="config")
+        self.app = app
+        super().__init__((host, port), Handler)
+
+
+class DaemonServer:
+    unix = False
+    app: App
+
+
+def serve(config_path: Path | None = None) -> None:
+    import signal
+
+    app = App(config=load_config(config_path) if config_path else None)
+    app.apply_startup_profile()
+    app.start_worker()
+
+    def _emergency(_signum: int, _frame: object) -> None:
+        app.computer.stop("Signal d'arrêt d'urgence")
+
+    signal.signal(signal.SIGUSR1, _emergency)
+    sock = socket_path()
+    sock.parent.mkdir(parents=True, exist_ok=True)
+    unix = UnixHTTPServer(str(sock), app)
+    host = str(app.config["daemon"]["loopback_host"])
+    port = int(app.config["daemon"]["loopback_port"])
+    loop = None
+    if os.environ.get("AGENTICD_LOOPBACK", "1") != "0":
+        loop = LoopbackHTTPServer(host, port, app)
+    threads = [
+        threading.Thread(target=unix.serve_forever, name="agenticd-unix", daemon=True),
+    ]
+    if loop is not None:
+        threads.append(threading.Thread(target=loop.serve_forever, name="agenticd-loop", daemon=True))
+    for thread in threads:
+        thread.start()
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        app.stop_worker()
+        app.computer.stop("Arrêt du daemon")
+        unix.shutdown()
+        unix.server_close()
+        if loop is not None:
+            loop.shutdown()
+            loop.server_close()
+        app.db.close()

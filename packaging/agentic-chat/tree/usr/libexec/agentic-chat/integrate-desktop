@@ -1,0 +1,132 @@
+#!/bin/bash
+# Raccourci Super+Espace et épingle du lanceur Agentic Chat. GNU GPL v3.
+# L'autostart attend que le bureau XFCE soit peint : une mutation trop tôt
+# du tableau de bord peut laisser la capture de session toute noire.
+set -euo pipefail
+
+MARKER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/agentic-chat"
+MARKER="$MARKER_DIR/desktop-integrated"
+DESKTOP_SRC="/usr/share/applications/agentic-chat.desktop"
+TOGGLE_CMD="/usr/bin/agentic-chat --toggle"
+PANEL_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/xfce4/panel"
+
+mkdir -p "$MARKER_DIR"
+
+wait_for_desktop() {
+  local i=0
+  command -v xfconf-query >/dev/null 2>&1 || return 0
+  while [[ "$i" -lt 30 ]]; do
+    if pgrep -x xfce4-panel >/dev/null 2>&1 && pgrep -x xfdesktop >/dev/null 2>&1; then
+      if xfconf-query -c xfce4-panel -p /panels >/dev/null 2>&1; then
+        return 0
+      fi
+    fi
+    i=$((i + 1))
+    sleep 1
+  done
+  return 0
+}
+
+apply_shortcut() {
+  command -v xfconf-query >/dev/null 2>&1 || return 0
+  local prop="/commands/custom/<Super>space"
+  if xfconf-query -c xfce4-keyboard-shortcuts -p "$prop" >/dev/null 2>&1; then
+    xfconf-query -c xfce4-keyboard-shortcuts -p "$prop" -s "$TOGGLE_CMD" || true
+  else
+    xfconf-query -c xfce4-keyboard-shortcuts -p "$prop" -n -t string -s "$TOGGLE_CMD" || true
+  fi
+  local stop_prop="/commands/custom/<Primary><Alt>Escape"
+  local stop_cmd="/usr/bin/agentic-cu-stop"
+  if xfconf-query -c xfce4-keyboard-shortcuts -p "$stop_prop" >/dev/null 2>&1; then
+    xfconf-query -c xfce4-keyboard-shortcuts -p "$stop_prop" -s "$stop_cmd" || true
+  else
+    xfconf-query -c xfce4-keyboard-shortcuts -p "$stop_prop" -n -t string -s "$stop_cmd" || true
+  fi
+}
+
+pin_existing_launcher() {
+  local dir plugin_id items
+  [[ -d "$PANEL_DIR" ]] || return 1
+  for dir in "$PANEL_DIR"/launcher-*; do
+    [[ -d "$dir" ]] || continue
+    plugin_id=${dir##*-}
+    [[ "$plugin_id" =~ ^[0-9]+$ ]] || continue
+    if [[ -f "$dir/agentic-chat.desktop" ]]; then
+      return 0
+    fi
+    cp "$DESKTOP_SRC" "$dir/agentic-chat.desktop"
+    items=$(xfconf-query -c xfce4-panel -p "/plugins/plugin-${plugin_id}/items" 2>/dev/null || true)
+    if ! printf '%s\n' "$items" | grep -qx 'agentic-chat.desktop'; then
+      xfconf-query -c xfce4-panel -p "/plugins/plugin-${plugin_id}/items" \
+        -t string -a -s "agentic-chat.desktop" || true
+    fi
+    return 0
+  done
+  return 1
+}
+
+pin_panel() {
+  command -v xfconf-query >/dev/null 2>&1 || return 0
+  [[ -f "$DESKTOP_SRC" ]] || return 0
+  if pin_existing_launcher; then
+    return 0
+  fi
+  local panel_name plugin_ids next_id launcher_dir
+  panel_name=$(xfconf-query -c xfce4-panel -p /panels -l 2>/dev/null | awk -F/ '/panel-[0-9]+$/ {print $NF}' | head -n 1 || true)
+  if [[ -z "${panel_name}" ]]; then
+    panel_name="panel-1"
+  fi
+  plugin_ids=$(xfconf-query -c xfce4-panel -p "/panels/${panel_name}/plugin-ids" 2>/dev/null || true)
+  next_id=40
+  while xfconf-query -c xfce4-panel -p "/plugins/plugin-${next_id}" >/dev/null 2>&1; do
+    next_id=$((next_id + 1))
+  done
+  launcher_dir="$PANEL_DIR/launcher-${next_id}"
+  mkdir -p "$launcher_dir"
+  cp "$DESKTOP_SRC" "$launcher_dir/agentic-chat.desktop"
+  xfconf-query -c xfce4-panel -p "/plugins/plugin-${next_id}" -n -t string -s launcher || true
+  xfconf-query -c xfce4-panel -p "/plugins/plugin-${next_id}/items" -n -t string -a -s "agentic-chat.desktop" || true
+  if [[ -n "$plugin_ids" ]]; then
+    xfconf-query -c xfce4-panel -p "/panels/${panel_name}/plugin-ids" -t int -a -s "$next_id" || true
+  fi
+}
+
+if [[ "${1:-}" == "--force" ]]; then
+  rm -f "$MARKER"
+fi
+
+wait_for_ci_capture() {
+  local i=0
+  while [[ "$i" -lt 15 ]]; do
+    if [[ -f /run/agentic-os/hold-autostart ]]; then
+      break
+    fi
+    i=$((i + 1))
+    sleep 1
+  done
+  if [[ -f /run/agentic-os/hold-autostart ]]; then
+    i=0
+    while [[ "$i" -lt 900 ]]; do
+      if [[ ! -f /run/agentic-os/hold-autostart ]]; then
+        return 0
+      fi
+      i=$((i + 1))
+      sleep 1
+    done
+    return 0
+  fi
+  sleep 75
+}
+
+if [[ "${1:-}" == "--autostart" ]]; then
+  # Laisse le harnais QEMU capturer le bureau avant toute retouche.
+  wait_for_ci_capture
+  wait_for_desktop
+fi
+
+apply_shortcut
+if [[ ! -f "$MARKER" ]]; then
+  pin_panel
+  printf 'ok\n' >"$MARKER"
+fi
+exit 0

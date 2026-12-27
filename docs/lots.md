@@ -315,3 +315,44 @@ Les quatre boots qui ont `agentic.ci` et pas `agentic.noci` écrivent `AGENTIC_O
 - `flock` de `emperor-updater` ne voit pas un verrou apt pris autrement que par les fichiers sondés juste avant `apt-get`.
 - `MemoryMax=6.5G` n'est pas modifié. La RSS mesurée est d'environ 4,8 Gio et `MemAvailable` d'environ 4,2 Gio.
 
+## Lot V2-1 — socle système et backend
+
+Branche `cursor/lot-v2-1-agenticd-c36d`. ADR-010. Les preuves des lots B3 et C restent exigées. Le profil par défaut est `local` : `emperor-ia-server` reste activé.
+
+Le paquet `agentic-core` 2.1.0 installe `agenticd`, `agentic-router` et `agentic-secret`. Le daemon écoute `$XDG_RUNTIME_DIR/agenticd.sock` et `127.0.0.1:8090`. Les profils `api`, `local` et `hybrid` pilotent le modèle local. Les clés API vont dans libsecret. La tranche `agentic-agents.slice` et zram zstd à 50 % de la RAM bornent les agents sur 8 Go.
+
+Le détail est dans `docs/agentic-v2-lot1.md`. Les tests `tests/agentic-core-selftest.sh` tournent dans `security-checks.yml`, sans modèle et sans trousseau.
+
+## Lot V2-2 — application de chat native
+
+Branche `cursor/lot-v2-2-agentic-chat-72f8`, empilée sur le lot V2-1 (PR #8). ADR-011.
+
+Le paquet `agentic-chat` 2.2.0 installe la fenêtre GTK4 + Libadwaita. Les conversations restent dans SQLite via `agenticd`. Le raccourci `Super+Espace` affiche ou masque la fenêtre. Les clés API restent dans libsecret.
+
+Le détail est dans `docs/agentic-v2-lot2.md`. Les tests `tests/agentic-chat-selftest.sh` tournent dans `security-checks.yml`.
+
+## Lot V2-3 — Computer Use hybride
+
+Branche `cursor/lot-v2-3-computer-use-380a`, empilée sur le lot V2-2 (PR #9) et le lot V2-1 (PR #8). ADR-012.
+
+Le moteur AT-SPI2 + captures X11 vit dans `agenticd`. `agentic-chat` expose les trois niveaux d'autonomie, le journal en direct, le cadre Braise et l'arrêt `Ctrl+Alt+Esc`.
+
+Le détail est dans `docs/agentic-v2-lot3.md`. Les tests `tests/agentic-computer-selftest.sh` tournent dans `security-checks.yml`.
+
+## Lot V2-4 — suite bureautique Agentic Office
+
+Branche `cursor/lot-v2-4-agentic-office-ee5e`, empilée sur le lot V2-3 (PR #10), le lot V2-2 (PR #9) et le lot V2-1 (PR #8). ADR-013.
+
+Le paquet `agentic-office` 2.4.0 installe Agentic Docs, Agentic Sheets et Agentic Slides sur LibreOffice : ruban moderne, formats Microsoft Office, modèles français et extension `agentic-office.oxt` reliée au rôle `office` d'`agenticd`.
+
+Le détail est dans `docs/agentic-v2-lot4.md`. Les tests `tests/agentic-office-selftest.sh` tournent dans `security-checks.yml`.
+
+## Lot V2-5 — assistant de premier démarrage et ISO v2
+
+Branche `cursor/lot-v2-5-agentic-welcome-cae4`, empilée sur le lot V2-4 (PR #11), le lot V2-3 (PR #10), le lot V2-2 (PR #9) et le lot V2-1 (PR #8). ADR-014.
+
+Le paquet `agentic-welcome` 2.5.0 ouvre l'assistant GTK4 de premier démarrage. Le profil par défaut de l'image reste `local` tant que le parcours n'est pas terminé. L'ISO v2 installe les composants V2-1 à V2-5. Le Computer Use reste fourni par `agentic-core`.
+
+Le détail est dans `docs/agentic-v2-lot5.md`. Les tests `tests/agentic-welcome-selftest.sh` et `tests/agentic-v2-selftest.sh` tournent dans `security-checks.yml`.
+
+

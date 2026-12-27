@@ -240,7 +240,7 @@ if [[ "$probe_mode" == skipped ]]; then
     note "ECHEC AGENTIC_OS_EMPEROR_IA_HEALTH_T60 attendu 200 (${got:-ligne absente})"
     fail=1
   fi
-  if grep -qF -- '--- LOTB_BEGIN ---' "$SERIAL" || grep -qF -- '--- LOTC_BEGIN ---' "$SERIAL"; then
+  if grep -qF -- '--- LOTB_BEGIN ---' "$SERIAL" || grep -qF -- '--- LOTC_BEGIN ---' "$SERIAL" || grep -qF -- '--- LOTV2_BEGIN ---' "$SERIAL"; then
     note "ECHEC la sonde CI a tourné sans credential"
     fail=1
   else
@@ -360,6 +360,51 @@ else
   expect_lotc AGENTIC_OS_EMPEROR_IA_BIND loopback
   expect_lotc AGENTIC_OS_WHISPER absent
   expect_lotc AGENTIC_OS_PIPER absent
+fi
+
+lotv2=$(awk '
+  BEGIN {block=""}
+  $0=="--- LOTV2_BEGIN ---" {buf=""; p=1; next}
+  $0=="--- LOTV2_END ---" {p=0; block=buf; next}
+  p {buf=buf $0 "\n"}
+  END {printf "%s", block}
+' "$SERIAL" || true)
+expect_lotv2() {
+  local key=$1 val=$2 got
+  if grep -qx "${key}=${val}" <<<"$lotv2"; then
+    note "$key=$val"
+  else
+    got=$(grep -m1 "^${key}=" <<<"$lotv2" || true)
+    note "ECHEC ${key} attendu ${val} (${got:-ligne absente})"
+    fail=1
+  fi
+}
+if [[ -z "$lotv2" ]]; then
+  note "ECHEC section lot V2 absente"
+  fail=1
+else
+  expect_lotv2 AGENTIC_OS_AGENTIC_CORE installed
+  expect_lotv2 AGENTIC_OS_AGENTIC_CHAT installed
+  expect_lotv2 AGENTIC_OS_AGENTIC_OFFICE installed
+  expect_lotv2 AGENTIC_OS_AGENTIC_WELCOME installed
+  expect_lotv2 AGENTIC_OS_ZRAM_PKG installed
+  expect_lotv2 AGENTIC_OS_AGENTICD present
+  expect_lotv2 AGENTIC_OS_AGENTIC_CHAT_BIN present
+  expect_lotv2 AGENTIC_OS_AGENTIC_WELCOME_BIN present
+  expect_lotv2 AGENTIC_OS_AGENTIC_DOCS present
+  expect_lotv2 AGENTIC_OS_CU_STOP present
+  expect_lotv2 AGENTIC_OS_AGENTICD_UNIT present
+  expect_lotv2 AGENTIC_OS_AGENTS_SLICE present
+  expect_lotv2 AGENTIC_OS_ZRAM_CONF present
+  expect_lotv2 AGENTIC_OS_CHAT_DESKTOP present
+  expect_lotv2 AGENTIC_OS_OFFICE_DESKTOP present
+  expect_lotv2 AGENTIC_OS_WELCOME_DESKTOP present
+  expect_lotv2 AGENTIC_OS_WELCOME_AUTOSTART present
+  expect_lotv2 AGENTIC_OS_ZRAM_ZSTD yes
+  expect_lotv2 AGENTIC_OS_ZRAM_HALF yes
+  expect_lotv2 AGENTIC_OS_SHORTCUT_CHAT yes
+  expect_lotv2 AGENTIC_OS_SHORTCUT_CU yes
+  expect_lotv2 AGENTIC_OS_AGENTICD_ENABLED enabled
 fi
 
 if ! grep -qx 'AGENTIC_OS_EMPEROR_IA_RESTARTED=active' "$SERIAL"; then

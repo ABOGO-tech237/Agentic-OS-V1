@@ -1,0 +1,4 @@
+#!/bin/bash
+# Lance le daemon Agentic OS. GNU GPL v3.
+set -euo pipefail
+exec /usr/bin/python3 -I /usr/libexec/agenticd/main.py "$@"

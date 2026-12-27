@@ -1,0 +1,3 @@
+/etc/agenticd/config.toml
+/etc/systemd/zram-generator.conf
+/etc/xdg/autostart/agentic-cu-shortcut.desktop

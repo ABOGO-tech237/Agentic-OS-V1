@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Observation du 5e boot. N'appelle ni lotb-probe ni lotc-probe.
+# Observation du 5e boot. N'appelle ni lotb-probe, ni lotc-probe, ni lotv2-probe.
 # Ne démarre, n'arrête, ne tue et ne relance pas emperor-ia-server.
 set -euo pipefail
 
@@ -88,11 +88,11 @@ if [[ "${1:-}" == "--self-test" ]]; then
     echo "le journal agit sur emperor-ia" >&2
     exit 1
   fi
-  if printf '%s\n' "$runtime" | grep -E '/usr/local/sbin/agentic-os-lot[bc]-probe'; then
+  if printf '%s\n' "$runtime" | grep -E '/usr/local/sbin/agentic-os-lot(b|c|v2)-probe'; then
     echo "le journal appelle la sonde" >&2
     exit 1
   fi
-  for script in session-marker lotc-probe lotb-probe serial-marker; do
+  for script in session-marker lotc-probe lotb-probe lotv2-probe serial-marker; do
     if image_action_forbidden "$script_dir/$script"; then
       echo "un script de l'image arrête ou tue emperor-ia" >&2
       exit 1
@@ -129,7 +129,7 @@ if [[ "${1:-}" == "--self-test" ]]; then
     echo "health T60 absent : $out" >&2
     exit 1
   fi
-  if printf '%s\n' "$out" | grep -q 'LOTC_BEGIN\|LOTB_BEGIN'; then
+  if printf '%s\n' "$out" | grep -q 'LOTC_BEGIN\|LOTB_BEGIN\|LOTV2_BEGIN'; then
     echo "la sonde a été exécutée" >&2
     exit 1
   fi

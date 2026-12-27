@@ -1,0 +1,656 @@
+#!/usr/bin/env python3
+# Tests unitaires et d'intégration du lot V2-1. GNU GPL v3.
+"""Daemon, profils, routeur, coffre-fort, unités systemd et zram."""
+
+from __future__ import annotations
+
+import http.client
+import io
+import json
+import os
+import socket
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+LIBEXEC = REPO / "packaging/agentic-core/tree/usr/libexec/agenticd"
+CONFIG = REPO / "packaging/agentic-core/tree/etc/agenticd/config.toml"
+sys.path.insert(0, str(LIBEXEC))
+
+from agentic_os.config import load_config, validate  # noqa: E402
+from agentic_os.daemon import App, LoopbackHTTPServer, UnixHTTPServer  # noqa: E402
+from agentic_os.errors import AgenticError  # noqa: E402
+from agentic_os.profiles import MemoryServiceController, ProfileManager  # noqa: E402
+from agentic_os.redact import redact_text  # noqa: E402
+from agentic_os.router import Router  # noqa: E402
+from agentic_os.secrets import LibsecretStore, MemorySecretStore  # noqa: E402
+from agentic_os.store import Store  # noqa: E402
+
+SECRET = "unit-test-secret-value-xyz"
+
+
+class MockHandler(BaseHTTPRequestHandler):
+    routes: dict = {}
+
+    def log_message(self, fmt: str, *args: object) -> None:
+        return
+
+    def _read(self) -> dict:
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b"{}"
+        return json.loads(raw.decode("utf-8") or "{}")
+
+    def do_POST(self) -> None:  # noqa: N802
+        spec = self.routes.get(self.path)
+        if spec is None:
+            self.send_error(404)
+            return
+        status, payload, check = spec
+        body = self._read()
+        if check:
+            check(self.headers, body)
+        blob = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(blob)))
+        self.end_headers()
+        self.wfile.write(blob)
+
+
+def start_mock(routes: dict) -> tuple[ThreadingHTTPServer, str]:
+    handler = type("H", (MockHandler,), {"routes": routes})
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    host, port = server.server_address[:2]
+    return server, f"http://{host}:{port}"
+
+
+class UnixClient(http.client.HTTPConnection):
+    def __init__(self, path: str) -> None:
+        super().__init__("localhost")
+        self.unix_path = path
+
+    def connect(self) -> None:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.connect(self.unix_path)
+        self.sock = sock
+
+
+def unix_request(path: str, method: str, route: str, body: dict | None = None) -> tuple[int, dict]:
+    conn = UnixClient(path)
+    payload = None if body is None else json.dumps(body).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+    conn.request(method, route, body=payload, headers=headers)
+    response = conn.getresponse()
+    data = json.loads(response.read().decode("utf-8") or "{}")
+    status = response.status
+    conn.close()
+    return status, data
+
+
+class EnvGuard:
+    def __init__(self, **values: str) -> None:
+        self.values = values
+        self.old: dict[str, str | None] = {}
+
+    def __enter__(self) -> "EnvGuard":
+        for key, value in self.values.items():
+            self.old[key] = os.environ.get(key)
+            os.environ[key] = value
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        for key, old in self.old.items():
+            if old is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = old
+
+
+class ConfigTests(unittest.TestCase):
+    def test_default_config_loads(self) -> None:
+        data = load_config(CONFIG)
+        self.assertEqual(data["daemon"]["profile"], "local")
+        self.assertEqual(data["daemon"]["loopback_host"], "127.0.0.1")
+        self.assertIn("local", data["providers"])
+        self.assertEqual(data["providers"]["anthropic"]["adapter"], "anthropic_messages")
+        self.assertEqual(data["providers"]["openai_responses"]["adapter"], "responses")
+        self.assertEqual(data["providers"]["openai_compat"]["adapter"], "chat_completions")
+
+    def test_rejects_plaintext_key(self) -> None:
+        raw = CONFIG.read_text(encoding="utf-8") + '\napi_key = "should-not-load"\n'
+        with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False) as handle:
+            handle.write(raw)
+            path = Path(handle.name)
+        try:
+            with self.assertRaises(AgenticError) as ctx:
+                load_config(path)
+            self.assertIn("aucune clé API", ctx.exception.message)
+        finally:
+            path.unlink()
+
+    def test_rejects_non_loopback(self) -> None:
+        data = load_config(CONFIG)
+        data["daemon"]["loopback_host"] = "0.0.0.0"
+        with self.assertRaises(AgenticError):
+            validate(data)
+
+
+class SecretTests(unittest.TestCase):
+    def test_memory_roundtrip_without_leak(self) -> None:
+        store = MemorySecretStore()
+        store.set_key("openai", SECRET)
+        self.assertTrue(store.has_key("openai"))
+        self.assertEqual(store.get_key("openai"), SECRET)
+        dumped = json.dumps(store.dump_for_test())
+        self.assertIn(SECRET, dumped)
+        log = redact_text(f"Authorization: Bearer {SECRET} api_key={SECRET}")
+        self.assertNotIn(SECRET, log)
+        self.assertTrue(store.delete_key("openai"))
+        self.assertFalse(store.has_key("openai"))
+
+    def test_libsecret_backend_injectable(self) -> None:
+        class Item:
+            def __init__(self, secret: str) -> None:
+                self._secret = secret.encode("utf-8")
+
+            def get_secret(self) -> bytes:
+                return self._secret
+
+            def delete(self) -> None:
+                return None
+
+        class Collection:
+            def __init__(self) -> None:
+                self.items: dict[str, Item] = {}
+
+            def create_item(self, label, attrs, secret, replace=True) -> None:
+                self.items[attrs["provider"]] = Item(secret)
+
+            def search_items(self, attrs):
+                item = self.items.get(attrs["provider"])
+                return [item] if item else []
+
+        store = LibsecretStore(backend=(object(), Collection()))
+        store.set_key("mistral", SECRET)
+        self.assertTrue(store.has_key("mistral"))
+        self.assertEqual(store.get_key("mistral"), SECRET)
+        self.assertTrue(store.delete_key("mistral"))
+
+
+class ProfileAndStoreTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Store(Path(self.tmp.name) / "db.sqlite")
+        self.ctl = MemoryServiceController(active=True)
+        self.profiles = ProfileManager(self.db, self.ctl, "local")
+
+    def tearDown(self) -> None:
+        self.db.close()
+        self.tmp.cleanup()
+
+    def test_api_stops_local_server(self) -> None:
+        self.profiles.apply("api")
+        self.assertEqual(self.profiles.profile, "api")
+        self.assertFalse(self.ctl.local_active())
+        self.assertFalse(self.ctl.local_enabled())
+        self.assertEqual(self.ctl.stops, 1)
+
+    def test_local_and_hybrid_start_server(self) -> None:
+        self.profiles.apply("api")
+        self.profiles.apply("local")
+        self.assertTrue(self.ctl.local_active())
+        self.profiles.apply("hybrid")
+        self.assertTrue(self.ctl.local_active())
+        self.assertEqual(self.profiles.profile, "hybrid")
+
+    def test_conversation_persists(self) -> None:
+        conv = self.db.create_conversation("Essai")
+        self.db.add_message(conv["id"], "user", "Bonjour")
+        loaded = self.db.get_conversation(conv["id"])
+        self.assertEqual(loaded["messages"][0]["content"], "Bonjour")
+        again = Store(Path(self.tmp.name) / "db.sqlite")
+        self.assertEqual(again.get_conversation(conv["id"])["title"], "Essai")
+        again.close()
+
+    def test_store_concurrent_task_access(self) -> None:
+        errors: list[str] = []
+        stop = threading.Event()
+        created: list[str] = []
+
+        def writer() -> None:
+            try:
+                for index in range(60):
+                    task = self.db.enqueue_task("chat", {"n": index})
+                    created.append(task["id"])
+                    claimed = self.db.next_queued()
+                    if claimed is None or claimed["id"] != task["id"]:
+                        errors.append("claim")
+                        return
+                    self.db.finish_task(claimed["id"], {"ok": True}, None)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(str(exc))
+
+        def reader() -> None:
+            try:
+                while not stop.is_set():
+                    for item in self.db.list_tasks():
+                        loaded = self.db.get_task(item["id"])
+                        if loaded["id"] != item["id"]:
+                            errors.append("mismatch")
+                            return
+            except Exception as exc:  # noqa: BLE001
+                errors.append(str(exc))
+
+        readers = [threading.Thread(target=reader) for _ in range(4)]
+        worker = threading.Thread(target=writer)
+        for thread in readers:
+            thread.start()
+        worker.start()
+        worker.join(timeout=8)
+        stop.set()
+        for thread in readers:
+            thread.join(timeout=2)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(errors, [])
+        self.assertEqual(len(created), 60)
+        for tid in created:
+            done = self.db.get_task(tid)
+            self.assertEqual(done["status"], "done")
+
+
+class RouterTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.store = MemorySecretStore()
+        self.store.set_key("openai", SECRET)
+        self.store.set_key("anthropic", SECRET)
+        self.store.set_key("openai_responses", SECRET)
+        self.mocks: list[ThreadingHTTPServer] = []
+
+    def tearDown(self) -> None:
+        for server in self.mocks:
+            server.shutdown()
+            server.server_close()
+
+    def _config(self, providers: dict, roles: dict) -> dict:
+        base = load_config(CONFIG)
+        base["providers"] = providers
+        base["roles"] = roles
+        return base
+
+    def test_chat_completions_and_auth_header(self) -> None:
+        seen = {}
+
+        def check(headers, body):
+            seen["auth"] = headers.get("Authorization")
+            seen["model"] = body.get("model")
+
+        server, url = start_mock(
+            {
+                "/v1/chat/completions": (
+                    200,
+                    {
+                        "id": "cmpl-1",
+                        "model": "mock",
+                        "choices": [{"message": {"content": "bonjour"}}],
+                    },
+                    check,
+                )
+            }
+        )
+        self.mocks.append(server)
+        config = self._config(
+            {
+                "openai": {
+                    "adapter": "chat_completions",
+                    "base_url": url + "/v1",
+                    "model": "mock",
+                }
+            },
+            {
+                "chat": {"api": ["openai"], "local": ["openai"], "hybrid": ["openai"]},
+                "vision": {"api": ["openai"], "local": ["openai"], "hybrid": ["openai"]},
+                "office": {"api": ["openai"], "local": ["openai"], "hybrid": ["openai"]},
+                "code": {"api": ["openai"], "local": ["openai"], "hybrid": ["openai"]},
+            },
+        )
+        router = Router(config, self.store)
+        reply = router.complete("chat", "api", {"messages": [{"role": "user", "content": "salut"}]})
+        self.assertEqual(reply["content"], "bonjour")
+        self.assertEqual(seen["auth"], f"Bearer {SECRET}")
+        self.assertNotIn(SECRET, json.dumps(reply))
+
+    def test_anthropic_and_responses(self) -> None:
+        server, url = start_mock(
+            {
+                "/v1/messages": (
+                    200,
+                    {"id": "msg-1", "model": "claude", "content": [{"type": "text", "text": "ok-anthropic"}]},
+                    None,
+                ),
+                "/v1/responses": (
+                    200,
+                    {"id": "resp-1", "model": "gpt", "output_text": "ok-responses"},
+                    None,
+                ),
+            }
+        )
+        self.mocks.append(server)
+        config = self._config(
+            {
+                "anthropic": {
+                    "adapter": "anthropic_messages",
+                    "base_url": url,
+                    "model": "claude",
+                },
+                "openai_responses": {
+                    "adapter": "responses",
+                    "base_url": url + "/v1",
+                    "model": "gpt",
+                },
+            },
+            {
+                "chat": {"api": ["anthropic"], "local": ["anthropic"], "hybrid": ["anthropic"]},
+                "vision": {"api": ["anthropic"], "local": ["anthropic"], "hybrid": ["anthropic"]},
+                "office": {"api": ["anthropic"], "local": ["anthropic"], "hybrid": ["anthropic"]},
+                "code": {
+                    "api": ["openai_responses"],
+                    "local": ["openai_responses"],
+                    "hybrid": ["openai_responses"],
+                },
+            },
+        )
+        router = Router(config, self.store)
+        chat = router.complete("chat", "api", {"messages": [{"role": "user", "content": "x"}]})
+        code = router.complete("code", "api", {"messages": [{"role": "user", "content": "x"}]})
+        self.assertEqual(chat["content"], "ok-anthropic")
+        self.assertEqual(code["content"], "ok-responses")
+
+    def test_fallback_and_french_errors(self) -> None:
+        bad, bad_url = start_mock({"/v1/chat/completions": (429, {"error": "quota"}, None)})
+        good, good_url = start_mock(
+            {
+                "/v1/chat/completions": (
+                    200,
+                    {"choices": [{"message": {"content": "repli"}}], "model": "mock"},
+                    None,
+                )
+            }
+        )
+        self.mocks.extend([bad, good])
+        self.store.set_key("mistral", SECRET)
+        config = self._config(
+            {
+                "openai": {
+                    "adapter": "chat_completions",
+                    "base_url": bad_url + "/v1",
+                    "model": "mock",
+                },
+                "mistral": {
+                    "adapter": "chat_completions",
+                    "base_url": good_url + "/v1",
+                    "model": "mock",
+                },
+            },
+            {
+                "chat": {"api": ["openai", "mistral"], "local": ["openai"], "hybrid": ["openai", "mistral"]},
+                "vision": {"api": ["openai"], "local": ["openai"], "hybrid": ["openai"]},
+                "office": {"api": ["openai"], "local": ["openai"], "hybrid": ["openai"]},
+                "code": {"api": ["openai"], "local": ["openai"], "hybrid": ["openai"]},
+            },
+        )
+        router = Router(config, self.store)
+        reply = router.complete("chat", "hybrid", {"messages": [{"role": "user", "content": "x"}]})
+        self.assertEqual(reply["content"], "repli")
+        self.assertEqual(reply["provider"], "mistral")
+
+        only_bad = self._config(
+            {
+                "openai": {
+                    "adapter": "chat_completions",
+                    "base_url": bad_url + "/v1",
+                    "model": "mock",
+                }
+            },
+            {
+                "chat": {"api": ["openai"], "local": ["openai"], "hybrid": ["openai"]},
+                "vision": {"api": ["openai"], "local": ["openai"], "hybrid": ["openai"]},
+                "office": {"api": ["openai"], "local": ["openai"], "hybrid": ["openai"]},
+                "code": {"api": ["openai"], "local": ["openai"], "hybrid": ["openai"]},
+            },
+        )
+        with self.assertRaises(AgenticError) as ctx:
+            Router(only_bad, self.store).complete(
+                "chat", "api", {"messages": [{"role": "user", "content": "x"}]}
+            )
+        self.assertIn("Quota dépassé", ctx.exception.message)
+
+    def test_local_llama_adapter(self) -> None:
+        keyfile = Path(tempfile.mkdtemp()) / "api-key"
+        keyfile.write_text("local-test-key\n", encoding="utf-8")
+        seen = {}
+
+        def check(headers, body):
+            seen["auth"] = headers.get("Authorization")
+
+        server, url = start_mock(
+            {
+                "/v1/chat/completions": (
+                    200,
+                    {"choices": [{"message": {"content": "local-ok"}}], "model": "emperor-ia"},
+                    check,
+                )
+            }
+        )
+        self.mocks.append(server)
+        config = self._config(
+            {
+                "local": {
+                    "adapter": "local_llama",
+                    "base_url": url + "/v1",
+                    "model": "emperor-ia",
+                }
+            },
+            {
+                "chat": {"api": ["local"], "local": ["local"], "hybrid": ["local"]},
+                "vision": {"api": ["local"], "local": ["local"], "hybrid": ["local"]},
+                "office": {"api": ["local"], "local": ["local"], "hybrid": ["local"]},
+                "code": {"api": ["local"], "local": ["local"], "hybrid": ["local"]},
+            },
+        )
+        with EnvGuard(EMPEROR_IA_KEY_FILE=str(keyfile)):
+            reply = Router(config, self.store).complete(
+                "chat", "local", {"messages": [{"role": "user", "content": "x"}]}
+            )
+        self.assertEqual(reply["content"], "local-ok")
+        self.assertEqual(seen["auth"], "Bearer local-test-key")
+        self.assertNotIn("local-test-key", json.dumps(reply))
+
+    def test_missing_key_french(self) -> None:
+        config = self._config(
+            {
+                "openai": {
+                    "adapter": "chat_completions",
+                    "base_url": "http://127.0.0.1:9/v1",
+                    "model": "mock",
+                }
+            },
+            {
+                "chat": {"api": ["openai"], "local": ["openai"], "hybrid": ["openai"]},
+                "vision": {"api": ["openai"], "local": ["openai"], "hybrid": ["openai"]},
+                "office": {"api": ["openai"], "local": ["openai"], "hybrid": ["openai"]},
+                "code": {"api": ["openai"], "local": ["openai"], "hybrid": ["openai"]},
+            },
+        )
+        empty = MemorySecretStore()
+        with self.assertRaises(AgenticError) as ctx:
+            Router(config, empty).complete(
+                "chat", "api", {"messages": [{"role": "user", "content": "x"}]}
+            )
+        self.assertIn("Aucune clé API", ctx.exception.message)
+
+
+class DaemonTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.env = EnvGuard(
+            AGENTICD_RUNTIME_DIR=str(root / "run"),
+            AGENTICD_DATA_DIR=str(root / "data"),
+            AGENTICD_CONFIG=str(CONFIG),
+            AGENTICD_SECRETS="memory",
+            AGENTICD_SYSTEMD="0",
+            AGENTICD_LOOPBACK="0",
+            XDG_RUNTIME_DIR=str(root / "run"),
+        )
+        self.env.__enter__()
+        (root / "run").mkdir()
+        (root / "data").mkdir()
+        self.config = load_config(CONFIG)
+        self.db = Store(root / "data" / "agenticd.sqlite")
+        self.secrets = MemorySecretStore()
+        self.ctl = MemoryServiceController(True)
+        self.profiles = ProfileManager(self.db, self.ctl, "local")
+        self.app = App(
+            config=self.config,
+            store=self.db,
+            secrets_store=self.secrets,
+            profiles=self.profiles,
+        )
+        self.app.start_worker()
+        self.sock = str(root / "run" / "agenticd.sock")
+        self.unix = UnixHTTPServer(self.sock, self.app)
+        self.thread = threading.Thread(target=self.unix.serve_forever, daemon=True)
+        self.thread.start()
+        deadline = time.time() + 2
+        while time.time() < deadline and not Path(self.sock).exists():
+            time.sleep(0.01)
+
+    def tearDown(self) -> None:
+        self.app.stop_worker()
+        self.unix.shutdown()
+        self.unix.server_close()
+        self.db.close()
+        self.env.__exit__(None, None, None)
+        self.tmp.cleanup()
+
+    def test_health_status_profile_sessions_tasks_secrets(self) -> None:
+        status, health = unix_request(self.sock, "GET", "/health")
+        self.assertEqual(status, 200)
+        self.assertTrue(health["ok"])
+        status, info = unix_request(self.sock, "GET", "/v1/status")
+        self.assertEqual(status, 200)
+        self.assertEqual(info["profile"], "local")
+
+        status, switched = unix_request(self.sock, "PUT", "/v1/profile", {"profile": "api"})
+        self.assertEqual(status, 200)
+        self.assertEqual(switched["profile"], "api")
+        self.assertFalse(self.ctl.local_active())
+
+        status, created = unix_request(self.sock, "POST", "/v1/conversations", {"title": "Essai"})
+        self.assertEqual(status, 201)
+        cid = created["conversation"]["id"]
+        status, conv = unix_request(self.sock, "GET", f"/v1/conversations/{cid}")
+        self.assertEqual(conv["conversation"]["title"], "Essai")
+
+        status, stored = unix_request(
+            self.sock, "PUT", "/v1/secrets/openai", {"key": SECRET}
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(stored["present"])
+        self.assertNotIn(SECRET, json.dumps(stored))
+        status, secret_status = unix_request(self.sock, "GET", "/v1/secrets/openai/status")
+        self.assertTrue(secret_status["present"])
+        self.assertNotIn(SECRET, json.dumps(secret_status))
+        status, verified = unix_request(self.sock, "POST", "/v1/secrets/openai/verify")
+        self.assertTrue(verified["verified"])
+        self.assertNotIn(SECRET, json.dumps(verified))
+
+        status, queued = unix_request(
+            self.sock,
+            "POST",
+            "/v1/tasks",
+            {"kind": "chat", "payload": {"role": "chat", "prompt": "x"}},
+        )
+        self.assertEqual(status, 201)
+        tid = queued["task"]["id"]
+        done = None
+        for _ in range(40):
+            _st, task = unix_request(self.sock, "GET", f"/v1/tasks/{tid}")
+            if task["task"]["status"] in {"done", "error"}:
+                done = task["task"]
+                break
+            time.sleep(0.05)
+        self.assertIsNotNone(done)
+        self.assertEqual(done["status"], "error")
+        self.assertNotIn(SECRET, json.dumps(done))
+
+        status, deleted = unix_request(self.sock, "DELETE", "/v1/secrets/openai")
+        self.assertTrue(deleted["deleted"])
+
+    def test_loopback_requires_token_and_bind(self) -> None:
+        loop = LoopbackHTTPServer("127.0.0.1", 0, self.app)
+        thread = threading.Thread(target=loop.serve_forever, daemon=True)
+        thread.start()
+        host, port = loop.server_address[:2]
+        self.assertEqual(host, "127.0.0.1")
+        conn = http.client.HTTPConnection(host, port, timeout=2)
+        conn.request("GET", "/v1/status")
+        response = conn.getresponse()
+        self.assertEqual(response.status, 401)
+        response.read()
+        conn.close()
+        conn = http.client.HTTPConnection(host, port, timeout=2)
+        conn.request("GET", "/health")
+        response = conn.getresponse()
+        self.assertEqual(response.status, 200)
+        response.read()
+        conn.close()
+        conn = http.client.HTTPConnection(host, port, timeout=2)
+        conn.request(
+            "GET",
+            "/v1/status",
+            headers={"Authorization": f"Bearer {self.app.token}"},
+        )
+        response = conn.getresponse()
+        self.assertEqual(response.status, 200)
+        response.read()
+        conn.close()
+        loop.shutdown()
+        loop.server_close()
+        with self.assertRaises(AgenticError):
+            LoopbackHTTPServer("0.0.0.0", 0, self.app)
+
+
+class SystemdZramTests(unittest.TestCase):
+    def test_units_and_zram(self) -> None:
+        service = (
+            REPO / "packaging/agentic-core/tree/usr/lib/systemd/user/agenticd.service"
+        ).read_text(encoding="utf-8")
+        slice_unit = (
+            REPO / "packaging/agentic-core/tree/usr/lib/systemd/user/agentic-agents.slice"
+        ).read_text(encoding="utf-8")
+        zram = (
+            REPO / "packaging/agentic-core/tree/etc/systemd/zram-generator.conf"
+        ).read_text(encoding="utf-8")
+        self.assertIn("Slice=agentic-agents.slice", service)
+        self.assertIn("ExecStart=/usr/bin/agenticd serve", service)
+        self.assertIn("WantedBy=default.target", service)
+        self.assertIn("CPUWeight=50", slice_unit)
+        self.assertIn("MemoryHigh=768M", slice_unit)
+        self.assertIn("MemoryMax=1G", slice_unit)
+        self.assertIn("zram-size = ram / 2", zram)
+        self.assertIn("compression-algorithm = zstd", zram)
+        config = CONFIG.read_text(encoding="utf-8")
+        self.assertNotIn("api_key", config)
+        self.assertNotIn("sk-", config)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

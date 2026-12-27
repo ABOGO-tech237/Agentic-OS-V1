@@ -1,0 +1,6 @@
+agentic-welcome (2.5.0) resolute; urgency=medium
+
+  * Lot V2-5 : assistant graphique de premier démarrage, choix du
+    profil d'exécution et intégration ISO Agentic OS v2.
+
+ -- Agentic OS <agentic-os@localhost>  Sun, 27 Dec 2026 06:00:00 +0000

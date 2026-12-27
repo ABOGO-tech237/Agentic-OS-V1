@@ -1,0 +1,157 @@
+# Contrôleur de l'assistant, sans GTK. GNU GPL v3.
+"""Choix du profil, coffre-fort et marqueur de fin, sans jamais renvoyer une clé."""
+
+from __future__ import annotations
+
+from typing import Any, Protocol
+
+from .errors import WelcomeError
+from .onboarding import is_done, mark_done
+
+PROFILES = ("api", "local", "hybrid")
+PROFILE_LABELS = {
+    "api": "Clé API externe",
+    "local": "Modèle local hors-ligne",
+    "hybrid": "Mode Hybride",
+}
+PROFILE_HELP = {
+    "api": "Recommandé pour la fluidité et les modèles frontier. Le modèle local est arrêté, environ 3,6 Go de RAM sont rendus.",
+    "local": "Garde Qwen3 intégré, sans compte ni connexion internet.",
+    "hybrid": "L'API traite les tâches exigeantes et la vision. Le modèle local prend le relais hors-ligne.",
+}
+PROVIDERS = (
+    ("openai", "OpenAI"),
+    ("anthropic", "Anthropic"),
+    ("xai", "xAI / Grok"),
+    ("openrouter", "OpenRouter"),
+    ("mistral", "Mistral"),
+    ("openai_compat", "Endpoint compatible OpenAI"),
+)
+PROVIDER_MODELS = {
+    "openai": "gpt-4o-mini",
+    "anthropic": "claude-sonnet-4-5",
+    "xai": "grok-4",
+    "openrouter": "openai/gpt-4o-mini",
+    "mistral": "mistral-small-latest",
+    "openai_compat": "gpt-4o-mini",
+}
+ROLES = ("chat", "vision", "office", "code")
+
+
+class DaemonAPI(Protocol):
+    def health(self) -> dict[str, Any]: ...
+    def get_profile(self) -> dict[str, Any]: ...
+    def set_profile(self, profile: str) -> dict[str, Any]: ...
+    def catalog(self) -> dict[str, Any]: ...
+    def set_role(self, role: str, provider: str, model: str) -> dict[str, Any]: ...
+    def set_provider(self, provider: str, base_url: str = "", model: str = "") -> dict[str, Any]: ...
+    def secret_status(self, provider: str) -> dict[str, Any]: ...
+    def secret_set(self, provider: str, key: str) -> dict[str, Any]: ...
+    def secret_probe(self, provider: str) -> dict[str, Any]: ...
+
+
+class WelcomeController:
+    def __init__(self, client: DaemonAPI) -> None:
+        self.client = client
+        self.profile = "api"
+        self.provider = "openai"
+        self.endpoint = ""
+        self.model = PROVIDER_MODELS["openai"]
+        self.status = ""
+        self.applied = False
+        self.finished = False
+        self.secret_present = False
+
+    def needs_api(self) -> bool:
+        return self.profile in {"api", "hybrid"}
+
+    def choose_profile(self, profile: str) -> str:
+        if profile not in PROFILES:
+            raise WelcomeError(
+                "Profil inconnu. Choisissez api, local ou hybrid.",
+                code="profil",
+            )
+        self.profile = profile
+        self.applied = False
+        return self.profile
+
+    def choose_provider(self, provider: str) -> str:
+        known = {item[0] for item in PROVIDERS}
+        if provider not in known:
+            raise WelcomeError("Fournisseur inconnu.", code="fournisseur")
+        self.provider = provider
+        self.model = PROVIDER_MODELS.get(provider, self.model)
+        return self.provider
+
+    def set_endpoint(self, url: str) -> str:
+        text = (url or "").strip()
+        if text and not text.startswith("http://") and not text.startswith("https://"):
+            raise WelcomeError(
+                "L'endpoint doit commencer par http:// ou https://.",
+                code="config",
+            )
+        self.endpoint = text.rstrip("/")
+        return self.endpoint
+
+    def save_key(self, key: str) -> dict[str, Any]:
+        secret = (key or "").strip()
+        if not secret:
+            raise WelcomeError("La clé API est vide.", code="cle")
+        result = self.client.secret_set(self.provider, secret)
+        dumped = str(result)
+        if "key" in result or secret in dumped:
+            raise WelcomeError("Le coffre-fort a renvoyé une donnée sensible.", code="coffre")
+        self.secret_present = bool(result.get("present"))
+        self.status = f"Clé enregistrée pour {self.provider}."
+        return result
+
+    def test_connection(self) -> dict[str, Any]:
+        if self.provider == "openai_compat" and self.endpoint:
+            self.client.set_provider(self.provider, base_url=self.endpoint, model=self.model)
+        result = self.client.secret_probe(self.provider)
+        dumped = str(result)
+        if "key" in result:
+            raise WelcomeError("Le test a renvoyé une donnée sensible.", code="coffre")
+        _ = dumped
+        if not result.get("reachable") and not result.get("verified"):
+            raise WelcomeError("La connexion au fournisseur a échoué.", code="reseau")
+        self.status = f"Connexion réussie avec {self.provider}."
+        return result
+
+    def apply(self) -> dict[str, Any]:
+        if self.needs_api():
+            if self.provider == "openai_compat":
+                if not self.endpoint:
+                    raise WelcomeError(
+                        "Indiquez l'URL de l'endpoint compatible OpenAI.",
+                        code="config",
+                    )
+                self.client.set_provider(
+                    self.provider, base_url=self.endpoint, model=self.model
+                )
+            present = False
+            try:
+                present = bool(self.client.secret_status(self.provider).get("present"))
+            except WelcomeError:
+                present = self.secret_present
+            if not present:
+                raise WelcomeError(
+                    "Enregistrez une clé API avant d'activer ce profil.",
+                    code="cle_absente",
+                )
+            for role in ROLES:
+                self.client.set_role(role, self.provider, self.model)
+        data = self.client.set_profile(self.profile)
+        self.applied = True
+        self.status = f"Profil actif : {PROFILE_LABELS[self.profile]}."
+        return data
+
+    def finish(self) -> str:
+        if not self.applied:
+            self.apply()
+        mark_done(self.profile)
+        self.finished = True
+        return self.profile
+
+    def already_done(self) -> bool:
+        return is_done()
