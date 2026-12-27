@@ -404,6 +404,32 @@ scenario_negatif() {
   done
 }
 
+# Seul réglage ajouté exprès à xfce4-desktop.xml depuis 21ee6d2 : pas de
+# « Add / Remove Workspace » au clic du milieu. Il est ajouté aussi à l'ancien
+# script, pour que toute autre différence fasse toujours échouer l'essai.
+ajouter_reglage_voulu() {
+  python3 - "$1" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8").read()
+if "show-add-remove-workspaces" not in s:
+    fin = """</channel>
+EOF
+} | ecrire "$XML/xfce4-desktop.xml" xml"""
+    if s.count(fin) != 1:
+        fin = """</channel>
+EOF
+} > "$XML/xfce4-desktop.xml\""""
+    if s.count(fin) != 1:
+        sys.exit("ancien apply-pinto-theme : bloc xfce4-desktop.xml introuvable")
+    s = s.replace(fin, """  <property name="windowlist-menu" type="empty">
+    <property name="show-add-remove-workspaces" type="bool" value="false"/>
+  </property>
+""" + fin)
+    open(p, "w", encoding="utf-8").write(s)
+PY
+}
+
 reversion() {
   local stage
   stage=$(mktemp -d "$WORK/stage-XXXX")
@@ -423,6 +449,7 @@ build_debs() {
   # 21ee6d2 par git archive si le commit est accessible, sinon sources
   # courantes + copies figées (voir build/essais/reglages-21ee6d2/).
   preparer_sources_anciennes "$src"
+  ajouter_reglage_voulu "$src/packaging/emperor-themes/tree/usr/libexec/agentic-os/apply-pinto-theme"
   bash "$src/build/package-emperor.sh" "$dst" >"$WORK/build-ancien.log" 2>&1
   cp "$dst/emperor-themes_0.2.0_all.deb" "$WORK/ancien_0.2.0.deb"
 }
