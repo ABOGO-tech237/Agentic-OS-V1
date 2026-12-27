@@ -4,10 +4,10 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 export AGENTICD_PROBE=mock
-if [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]]; then
-  python3 "$ROOT/tests/test_agentic_welcome.py"
-elif command -v xvfb-run >/dev/null 2>&1; then
+if command -v xvfb-run >/dev/null 2>&1; then
   xvfb-run -a python3 "$ROOT/tests/test_agentic_welcome.py"
+elif [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]]; then
+  python3 "$ROOT/tests/test_agentic_welcome.py"
 else
   python3 "$ROOT/tests/test_agentic_welcome.py"
 fi

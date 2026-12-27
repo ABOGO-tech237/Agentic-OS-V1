@@ -243,10 +243,11 @@ class HeadlessUiTests(unittest.TestCase):
 
             gi.require_version("Gtk", "4.0")
             gi.require_version("Adw", "1")
-            from gi.repository import Adw, Gtk
+            gi.require_version("Gdk", "4.0")
+            from gi.repository import Adw, Gdk, Gtk
         except (ImportError, ValueError):
             self.skipTest("GTK4 / Libadwaita indisponibles")
-        if not Gtk.init_check():
+        if not Gtk.init_check() or Gdk.Display.get_default() is None:
             self.skipTest("affichage GTK indisponible")
         Adw.init()
         from agentic_welcome.theme import apply_braise

@@ -5,7 +5,13 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 python3 "$ROOT/tests/test_agentic_office.py"
 python3 "$ROOT/tests/test_agentic_core.py"
-python3 "$ROOT/tests/test_agentic_chat.py"
+if command -v xvfb-run >/dev/null 2>&1; then
+  xvfb-run -a python3 "$ROOT/tests/test_agentic_chat.py"
+elif [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]]; then
+  python3 "$ROOT/tests/test_agentic_chat.py"
+else
+  python3 "$ROOT/tests/test_agentic_chat.py"
+fi
 export AGENTICD_COMPUTER=mock
 python3 "$ROOT/tests/test_agentic_computer.py"
 unset AGENTICD_COMPUTER
