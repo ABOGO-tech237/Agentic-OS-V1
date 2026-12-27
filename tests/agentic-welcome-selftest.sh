@@ -22,6 +22,7 @@ desktop="$ROOT/packaging/agentic-welcome/tree/usr/share/applications/agentic-wel
 grep -q 'Name=Assistant de premier démarrage' "$desktop"
 grep -q '/usr/libexec/agentic-welcome/autostart' "$ROOT/packaging/agentic-welcome/tree/etc/xdg/autostart/agentic-welcome.desktop"
 grep -q 'sleep 75' "$ROOT/packaging/agentic-welcome/tree/usr/libexec/agentic-welcome/autostart"
+grep -q 'hold-autostart' "$ROOT/packaging/agentic-welcome/tree/usr/libexec/agentic-welcome/autostart"
 grep -q 'xfce4-panel' "$ROOT/packaging/agentic-welcome/tree/usr/libexec/agentic-welcome/autostart"
 grep -q 'onboarding-done' "$ROOT/packaging/agentic-welcome/tree/usr/libexec/agentic-welcome/agentic_welcome/onboarding.py"
 echo "agentic-welcome-selftest ok"

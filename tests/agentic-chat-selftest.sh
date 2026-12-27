@@ -22,4 +22,5 @@ grep -q 'Super>space' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-cha
 grep -q 'Primary><Alt>Escape' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
 grep -q -- '--autostart' "$ROOT/packaging/agentic-chat/tree/etc/xdg/autostart/agentic-chat-integrate.desktop"
 grep -q 'sleep 75' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
+grep -q 'hold-autostart' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
 echo "agentic-chat-selftest ok"

@@ -67,9 +67,32 @@ if [[ "${1:-}" == "--force" ]]; then
   rm -f "$MARKER"
 fi
 
+wait_for_ci_capture() {
+  local i=0
+  while [[ "$i" -lt 15 ]]; do
+    if [[ -f /run/agentic-os/hold-autostart ]]; then
+      break
+    fi
+    i=$((i + 1))
+    sleep 1
+  done
+  if [[ -f /run/agentic-os/hold-autostart ]]; then
+    i=0
+    while [[ "$i" -lt 900 ]]; do
+      if [[ ! -f /run/agentic-os/hold-autostart ]]; then
+        return 0
+      fi
+      i=$((i + 1))
+      sleep 1
+    done
+    return 0
+  fi
+  sleep 75
+}
+
 if [[ "${1:-}" == "--autostart" ]]; then
   # Laisse le harnais QEMU capturer le bureau avant toute retouche.
-  sleep 75
+  wait_for_ci_capture
   wait_for_desktop
 fi
 

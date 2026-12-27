@@ -16,7 +16,31 @@ wait_for_desktop() {
   return 0
 }
 
-# Même délai que l'intégration Agentic Chat : le harnais capture avant.
-sleep 75
+wait_for_ci_capture() {
+  local i=0
+  # La sonde CI pose ce fichier avant l'inférence lot C, plus longue que 75 s.
+  while [[ "$i" -lt 15 ]]; do
+    if [[ -f /run/agentic-os/hold-autostart ]]; then
+      break
+    fi
+    i=$((i + 1))
+    sleep 1
+  done
+  if [[ -f /run/agentic-os/hold-autostart ]]; then
+    i=0
+    while [[ "$i" -lt 900 ]]; do
+      if [[ ! -f /run/agentic-os/hold-autostart ]]; then
+        return 0
+      fi
+      i=$((i + 1))
+      sleep 1
+    done
+    return 0
+  fi
+  # Même délai que l'intégration Agentic Chat hors CI.
+  sleep 75
+}
+
+wait_for_ci_capture
 wait_for_desktop
 exec /usr/bin/agentic-welcome --autostart
