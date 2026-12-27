@@ -5,9 +5,16 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 python3 "$ROOT/tests/test_agentic_office.py"
 python3 "$ROOT/tests/test_agentic_core.py"
-python3 "$ROOT/tests/test_agentic_chat.py"
+run_gui() {
+  if command -v xvfb-run >/dev/null 2>&1; then
+    xvfb-run -a "$@"
+  else
+    "$@"
+  fi
+}
+run_gui python3 "$ROOT/tests/test_agentic_chat.py"
 export AGENTICD_COMPUTER=mock
-python3 "$ROOT/tests/test_agentic_computer.py"
+run_gui python3 "$ROOT/tests/test_agentic_computer.py"
 unset AGENTICD_COMPUTER
 
 bash "$ROOT/build/package-agentic-office.sh" "$ROOT/out/debs-v24-selftest"
@@ -56,7 +63,7 @@ xmllint --noout "$ROOT/packaging/agentic-office/tree/etc/fonts/conf.d/56-agentic
 xmllint --noout "$ROOT/packaging/agentic-office/tree/etc/libreoffice/registry/agentic-office.xcd"
 
 if command -v soffice >/dev/null 2>&1 && python3 -c 'import uno' >/dev/null 2>&1; then
-  python3 "$ROOT/tests/lo_headless_office.py"
+  run_gui python3 "$ROOT/tests/lo_headless_office.py"
 else
   echo "LibreOffice headless indisponible : test sauté"
 fi
