@@ -15,10 +15,11 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from . import VERSION
-from .config import load_config
+from .adapters import content_as_text
+from .config import ROLES, load_config, save_user_overlay
 from .errors import AgenticError
 from .paths import data_dir, db_path, socket_path, token_path
 from .profiles import ProfileManager, open_controller
@@ -132,7 +133,8 @@ class App:
             profile = self.profiles.apply(str(body.get("profile") or ""))
             return 200, {"ok": True, **self.profiles.status(), "profile": profile}
         if method == "GET" and route == "/v1/conversations":
-            return 200, {"ok": True, "conversations": self.db.list_conversations()}
+            query = parse_qs(parsed.query).get("q", [""])[0]
+            return 200, {"ok": True, "conversations": self.db.list_conversations(query)}
         if method == "POST" and route == "/v1/conversations":
             conv = self.db.create_conversation(str(body.get("title") or "Conversation"))
             return 201, {"ok": True, "conversation": conv}
@@ -140,6 +142,37 @@ class App:
             return self._conversation(method, route, body)
         if method == "POST" and route == "/v1/chat":
             return 200, {"ok": True, "reply": self._chat(body)}
+        if method == "GET" and route == "/v1/catalog":
+            return 200, {"ok": True, **self.catalog()}
+        if method == "PUT" and route.startswith("/v1/roles/"):
+            role = route.split("/")[-1]
+            return 200, {"ok": True, **self.set_role(role, body)}
+        if method == "GET" and route == "/v1/actions":
+            cid = parse_qs(parsed.query).get("conversation_id", [None])[0]
+            return 200, {"ok": True, "actions": self.db.list_actions(cid)}
+        if method == "POST" and route == "/v1/actions":
+            action = self.db.add_action(
+                str(body.get("kind") or "info"),
+                str(body.get("label") or "Action"),
+                str(body.get("detail") or ""),
+                str(body.get("status") or "done"),
+                body.get("conversation_id"),
+            )
+            return 201, {"ok": True, "action": action}
+        if method == "GET" and route == "/v1/approvals":
+            status_filter = parse_qs(parsed.query).get("status", [None])[0]
+            return 200, {"ok": True, "approvals": self.db.list_approvals(status_filter)}
+        if method == "POST" and route == "/v1/approvals":
+            approval = self.db.create_approval(
+                str(body.get("action") or "action"),
+                str(body.get("detail") or ""),
+                body.get("conversation_id"),
+            )
+            return 201, {"ok": True, "approval": approval}
+        if method == "POST" and route.startswith("/v1/approvals/"):
+            pid = route.split("/")[-1]
+            decided = self.db.decide_approval(pid, str(body.get("decision") or ""))
+            return 200, {"ok": True, "approval": decided}
         if method == "GET" and route == "/v1/tasks":
             return 200, {"ok": True, "tasks": self.db.list_tasks()}
         if method == "POST" and route == "/v1/tasks":
@@ -160,29 +193,206 @@ class App:
         cid = parts[3]
         if method == "GET" and len(parts) == 4:
             return 200, {"ok": True, "conversation": self.db.get_conversation(cid)}
+        if method == "PUT" and len(parts) == 4:
+            conv = self.db.rename_conversation(cid, str(body.get("title") or ""))
+            return 200, {"ok": True, "conversation": conv}
+        if method == "DELETE" and len(parts) == 4:
+            self.db.delete_conversation(cid)
+            return 200, {"ok": True, "deleted": True, "id": cid}
         if method == "POST" and len(parts) == 5 and parts[4] == "messages":
             msg = self.db.add_message(cid, str(body.get("role") or "user"), str(body.get("content") or ""))
             return 201, {"ok": True, "message": msg}
         raise AgenticError("Route inconnue.", code="route", status=404)
 
-    def _chat(self, body: dict[str, Any]) -> dict[str, Any]:
+    def catalog(self) -> dict[str, Any]:
+        profile = self.profiles.profile
+        providers = []
+        for name, spec in self.config["providers"].items():
+            adapter = str(spec.get("adapter") or "")
+            needs_key = adapter != "local_llama" and str(spec.get("auth") or "required") != "optional"
+            present = False
+            if needs_key:
+                try:
+                    present = self.secrets.has_key(name)
+                except AgenticError:
+                    present = False
+            providers.append(
+                {
+                    "id": name,
+                    "adapter": adapter,
+                    "model": spec.get("model"),
+                    "base_url": spec.get("base_url"),
+                    "needs_key": needs_key,
+                    "secret_present": present if needs_key else None,
+                }
+            )
+        roles = {}
+        for role in ROLES:
+            chain = list(self.config["roles"][role][profile])
+            first = chain[0]
+            roles[role] = {
+                "chain": chain,
+                "provider": first,
+                "model": self.config["providers"][first].get("model"),
+            }
+        return {
+            "profile": profile,
+            "local_server": self.profiles.status()["local_server"],
+            "providers": providers,
+            "roles": roles,
+        }
+
+    def set_role(self, role: str, body: dict[str, Any]) -> dict[str, Any]:
+        if role not in ROLES:
+            raise AgenticError(
+                f"Rôle inconnu : {role}. Rôles admis : chat, vision, office, code.",
+                code="role",
+            )
+        provider = str(body.get("provider") or "")
+        if provider not in self.config["providers"]:
+            raise AgenticError(f"Fournisseur inconnu : {provider}.", code="fournisseur")
+        model = str(body.get("model") or self.config["providers"][provider].get("model") or "")
+        profile = self.profiles.profile
+        chain = [provider] + [
+            item for item in self.config["roles"][role][profile] if item != provider
+        ]
+        overlay = {
+            "providers": {provider: {"model": model}} if model else {},
+            "roles": {role: {profile: chain}},
+        }
+        save_user_overlay(overlay)
+        self.config = load_config()
+        self.router = Router(self.config, self.secrets)
+        return self.catalog()
+
+    def prepare_chat(self, body: dict[str, Any]) -> tuple[str, dict[str, Any], str | None, str]:
         role = str(body.get("role") or "chat")
         messages = body.get("messages")
-        if not messages and body.get("prompt"):
-            messages = [{"role": "user", "content": str(body["prompt"])}]
+        prompt = str(body.get("prompt") or "")
+        attachments = body.get("attachments") or []
+        if attachments:
+            prompt = self._apply_attachments(prompt, attachments, messages)
+            if body.get("prompt") is not None:
+                body["prompt"] = prompt
+        if not messages and prompt:
+            messages = [{"role": "user", "content": prompt}]
+        elif messages and attachments:
+            messages = list(messages)
+            last = dict(messages[-1])
+            last["content"] = self._apply_attachments(
+                content_as_text(last.get("content")),
+                attachments,
+                None,
+            )
+            messages[-1] = last
         payload = {
             "messages": messages,
             "model": body.get("model"),
             "max_tokens": body.get("max_tokens"),
             "temperature": body.get("temperature", 0.2),
         }
-        reply = self.router.complete(role, self.profiles.profile, payload)
         cid = body.get("conversation_id")
-        if cid:
-            if body.get("prompt"):
-                self.db.add_message(str(cid), "user", str(body["prompt"]))
-            self.db.add_message(str(cid), "assistant", str(reply.get("content") or ""))
+        user_text = prompt or (
+            content_as_text(messages[-1]["content"]) if messages else ""
+        )
+        return role, payload, str(cid) if cid else None, user_text
+
+    def _apply_attachments(
+        self,
+        prompt: str,
+        attachments: list[Any],
+        _messages: Any,
+    ) -> Any:
+        texts = [prompt] if prompt else []
+        images: list[dict[str, Any]] = []
+        for item in attachments:
+            if not isinstance(item, dict):
+                raise AgenticError("Pièce jointe mal formée.", code="requete")
+            name = str(item.get("name") or "fichier")
+            mime = str(item.get("mime") or "text/plain")
+            if mime.startswith("image/") and item.get("image_b64"):
+                images.append(
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:{mime};base64,{item['image_b64']}"},
+                    }
+                )
+                texts.append(f"[Capture d'écran jointe : {name}]")
+            elif item.get("text") is not None:
+                texts.append(f"--- {name} ---\n{item.get('text')}")
+            else:
+                raise AgenticError(
+                    f"La pièce jointe {name} n'est pas lisible.",
+                    code="requete",
+                )
+        joined = "\n\n".join(part for part in texts if part)
+        if images:
+            return [{"type": "text", "text": joined}, *images]
+        return joined
+
+    def _persist_chat(self, cid: str | None, user_text: str, reply: dict[str, Any]) -> None:
+        if not cid:
+            return
+        if user_text:
+            self.db.add_message(cid, "user", user_text)
+        self.db.add_message(cid, "assistant", str(reply.get("content") or ""))
+
+    def _chat(self, body: dict[str, Any]) -> dict[str, Any]:
+        role, payload, cid, user_text = self.prepare_chat(body)
+        action = self.db.add_action(
+            "chat",
+            "Génération de la réponse",
+            f"rôle {role}",
+            "running",
+            cid,
+        )
+        try:
+            reply = self.router.complete(role, self.profiles.profile, payload)
+            self.db.finish_action(action["id"], "done", str(reply.get("provider") or ""))
+        except AgenticError as exc:
+            self.db.finish_action(action["id"], "error", exc.message)
+            raise
+        persist_user = user_text if (body.get("prompt") or body.get("attachments")) else ""
+        self._persist_chat(cid, persist_user, reply)
         return redact_obj(reply)
+
+    def stream_chat(self, body: dict[str, Any]):
+        role, payload, cid, user_text = self.prepare_chat(body)
+        action = self.db.add_action(
+            "chat",
+            "Génération en flux",
+            f"rôle {role}",
+            "running",
+            cid,
+        )
+        yield {"type": "status", "text": "Connexion au routeur…"}
+        collected: list[str] = []
+        reply: dict[str, Any] | None = None
+        try:
+            for kind, item in self.router.stream(role, self.profiles.profile, payload):
+                if kind == "status":
+                    label = item.get("label") if isinstance(item, dict) else str(item)
+                    yield {"type": "status", "text": label}
+                elif kind == "delta":
+                    collected.append(str(item))
+                    yield {"type": "delta", "text": str(item)}
+                elif kind == "done":
+                    reply = dict(item)
+            if reply is None:
+                reply = {
+                    "content": "".join(collected),
+                    "role": role,
+                    "profile": self.profiles.profile,
+                }
+            elif not reply.get("content"):
+                reply["content"] = "".join(collected)
+            self.db.finish_action(action["id"], "done", str(reply.get("provider") or ""))
+            persist_user = user_text if (body.get("prompt") or body.get("attachments")) else ""
+            self._persist_chat(cid, persist_user, reply)
+            yield {"type": "done", "reply": redact_obj(reply)}
+        except AgenticError as exc:
+            self.db.finish_action(action["id"], "error", exc.message)
+            yield {"type": "error", "error": exc.message, "code": exc.code}
 
     def _secrets(self, method: str, route: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         parts = route.split("/")
@@ -241,7 +451,7 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0:
             return {}
-        if length > 1_000_000:
+        if length > 8_000_000:
             raise AgenticError("Corps de requête trop grand.", code="requete", status=413)
         raw = self.rfile.read(length)
         if not raw:
@@ -272,12 +482,26 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(blob)
 
+    def _send_sse(self, events) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        for event in events:
+            blob = json.dumps(redact_obj(event), ensure_ascii=False)
+            self.wfile.write(f"data: {blob}\n\n".encode("utf-8"))
+            self.wfile.flush()
+
     def _handle(self) -> None:
         try:
             if not self._authorized():
                 self._send(401, {"ok": False, "error": "Jeton loopback manquant ou invalide.", "code": "auth"})
                 return
             body = self._read_body() if self.command in {"POST", "PUT"} else {}
+            route = self.path.split("?", 1)[0].rstrip("/") or "/"
+            if self.command == "POST" and route == "/v1/chat" and body.get("stream"):
+                self._send_sse(self.server.app.stream_chat(body))
+                return
             status, payload = self.server.app.handle(self.command, self.path, body)
             self._send(status, payload)
         except AgenticError as exc:

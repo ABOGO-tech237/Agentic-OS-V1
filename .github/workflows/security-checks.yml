@@ -116,7 +116,8 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends shellcheck
+          sudo apt-get install -y --no-install-recommends \
+            shellcheck xvfb python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
       - name: shellcheck sur les scripts suivis
         run: bash tests/static-security.sh shellcheck
       - name: Autotest de l'extracteur ESP
@@ -137,3 +138,4 @@ jobs:
           bash tests/lotc-smoke-selftest.sh
           bash tests/emperor-ia-selftest.sh
           bash tests/agentic-core-selftest.sh
+          bash tests/agentic-chat-selftest.sh

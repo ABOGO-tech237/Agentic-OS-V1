@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import Any
 
 from .adapters import get_adapter
@@ -38,6 +39,40 @@ class Router:
             except AgenticError as exc:
                 last = exc
                 errors.append(exc.message)
+                continue
+        if last is not None and len(errors) == 1:
+            raise last
+        raise all_failed_error(role, errors)
+
+    def stream(self, role: str, profile: str, payload: dict[str, Any]) -> Iterator[tuple[str, Any]]:
+        errors: list[str] = []
+        last: AgenticError | None = None
+        for provider in self.chain(role, profile):
+            spec = self.config["providers"][provider]
+            adapter = get_adapter(str(spec["adapter"]))
+            yield ("status", {"provider": provider, "label": f"Routage vers {provider}…"})
+            collected: list[str] = []
+            try:
+                for piece in adapter.stream(provider, spec, payload, self.store):
+                    collected.append(piece)
+                    yield ("delta", piece)
+                content = "".join(collected)
+                yield (
+                    "done",
+                    {
+                        "provider": provider,
+                        "adapter": adapter.name,
+                        "model": payload.get("model") or spec.get("model"),
+                        "content": content,
+                        "role": role,
+                        "profile": profile,
+                    },
+                )
+                return
+            except AgenticError as exc:
+                last = exc
+                errors.append(exc.message)
+                yield ("status", {"provider": provider, "label": exc.message})
                 continue
         if last is not None and len(errors) == 1:
             raise last

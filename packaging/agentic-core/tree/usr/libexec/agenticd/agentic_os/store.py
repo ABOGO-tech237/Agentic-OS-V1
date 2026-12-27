@@ -41,6 +41,24 @@ CREATE TABLE IF NOT EXISTS tasks (
   created REAL NOT NULL,
   updated REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS actions (
+  id TEXT PRIMARY KEY,
+  conversation_id TEXT,
+  kind TEXT NOT NULL,
+  label TEXT NOT NULL,
+  detail TEXT,
+  status TEXT NOT NULL,
+  created REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS approvals (
+  id TEXT PRIMARY KEY,
+  conversation_id TEXT,
+  action TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  status TEXT NOT NULL,
+  created REAL NOT NULL,
+  decided REAL
+);
 """
 
 
@@ -82,11 +100,40 @@ class Store:
         self._conn.commit()
         return {"id": cid, "title": label, "created": now, "updated": now}
 
-    def list_conversations(self) -> list[dict[str, Any]]:
-        rows = self._conn.execute(
-            "SELECT id, title, created, updated FROM conversations ORDER BY updated DESC"
-        ).fetchall()
+    def list_conversations(self, query: str | None = None) -> list[dict[str, Any]]:
+        needle = (query or "").strip()
+        if needle:
+            like = f"%{needle}%"
+            rows = self._conn.execute(
+                "SELECT DISTINCT c.id, c.title, c.created, c.updated "
+                "FROM conversations c "
+                "LEFT JOIN messages m ON m.conversation_id = c.id "
+                "WHERE c.title LIKE ? OR m.content LIKE ? "
+                "ORDER BY c.updated DESC",
+                (like, like),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT id, title, created, updated FROM conversations ORDER BY updated DESC"
+            ).fetchall()
         return [dict(row) for row in rows]
+
+    def rename_conversation(self, cid: str, title: str) -> dict[str, Any]:
+        self.get_conversation(cid)
+        label = title.strip() or "Conversation"
+        now = time.time()
+        self._conn.execute(
+            "UPDATE conversations SET title = ?, updated = ? WHERE id = ?",
+            (label, now, cid),
+        )
+        self._conn.commit()
+        return self.get_conversation(cid)
+
+    def delete_conversation(self, cid: str) -> None:
+        self.get_conversation(cid)
+        self._conn.execute("DELETE FROM messages WHERE conversation_id = ?", (cid,))
+        self._conn.execute("DELETE FROM conversations WHERE id = ?", (cid,))
+        self._conn.commit()
 
     def get_conversation(self, cid: str) -> dict[str, Any]:
         row = self._conn.execute(
@@ -171,6 +218,105 @@ class Store:
             ),
         )
         self._conn.commit()
+
+    def add_action(
+        self,
+        kind: str,
+        label: str,
+        detail: str = "",
+        status: str = "running",
+        conversation_id: str | None = None,
+    ) -> dict[str, Any]:
+        now = time.time()
+        aid = str(uuid.uuid4())
+        self._conn.execute(
+            "INSERT INTO actions(id, conversation_id, kind, label, detail, status, created) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?)",
+            (aid, conversation_id, kind, label, detail, status, now),
+        )
+        self._conn.commit()
+        return {
+            "id": aid,
+            "conversation_id": conversation_id,
+            "kind": kind,
+            "label": label,
+            "detail": detail,
+            "status": status,
+            "created": now,
+        }
+
+    def finish_action(self, aid: str, status: str, detail: str | None = None) -> None:
+        if detail is None:
+            self._conn.execute("UPDATE actions SET status = ? WHERE id = ?", (status, aid))
+        else:
+            self._conn.execute(
+                "UPDATE actions SET status = ?, detail = ? WHERE id = ?",
+                (status, detail, aid),
+            )
+        self._conn.commit()
+
+    def list_actions(self, conversation_id: str | None = None, limit: int = 80) -> list[dict[str, Any]]:
+        if conversation_id:
+            rows = self._conn.execute(
+                "SELECT * FROM actions WHERE conversation_id = ? "
+                "ORDER BY created DESC LIMIT ?",
+                (conversation_id, limit),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT * FROM actions ORDER BY created DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def create_approval(
+        self,
+        action: str,
+        detail: str,
+        conversation_id: str | None = None,
+    ) -> dict[str, Any]:
+        now = time.time()
+        pid = str(uuid.uuid4())
+        self._conn.execute(
+            "INSERT INTO approvals(id, conversation_id, action, detail, status, created) "
+            "VALUES(?, ?, ?, ?, 'pending', ?)",
+            (pid, conversation_id, action, detail, now),
+        )
+        self._conn.commit()
+        return self.get_approval(pid)
+
+    def get_approval(self, pid: str) -> dict[str, Any]:
+        row = self._conn.execute("SELECT * FROM approvals WHERE id = ?", (pid,)).fetchone()
+        if row is None:
+            raise AgenticError("Demande de validation introuvable.", code="validation", status=404)
+        return dict(row)
+
+    def list_approvals(self, status: str | None = None) -> list[dict[str, Any]]:
+        if status:
+            rows = self._conn.execute(
+                "SELECT * FROM approvals WHERE status = ? ORDER BY created DESC",
+                (status,),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT * FROM approvals ORDER BY created DESC"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def decide_approval(self, pid: str, decision: str) -> dict[str, Any]:
+        current = self.get_approval(pid)
+        if current["status"] != "pending":
+            raise AgenticError("Cette demande a déjà été tranchée.", code="validation")
+        if decision not in {"allow", "deny"}:
+            raise AgenticError("Décision refusée : indiquez allow ou deny.", code="validation")
+        status = "allowed" if decision == "allow" else "denied"
+        now = time.time()
+        self._conn.execute(
+            "UPDATE approvals SET status = ?, decided = ? WHERE id = ?",
+            (status, now, pid),
+        )
+        self._conn.commit()
+        return self.get_approval(pid)
 
     def _task_dict(self, row: sqlite3.Row) -> dict[str, Any]:
         payload = json.loads(row["payload"])

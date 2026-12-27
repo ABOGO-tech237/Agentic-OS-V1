@@ -100,3 +100,12 @@ Le lot V2-1 pose le daemon utilisateur `agenticd`, le routeur multi-modèles, le
 Le profil par défaut reste `local` : `emperor-ia-server` continue de démarrer, pour conserver l'assistant hors-ligne et les preuves du lot C. Le profil `api` arrête ce service. Les clés API ne sont jamais écrites dans un fichier de configuration.
 
 Conséquence : l'ISO installe `agentic-core` 2.1.0. ADR-006 et ADR-009 restent en vigueur pour le moteur local.
+
+## ADR-011 — Application de chat native, lot V2-2
+
+- Statut : accepté
+- Date : 2026-12-27
+
+Le lot V2-2 livre `agentic-chat`, client GTK4 + Libadwaita en Python PyGObject, thème Braise, 100 % en français. Le client ne parle qu'à `agenticd`. Les clés API restent dans libsecret. L'intégration XFCE pose le lanceur, l'icône ∞ et `Super+Espace`.
+
+Conséquence : l'ISO installe `agentic-chat` 2.2.0. Le Computer Use, LibreOffice UNO et l'IDE restent dans les lots suivants.

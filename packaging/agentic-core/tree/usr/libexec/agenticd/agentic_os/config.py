@@ -143,6 +143,56 @@ def validate(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+def _toml_escape(value: str) -> str:
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def dump_toml(data: dict[str, Any]) -> str:
+    """Écrit une configuration TOML simple, sans aucune clé API."""
+    _walk_forbidden(data, "")
+    lines: list[str] = [
+        "# Configuration utilisateur d'agenticd. Aucune clé API n'est écrite ici.",
+        "",
+    ]
+
+    def emit_table(prefix: str, table: dict[str, Any]) -> None:
+        scalars = {k: v for k, v in table.items() if not isinstance(v, dict)}
+        nested = {k: v for k, v in table.items() if isinstance(v, dict)}
+        if prefix:
+            lines.append(f"[{prefix}]")
+        for key, value in scalars.items():
+            if isinstance(value, bool):
+                rendered = "true" if value else "false"
+            elif isinstance(value, int) and not isinstance(value, bool):
+                rendered = str(value)
+            elif isinstance(value, list):
+                rendered = "[" + ", ".join(_toml_escape(str(item)) for item in value) + "]"
+            else:
+                rendered = _toml_escape(str(value))
+            lines.append(f"{key} = {rendered}")
+        if prefix or scalars:
+            lines.append("")
+        for key, value in nested.items():
+            child = f"{prefix}.{key}" if prefix else str(key)
+            emit_table(child, value)
+
+    emit_table("", data)
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def save_user_overlay(overlay: dict[str, Any]) -> Path:
+    path = user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    current: dict[str, Any] = {}
+    if path.is_file():
+        current = load_toml(path)
+    merged = merge(current, overlay)
+    _walk_forbidden(merged, "")
+    path.write_text(dump_toml(merged), encoding="utf-8")
+    path.chmod(0o600)
+    return path
+
+
 def load_config(path: Path | None = None) -> dict[str, Any]:
     chosen = path
     if chosen is None:

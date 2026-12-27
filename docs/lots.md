@@ -323,4 +323,12 @@ Le paquet `agentic-core` 2.1.0 installe `agenticd`, `agentic-router` et `agentic
 
 Le détail est dans `docs/agentic-v2-lot1.md`. Les tests `tests/agentic-core-selftest.sh` tournent dans `security-checks.yml`, sans modèle et sans trousseau.
 
+## Lot V2-2 — application de chat native
+
+Branche `cursor/lot-v2-2-agentic-chat-72f8`, empilée sur le lot V2-1 (PR #8). ADR-011.
+
+Le paquet `agentic-chat` 2.2.0 installe la fenêtre GTK4 + Libadwaita. Les conversations restent dans SQLite via `agenticd`. Le raccourci `Super+Espace` affiche ou masque la fenêtre. Les clés API restent dans libsecret.
+
+Le détail est dans `docs/agentic-v2-lot2.md`. Les tests `tests/agentic-chat-selftest.sh` tournent dans `security-checks.yml`.
+
 

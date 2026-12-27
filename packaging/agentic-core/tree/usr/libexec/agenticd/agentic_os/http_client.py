@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from typing import Any
 
 from .errors import (
@@ -63,3 +64,50 @@ def request_json(
             code="reponse",
             status=502,
         ) from exc
+
+
+def request_sse(
+    provider: str,
+    url: str,
+    headers: dict[str, str],
+    body: dict[str, Any],
+    timeout: float = 120.0,
+) -> Iterator[str]:
+    """Lit un flux SSE et produit chaque charge utile `data:`."""
+    data = json.dumps(body).encode("utf-8")
+    req_headers = {
+        "Accept": "text/event-stream",
+        "Content-Type": "application/json",
+        **headers,
+    }
+    request = urllib.request.Request(url, data=data, headers=req_headers, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            while True:
+                raw = response.readline()
+                if not raw:
+                    break
+                line = raw.decode("utf-8", errors="replace").strip()
+                if not line or line.startswith(":"):
+                    continue
+                if line.startswith("data:"):
+                    payload = line[5:].strip()
+                    if payload == "[DONE]":
+                        break
+                    yield payload
+    except urllib.error.HTTPError as exc:
+        if exc.code in {401, 403}:
+            raise auth_error(provider) from exc
+        if exc.code == 429:
+            raise quota_error(provider) from exc
+        if exc.code >= 500:
+            raise unavailable_error(provider) from exc
+        raise AgenticError(
+            f"Le fournisseur {provider} a refusé la requête (HTTP {exc.code}).",
+            code="http",
+            status=502,
+        ) from exc
+    except urllib.error.URLError as exc:
+        raise network_error(provider) from exc
+    except TimeoutError as exc:
+        raise network_error(provider) from exc

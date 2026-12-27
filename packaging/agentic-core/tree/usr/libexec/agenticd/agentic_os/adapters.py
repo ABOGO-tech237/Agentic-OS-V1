@@ -3,16 +3,49 @@
 
 from __future__ import annotations
 
+import json
 import os
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 from .errors import AgenticError, missing_key_error
-from .http_client import request_json
+from .http_client import request_json, request_sse
 from .secrets import SecretStore
 
 
-def _messages(payload: dict[str, Any]) -> list[dict[str, str]]:
+def _content_ok(content: Any) -> bool:
+    if isinstance(content, str):
+        return True
+    if not isinstance(content, list) or not content:
+        return False
+    for part in content:
+        if not isinstance(part, dict):
+            return False
+        kind = str(part.get("type") or "")
+        if kind == "text" and isinstance(part.get("text"), str):
+            continue
+        if kind == "image_url" and isinstance(part.get("image_url"), dict):
+            continue
+        return False
+    return True
+
+
+def content_as_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for item in content:
+            if isinstance(item, dict) and item.get("type") == "text":
+                parts.append(str(item.get("text") or ""))
+            elif isinstance(item, dict) and item.get("type") == "image_url":
+                parts.append("[image jointe]")
+        return "\n".join(part for part in parts if part)
+    return str(content or "")
+
+
+def _messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
     messages = payload.get("messages")
     if not isinstance(messages, list) or not messages:
         raise AgenticError("La liste des messages est vide.", code="requete")
@@ -22,7 +55,7 @@ def _messages(payload: dict[str, Any]) -> list[dict[str, str]]:
             raise AgenticError("Message mal formé.", code="requete")
         role = str(item.get("role") or "")
         content = item.get("content")
-        if role not in {"system", "user", "assistant"} or not isinstance(content, str):
+        if role not in {"system", "user", "assistant"} or not _content_ok(content):
             raise AgenticError("Message mal formé.", code="requete")
         cleaned.append({"role": role, "content": content})
     return cleaned
@@ -43,6 +76,18 @@ class Adapter:
         store: SecretStore,
     ) -> dict[str, Any]:
         raise NotImplementedError
+
+    def stream(
+        self,
+        provider: str,
+        spec: dict[str, Any],
+        payload: dict[str, Any],
+        store: SecretStore,
+    ) -> Iterator[str]:
+        result = self.complete(provider, spec, payload, store)
+        text = str(result.get("content") or "")
+        if text:
+            yield text
 
 
 def _auth_optional(spec: dict[str, Any]) -> bool:
@@ -96,6 +141,41 @@ class ChatCompletionsAdapter(Adapter):
             "raw_id": data.get("id"),
         }
 
+    def stream(self, provider, spec, payload, store):
+        key = _api_key(provider, spec, store)
+        headers: dict[str, str] = {}
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
+        body = {
+            "model": payload.get("model") or spec.get("model"),
+            "messages": _messages(payload),
+            "temperature": payload.get("temperature", 0.2),
+            "stream": True,
+        }
+        if payload.get("max_tokens"):
+            body["max_tokens"] = int(payload["max_tokens"])
+        yielded = False
+        for raw in request_sse(
+            provider,
+            _join_url(str(spec["base_url"]), "/chat/completions"),
+            headers,
+            body,
+        ):
+            try:
+                data = json.loads(raw)
+                delta = data["choices"][0].get("delta") or {}
+                piece = delta.get("content") or ""
+            except (json.JSONDecodeError, KeyError, IndexError, TypeError):
+                continue
+            if piece:
+                yielded = True
+                yield str(piece)
+        if not yielded:
+            result = self.complete(provider, spec, payload, store)
+            text = str(result.get("content") or "")
+            if text:
+                yield text
+
 
 class AnthropicMessagesAdapter(Adapter):
     name = "anthropic_messages"
@@ -106,10 +186,11 @@ class AnthropicMessagesAdapter(Adapter):
         system = None
         converted = []
         for item in messages:
+            text = content_as_text(item["content"])
             if item["role"] == "system":
-                system = item["content"] if system is None else system + "\n" + item["content"]
+                system = text if system is None else system + "\n" + text
             else:
-                converted.append(item)
+                converted.append({"role": item["role"], "content": text})
         body: dict[str, Any] = {
             "model": payload.get("model") or spec.get("model"),
             "max_tokens": int(payload.get("max_tokens") or 1024),
@@ -156,7 +237,10 @@ class ResponsesAdapter(Adapter):
         headers: dict[str, str] = {}
         if key:
             headers["Authorization"] = f"Bearer {key}"
-        messages = _messages(payload)
+        messages = [
+            {"role": item["role"], "content": content_as_text(item["content"])}
+            for item in _messages(payload)
+        ]
         body = {
             "model": payload.get("model") or spec.get("model"),
             "input": messages,
@@ -218,9 +302,13 @@ class LocalLlamaAdapter(Adapter):
             )
         key = keyfile.read_text(encoding="utf-8").strip()
         headers = {"Authorization": f"Bearer {key}"}
+        messages = [
+            {"role": item["role"], "content": content_as_text(item["content"])}
+            for item in _messages(payload)
+        ]
         body = {
             "model": payload.get("model") or spec.get("model") or "emperor-ia",
-            "messages": _messages(payload),
+            "messages": messages,
             "temperature": payload.get("temperature", 0.2),
         }
         if payload.get("max_tokens"):
@@ -247,6 +335,50 @@ class LocalLlamaAdapter(Adapter):
             "content": content,
             "raw_id": data.get("id"),
         }
+
+    def stream(self, provider, spec, payload, store):
+        keyfile = local_key_path()
+        if not keyfile.is_file():
+            raise AgenticError(
+                "La clé locale emperor-ia est absente. Lancez emperor-ia setup.",
+                code="local",
+                status=503,
+            )
+        key = keyfile.read_text(encoding="utf-8").strip()
+        headers = {"Authorization": f"Bearer {key}"}
+        messages = [
+            {"role": item["role"], "content": content_as_text(item["content"])}
+            for item in _messages(payload)
+        ]
+        body = {
+            "model": payload.get("model") or spec.get("model") or "emperor-ia",
+            "messages": messages,
+            "temperature": payload.get("temperature", 0.2),
+            "stream": True,
+        }
+        if payload.get("max_tokens"):
+            body["max_tokens"] = int(payload["max_tokens"])
+        yielded = False
+        for raw in request_sse(
+            provider,
+            _join_url(str(spec["base_url"]), "/chat/completions"),
+            headers,
+            body,
+        ):
+            try:
+                data = json.loads(raw)
+                delta = data["choices"][0].get("delta") or {}
+                piece = delta.get("content") or ""
+            except (json.JSONDecodeError, KeyError, IndexError, TypeError):
+                continue
+            if piece:
+                yielded = True
+                yield str(piece)
+        if not yielded:
+            result = self.complete(provider, spec, payload, store)
+            text = str(result.get("content") or "")
+            if text:
+                yield text
 
 
 ADAPTERS: dict[str, Adapter] = {
