@@ -123,7 +123,7 @@ jobs:
             libreoffice-writer libreoffice-calc libreoffice-impress \
             libreoffice-l10n-fr python3-uno fonts-crosextra-carlito \
             fonts-crosextra-caladea fonts-liberation unzip zip libxml2-utils \
-            xorriso
+            xorriso xfce4-terminal
       - name: shellcheck sur les scripts suivis
         run: bash tests/static-security.sh shellcheck
       - name: Autotest de l'extracteur ESP
