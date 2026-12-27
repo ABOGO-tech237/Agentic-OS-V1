@@ -228,7 +228,7 @@ else
 fi
 
 if [ -f /usr/share/applications/emperor-ia.desktop ] \
-  && grep -q 'Assistant Emperor' /usr/share/applications/emperor-ia.desktop; then
+  && grep -Eq 'Assistant (Emperor|Agentic)' /usr/share/applications/emperor-ia.desktop; then
   echo "AGENTIC_OS_EMPEROR_IA_DESKTOP=present"
 else
   echo "AGENTIC_OS_EMPEROR_IA_DESKTOP=absent"
