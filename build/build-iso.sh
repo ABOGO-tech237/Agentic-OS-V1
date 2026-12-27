@@ -62,6 +62,7 @@ printf '%s\n' "$EMPEROR_ACTUAL" >"$WORK/emperor-sha256.txt"
 log "source Emperor conforme : $EMPEROR_ACTUAL"
 bash "$SCRIPT_DIR/package-emperor.sh" "$WORK/debs"
 bash "$SCRIPT_DIR/package-emperor-ia.sh" "$WORK/debs-ia"
+bash "$SCRIPT_DIR/package-agentic-core.sh" "$WORK/debs-v21"
 
 EXTRACT="$WORK/extract"
 UPPER="$WORK/upper"
@@ -247,7 +248,7 @@ chmod 755 "$ROOTFS/usr/sbin/policy-rc.d"
 cat >"$ROOTFS/etc/agentic-os-build" <<EOF
 AGENTIC_OS_NAME=Agentic OS
 AGENTIC_OS_VERSION=$AGENTIC_VERSION
-AGENTIC_OS_LOT=C
+AGENTIC_OS_LOT=V2-1
 AGENTIC_OS_DATE=$AGENTIC_BUILD_DATE
 AGENTIC_OS_GIT_SHA=$AGENTIC_GIT_SHA
 AGENTIC_OS_LAYER=$TOP
@@ -274,6 +275,7 @@ ln -sfn /etc/systemd/system/agentic-os-autostart-journal.service \
 log "couche Emperor, paquets et durcissement"
 bash "$SCRIPT_DIR/chroot-customize.sh" "$ROOTFS" "$WORK/debs"
 bash "$SCRIPT_DIR/install-lotc.sh" "$ROOTFS" "$WORK/debs-ia/emperor-ia_0.3.0_all.deb"
+bash "$SCRIPT_DIR/install-v21.sh" "$ROOTFS" "$WORK/debs-v21/agentic-core_2.1.0_all.deb"
 if [[ "$RELEASE_MODELS" == "1" ]]; then
   export AGENTIC_RELEASE_MODEL_CACHE=1
 fi
@@ -461,6 +463,8 @@ verify_pkg calamares
 verify_pkg ufw
 verify_pkg emperor-ia
 verify_pkg llama.cpp-tools
+verify_pkg agentic-core
+verify_pkg systemd-zram-generator
 snap_status=$(dpkg-query --admindir="$VROOT/merged/var/lib/dpkg" -W -f='${Status}' snapd 2>/dev/null || true)
 if [[ "$snap_status" == "install ok installed" || -e "$VROOT/merged/usr/bin/snap" || -d "$VROOT/merged/snap" ]]; then
   log "vérification : snapd encore visible (${snap_status:-fichier})"
@@ -488,6 +492,13 @@ test -L "$VROOT/merged/usr/lib/systemd/user/default.target.wants/emperor-ia-serv
 test -f "$VROOT/merged/usr/share/applications/emperor-ia.desktop"
 test -f "$VROOT/merged/etc/apparmor.d/usr.bin.llama-server"
 test -f "$VROOT/merged/etc/apparmor.d/emperor-ia"
+test -x "$VROOT/merged/usr/bin/agenticd"
+test -f "$VROOT/merged/usr/lib/systemd/user/agenticd.service"
+test -L "$VROOT/merged/usr/lib/systemd/user/default.target.wants/agenticd.service"
+test -f "$VROOT/merged/usr/lib/systemd/user/agentic-agents.slice"
+test -f "$VROOT/merged/etc/systemd/zram-generator.conf"
+grep -q 'compression-algorithm = zstd' "$VROOT/merged/etc/systemd/zram-generator.conf"
+grep -q 'zram-size = ram / 2' "$VROOT/merged/etc/systemd/zram-generator.conf"
 model_report=$(bash "$SCRIPT_DIR/verify-installed-models.sh" "$VROOT/merged")
 log "vérification de la pile réussie"
 {
@@ -499,8 +510,8 @@ log "vérification de la pile réussie"
   echo "whiteouts=$WHITEOUT_COUNT"
 } >"$WORK/lotb-verify.txt"
 {
-  echo "lot=C"
-  dpkg-query --admindir="$VROOT/merged/var/lib/dpkg" -W emperor-ia llama.cpp-tools
+  echo "lot=V2-1"
+  dpkg-query --admindir="$VROOT/merged/var/lib/dpkg" -W emperor-ia llama.cpp-tools agentic-core systemd-zram-generator
   printf '%s\n' "$model_report"
 } >"$WORK/lotc-verify.txt"
 umount "$VROOT/merged"

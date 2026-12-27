@@ -16,9 +16,10 @@ Fournir un bureau reproductible et libre, capable de faire tourner des agents su
 
 ## Documentation
 
-- `docs/decisions.md` — décisions ADR-001 à ADR-009
-- `docs/lots.md` — lots A, A2, B, B2, C et B3, liste à valider
+- `docs/decisions.md` — décisions ADR-001 à ADR-010
+- `docs/lots.md` — lots A, A2, B, B2, C, B3 et V2-1, liste à valider
 - `docs/emperor-ia.md` — assistant local, sécurité, mémoire
+- `docs/agentic-v2-lot1.md` — daemon `agenticd`, routeur, coffre-fort, zram
 - `docs/licences-emperor.md` — licences de la couche Emperor
 
 ## Intégration continue

@@ -68,11 +68,12 @@ chmod 644 "$pkgroot/DEBIAN/md5sums"
 deb="$DEST/${name}_${version}_all.deb"
 dpkg-deb --root-owner-group --build "$pkgroot" "$deb" >/dev/null
 dpkg-deb --info "$deb" >/dev/null
-if ! dpkg-deb -c "$deb" | grep -q 'usr/lib/systemd/user/emperor-ia-server.service$'; then
+listing=$(dpkg-deb -c "$deb")
+if ! grep -q 'usr/lib/systemd/user/emperor-ia-server.service$' <<<"$listing"; then
   log "l'unité utilisateur est absente du paquet"
   exit 1
 fi
-if ! dpkg-deb -c "$deb" | grep -q 'default.target.wants/emperor-ia-server.service'; then
+if ! grep -q 'default.target.wants/emperor-ia-server.service' <<<"$listing"; then
   log "le service utilisateur n'est pas activé dans le paquet"
   exit 1
 fi
