@@ -1,0 +1,4 @@
+#!/bin/bash
+# Arrêt d'urgence Computer Use (Ctrl+Alt+Esc). GNU GPL v3.
+set -euo pipefail
+exec /usr/bin/python3 -I /usr/libexec/agenticd/main.py computer-stop "$@"

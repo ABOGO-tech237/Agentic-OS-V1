@@ -1,0 +1,134 @@
+#!/bin/bash
+# Épingle Agentic Docs, Sheets et Slides sur le dock v1 (panel-2). GNU GPL v3.
+# L'autostart attend que le bureau XFCE soit peint avant de toucher au dock.
+set -euo pipefail
+
+MARKER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/agentic-office"
+MARKER="$MARKER_DIR/desktop-integrated"
+PROFILE_SRC="/usr/share/agentic-office/registrymodifications.xcu"
+PROFILE_SKEL="/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu"
+PROFILE_DST="${XDG_CONFIG_HOME:-$HOME/.config}/libreoffice/4/user/registrymodifications.xcu"
+PANEL_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/xfce4/panel"
+
+mkdir -p "$MARKER_DIR"
+
+seed_profile() {
+  local src="$PROFILE_SRC"
+  [[ -f "$PROFILE_SKEL" ]] && src="$PROFILE_SKEL"
+  [[ -f "$src" ]] || return 0
+  if [[ ! -f "$PROFILE_DST" ]]; then
+    mkdir -p "$(dirname "$PROFILE_DST")"
+    cp "$src" "$PROFILE_DST"
+  elif [[ -x /usr/libexec/agentic-office/merge-lo-profile && -f "$PROFILE_SRC" ]]; then
+    /usr/libexec/agentic-office/merge-lo-profile "$PROFILE_SRC" "$PROFILE_DST" || true
+  fi
+}
+
+already_pinned() {
+  local desktop_name=$1
+  local dir plugin_id items
+  [[ -d "$PANEL_DIR" ]] || return 1
+  for dir in "$PANEL_DIR"/launcher-*; do
+    [[ -d "$dir" ]] || continue
+    if [[ -f "$dir/$desktop_name" ]]; then
+      return 0
+    fi
+    plugin_id=${dir##*-}
+    [[ "$plugin_id" =~ ^[0-9]+$ ]] || continue
+    items=$(xfconf-query -c xfce4-panel -p "/plugins/plugin-${plugin_id}/items" 2>/dev/null || true)
+    if printf '%s\n' "$items" | grep -qx "$desktop_name"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+dock_panel() {
+  if xfconf-query -c xfce4-panel -p /panels/panel-2 >/dev/null 2>&1; then
+    printf '%s\n' panel-2
+    return 0
+  fi
+  xfconf-query -c xfce4-panel -p /panels -l 2>/dev/null | awk -F/ '/panel-[0-9]+$/ {print $NF}' | tail -n 1
+}
+
+pin_one() {
+  local desktop_name=$1
+  local desktop_src="/usr/share/applications/${desktop_name}"
+  command -v xfconf-query >/dev/null 2>&1 || return 0
+  [[ -f "$desktop_src" ]] || return 0
+  if already_pinned "$desktop_name"; then
+    return 0
+  fi
+  local panel_name plugin_ids next_id launcher_dir
+  panel_name=$(dock_panel || true)
+  if [[ -z "${panel_name}" ]]; then
+    panel_name="panel-2"
+  fi
+  plugin_ids=$(xfconf-query -c xfce4-panel -p "/panels/${panel_name}/plugin-ids" 2>/dev/null || true)
+  next_id=18
+  while xfconf-query -c xfce4-panel -p "/plugins/plugin-${next_id}" >/dev/null 2>&1; do
+    next_id=$((next_id + 1))
+  done
+  launcher_dir="$PANEL_DIR/launcher-${next_id}"
+  mkdir -p "$launcher_dir"
+  cp "$desktop_src" "$launcher_dir/$desktop_name"
+  xfconf-query -c xfce4-panel -p "/plugins/plugin-${next_id}" -n -t string -s launcher || true
+  xfconf-query -c xfce4-panel -p "/plugins/plugin-${next_id}/items" -n -t string -a -s "$desktop_name" || true
+  if xfconf-query -c xfce4-panel -p "/panels/${panel_name}/plugin-ids" >/dev/null 2>&1; then
+    xfconf-query -c xfce4-panel -p "/panels/${panel_name}/plugin-ids" -t int -a -s "$next_id" || true
+  elif [[ -n "$plugin_ids" ]]; then
+    xfconf-query -c xfce4-panel -p "/panels/${panel_name}/plugin-ids" -n -t int -a -s "$next_id" || true
+  fi
+}
+
+wait_for_desktop() {
+  local i=0
+  while [[ "$i" -lt 30 ]]; do
+    if pgrep -x xfce4-panel >/dev/null 2>&1 && pgrep -x xfdesktop >/dev/null 2>&1; then
+      return 0
+    fi
+    i=$((i + 1))
+    sleep 1
+  done
+  return 0
+}
+
+if [[ "${1:-}" == "--force" ]]; then
+  rm -f "$MARKER"
+fi
+
+wait_for_ci_capture() {
+  local i=0
+  while [[ "$i" -lt 15 ]]; do
+    if [[ -f /run/agentic-os/hold-autostart ]]; then
+      break
+    fi
+    i=$((i + 1))
+    sleep 1
+  done
+  if [[ -f /run/agentic-os/hold-autostart ]]; then
+    i=0
+    while [[ "$i" -lt 900 ]]; do
+      if [[ ! -f /run/agentic-os/hold-autostart ]]; then
+        return 0
+      fi
+      i=$((i + 1))
+      sleep 1
+    done
+  fi
+}
+
+if [[ "${1:-}" == "--autostart" ]]; then
+  # Laisse le harnais QEMU capturer le bureau avant toute retouche.
+  wait_for_ci_capture
+  wait_for_desktop
+fi
+
+seed_profile
+if [[ ! -f "$MARKER" ]]; then
+  pin_one agentic-docs.desktop
+  pin_one agentic-sheets.desktop
+  pin_one agentic-slides.desktop
+  printf 'ok\n' >"$MARKER"
+fi
+exit 0

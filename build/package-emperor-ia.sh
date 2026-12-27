@@ -76,6 +76,7 @@ if ! grep -q 'usr/lib/systemd/user/emperor-ia-server.service$' <<<"$deb_list"; t
   exit 1
 fi
 if ! grep -q 'default.target.wants/emperor-ia-server.service' <<<"$deb_list"; then
+
   log "le service utilisateur n'est pas activé dans le paquet"
   exit 1
 fi

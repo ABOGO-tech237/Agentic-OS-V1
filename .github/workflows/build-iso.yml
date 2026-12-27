@@ -95,6 +95,9 @@ jobs:
       - name: Contrôle du parseur de la couche IA
         run: bash tests/lotc-smoke-selftest.sh
 
+      - name: Contrôle du parseur Agentic OS v2
+        run: bash tests/lotv2-smoke-selftest.sh
+
       - name: Résoudre l'ISO source
         run: |
           set -euo pipefail

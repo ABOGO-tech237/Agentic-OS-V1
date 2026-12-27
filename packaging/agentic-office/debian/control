@@ -1,0 +1,14 @@
+Package: agentic-office
+Version: 2.4.0
+Section: office
+Priority: optional
+Architecture: all
+Maintainer: Agentic OS <agentic-os@localhost>
+Homepage: https://github.com/ABOGO-tech237/Agentic-OS-V1
+Depends: agentic-core (>= 2.3.0), python3, python3-uno, libreoffice-writer, libreoffice-calc, libreoffice-impress, libreoffice-l10n-fr, libreoffice-style-colibre, fonts-crosextra-carlito, fonts-crosextra-caladea, fonts-liberation, hunspell-fr, xfconf
+Recommends: agentic-chat, libreoffice-help-fr, hyphen-fr, mythes-fr, locales
+Description: Suite bureautique Agentic Office
+ Agentic Docs, Agentic Sheets et Agentic Slides sur LibreOffice.
+ Ruban moderne, formats Microsoft Office par défaut, modèles
+ français, polices métriquement compatibles et extension
+ Agentic IA reliée au daemon agenticd, sans Snap ni Flatpak.

@@ -1,0 +1,45 @@
+# Lot V2-4 — suite bureautique Agentic Office
+
+Agentic Docs, Agentic Sheets et Agentic Slides s'appuient sur LibreOffice des archives Ubuntu. L'interface vise la finition d'une suite bureautique moderne : ruban, formats Microsoft Office, modèles français et assistant IA natif.
+
+## Finition
+
+- Ruban moderne (`Tabbed NotebookBar`, `notebookbar.ui`) dans Writer, Calc et Impress ;
+- thème d'icônes Colibre, apparence sombre, lanceurs Braise (`#141418` / `#FF2A35`) ;
+- interface LibreOffice en français (`libreoffice-l10n-fr`, locale `fr`) ;
+- enregistrement par défaut `.docx`, `.xlsx`, `.pptx` ;
+- substitutions `fontconfig` : Carlito pour Calibri, Caladea pour Cambria, Liberation pour Arial, Times New Roman et Courier New.
+
+Le profil est livré dans `/usr/share/agentic-office/registrymodifications.xcu`, fusionné dans `/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu` (déjà fourni par `xubuntu-default-settings`) et dans `/etc/libreoffice/registry/agentic-office.xcd`.
+
+## Modèles
+
+Cinq modèles français sont installés dans `/usr/lib/libreoffice/share/template/common/agentic/` :
+
+- rapport structuré ;
+- CV moderne ;
+- facture / devis ;
+- tableau de suivi / budget ;
+- présentation sobre.
+
+## Lanceurs
+
+`Agentic Docs`, `Agentic Sheets` et `Agentic Slides` apparaissent dans le menu Agentic OS. Au premier passage de session, `integrate-desktop` les épingle sur le dock v1 (`panel-2`), sans modifier la barre du haut.
+
+## Extension Agentic IA
+
+`agentic-office.oxt` est une extension Python-UNO. Elle parle à `agenticd` sur le rôle `office`, par `$XDG_RUNTIME_DIR/agenticd.sock` ou `127.0.0.1:8090`. Les profils `api`, `local` et `hybrid` restent ceux du daemon.
+
+Menu, barre d'outils et panneau latéral **Agentic IA** :
+
+- Docs : rédiger, reformuler, résumer, corriger, structurer en titres et tableau. L'insertion est regroupée dans un contexte d'annulation UNO, donc un seul `Ctrl+Z`.
+- Sheets : générer une formule, expliquer une formule, analyser une plage et écrire le résultat.
+- Slides : générer un plan, créer ou enrichir des diapositives (titre, points clés, notes).
+
+Si le daemon est indisponible ou si une clé API manque, le message est en français et propose d'ouvrir les réglages d'Agentic Chat.
+
+## Paquet
+
+`agentic-office` 2.4.0, Architecture all, GPL-3. Dépendances : `libreoffice-writer`, `libreoffice-calc`, `libreoffice-impress`, `libreoffice-l10n-fr`, `python3-uno`, `fonts-crosextra-carlito`, `fonts-crosextra-caladea`, `fonts-liberation`. Ni Snap ni Flatpak.
+
+Les tests `tests/agentic-office-selftest.sh` tournent dans `security-checks.yml`.

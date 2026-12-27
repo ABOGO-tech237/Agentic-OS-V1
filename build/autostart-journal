@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Observation du 5e boot. N'appelle ni lotb-probe ni lotc-probe.
+# Observation du 5e boot. N'appelle ni lotb-probe, ni lotc-probe, ni lotv2-probe.
 # Ne démarre, n'arrête, ne tue et ne relance pas emperor-ia-server.
 set -euo pipefail
 
@@ -10,6 +10,27 @@ emit() {
   fi
   # Sur une machine sans ttyS0, l'écriture ne doit pas faire échouer l'unité.
   printf '%s\n' "$1" | python3 -c 'import os,sys; fd=os.open("/dev/ttyS0", os.O_WRONLY|os.O_APPEND|os.O_NOCTTY); os.write(fd, sys.stdin.buffer.read()); os.close(fd)' || true
+}
+
+# Le boot noci n'a pas session-marker. Sans cette retenue, welcome / chat /
+# office s'ouvriraient avant la capture QEMU, 20 s après SESSION_MARKER.
+HOLD_DIR=/run/agentic-os
+HOLD_FILE=$HOLD_DIR/hold-autostart
+
+hold_autostart() {
+  if [[ "${AGENTIC_EMIT_STDOUT:-}" == 1 ]]; then
+    return 0
+  fi
+  mkdir -p "$HOLD_DIR"
+  : >"$HOLD_FILE"
+  chmod 644 "$HOLD_FILE"
+}
+
+release_autostart() {
+  if [[ "${AGENTIC_EMIT_STDOUT:-}" == 1 ]]; then
+    return 0
+  fi
+  rm -f "$HOLD_FILE"
 }
 
 session_ready() {
@@ -88,11 +109,11 @@ if [[ "${1:-}" == "--self-test" ]]; then
     echo "le journal agit sur emperor-ia" >&2
     exit 1
   fi
-  if printf '%s\n' "$runtime" | grep -E '/usr/local/sbin/agentic-os-lot[bc]-probe'; then
+  if printf '%s\n' "$runtime" | grep -E '/usr/local/sbin/agentic-os-lot(b|c|v2)-probe'; then
     echo "le journal appelle la sonde" >&2
     exit 1
   fi
-  for script in session-marker lotc-probe lotb-probe serial-marker; do
+  for script in session-marker lotc-probe lotb-probe lotv2-probe serial-marker; do
     if image_action_forbidden "$script_dir/$script"; then
       echo "un script de l'image arrête ou tue emperor-ia" >&2
       exit 1
@@ -129,13 +150,19 @@ if [[ "${1:-}" == "--self-test" ]]; then
     echo "health T60 absent : $out" >&2
     exit 1
   fi
-  if printf '%s\n' "$out" | grep -q 'LOTC_BEGIN\|LOTB_BEGIN'; then
+  if printf '%s\n' "$out" | grep -q 'LOTC_BEGIN\|LOTB_BEGIN\|LOTV2_BEGIN'; then
     echo "la sonde a été exécutée" >&2
+    exit 1
+  fi
+  if ! grep -q 'hold-autostart' "$0"; then
+    echo "retenue d'autostart noci absente" >&2
     exit 1
   fi
   echo "autostart-journal autotest ok"
   exit 0
 fi
+
+hold_autostart
 
 waited=0
 limit=1200
@@ -149,6 +176,7 @@ done
 if ! session_ready; then
   emit "AGENTIC_OS_CI_PROBE=skipped"
   emit "AGENTIC_OS_SESSION_ABSENT session non ouverte avant 1200 s"
+  release_autostart
   exit 0
 fi
 
@@ -187,4 +215,9 @@ fi
 emit "AGENTIC_OS_EMPEROR_IA_AUTOSTART_T60=$(service_state)"
 emit "AGENTIC_OS_EMPEROR_IA_HEALTH_T60=${health}"
 emit "AGENTIC_OS_SESSION_MARKER"
+# Le harnais capture 20 s après SESSION_MARKER.
+if [[ "${AGENTIC_AUTOSTART_READY:-}" != 1 ]]; then
+  sleep 30
+fi
+release_autostart
 exit 0
