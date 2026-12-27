@@ -11,6 +11,8 @@ chaque fichier, puis le fichier ISO est lu directement à ces positions.
   - un fichier listé est absent de l'ISO ;
   - une somme diffère ;
   - un fichier ordinaire de l'ISO n'est pas listé, hors exceptions.
+  Un fichier d'au moins 4 Gio est réparti en plusieurs sections ISO 9660
+  niveau 3 : les sections sont lues dans l'ordre et concaténées avant le MD5.
 
 Exceptions (peuvent ne pas être listés) :
   - /md5sum.txt : la liste ne peut pas se contenir elle-même ; l'ISO source
@@ -82,10 +84,10 @@ def run_xorriso(iso: Path, *args: str) -> str:
     return proc.stdout.decode("utf-8", "surrogateescape")
 
 
-def list_files(iso: Path) -> dict[str, tuple[int, int]]:
-    """Fichiers ordinaires de l'ISO : chemin -> (lba, taille)."""
+def list_files(iso: Path) -> dict[str, list[tuple[int, int]]]:
+    """Fichiers ordinaires de l'ISO : chemin -> sections (lba, taille)."""
     out = run_xorriso(iso, "-find", "/", "-type", "f", "-exec", "report_sections", "--")
-    files: dict[str, tuple[int, int]] = {}
+    sections: dict[str, dict[int, tuple[int, int]]] = {}
     for line in out.splitlines():
         if not line.startswith("File data lba:"):
             continue
@@ -93,14 +95,19 @@ def list_files(iso: Path) -> dict[str, tuple[int, int]]:
         if not m:
             raise CheckError(f"ligne xorriso illisible : {line!r}")
         xt, lba, blocks, size = (int(m.group(k)) for k in range(1, 5))
-        if xt != 0:
-            raise CheckError(f"fichier réparti sur plusieurs sections : {line!r}")
         path = unescape(m.group(5))
-        if path in files:
-            raise CheckError(f"chemin en double dans l'ISO : {path}")
-        files[path] = (lba, size)
-    if not files:
+        extents = sections.setdefault(path, {})
+        if xt in extents:
+            raise CheckError(f"section en double dans l'ISO : {path} xt={xt}")
+        extents[xt] = (lba, size)
+    if not sections:
         raise CheckError("aucun fichier ordinaire lu dans l'ISO")
+    files: dict[str, list[tuple[int, int]]] = {}
+    for path, extents in sections.items():
+        ordered = [extents[i] for i in range(len(extents))]
+        if len(ordered) != len(extents) or any(i not in extents for i in range(len(extents))):
+            raise CheckError(f"sections ISO non contiguës : {path}")
+        files[path] = ordered
     return files
 
 
@@ -112,16 +119,21 @@ def read_range(fh, lba: int, size: int) -> bytes:
     return data
 
 
-def md5_range(fh, lba: int, size: int) -> str:
-    fh.seek(lba * 2048)
+def read_file(fh, extents: list[tuple[int, int]]) -> bytes:
+    return b"".join(read_range(fh, lba, size) for lba, size in extents)
+
+
+def md5_extents(fh, extents: list[tuple[int, int]]) -> str:
     h = hashlib.md5()
-    remaining = size
-    while remaining:
-        chunk = fh.read(min(remaining, 4 * 1024 * 1024))
-        if not chunk:
-            raise CheckError("lecture tronquée dans l'ISO")
-        h.update(chunk)
-        remaining -= len(chunk)
+    for lba, size in extents:
+        fh.seek(lba * 2048)
+        remaining = size
+        while remaining:
+            chunk = fh.read(min(remaining, 4 * 1024 * 1024))
+            if not chunk:
+                raise CheckError("lecture tronquée dans l'ISO")
+            h.update(chunk)
+            remaining -= len(chunk)
     return h.hexdigest()
 
 
@@ -161,8 +173,7 @@ def check(iso: Path, md5_file: Path | None) -> int:
             else:
                 if MD5SUM not in files:
                     raise CheckError("md5sum.txt absent de l'ISO")
-                lba, size = files[MD5SUM]
-                raw = read_range(fh, lba, size)
+                raw = read_file(fh, files[MD5SUM])
                 origin = "md5sum.txt de l'ISO"
             if not raw.strip():
                 raise CheckError(f"{origin} est vide")
@@ -180,8 +191,7 @@ def check(iso: Path, md5_file: Path | None) -> int:
                 if path not in files:
                     errors.append(f"fichier listé absent de l'ISO : .{path}")
                     continue
-                lba, size = files[path]
-                actual = md5_range(fh, lba, size)
+                actual = md5_extents(fh, files[path])
                 if actual != listed[path]:
                     errors.append(
                         f"somme différente : .{path} "
@@ -250,8 +260,8 @@ def self_test() -> int:
 
         def make_iso() -> None:
             subprocess.run(
-                ["xorriso", "-as", "mkisofs", "-R", "-J", "-V", "ESSAI",
-                 "-o", str(iso), str(tree)],
+                ["xorriso", "-as", "mkisofs", "-R", "-J", "-iso-level", "3",
+                 "-V", "ESSAI", "-o", str(iso), str(tree)],
                 check=True, capture_output=True,
             )
 
@@ -303,6 +313,16 @@ def self_test() -> int:
         ext.write_text(good)
         expect("liste externe conforme", 0, check(iso, ext))
         expect("liste externe absente", 1, check(iso, t / "rien.txt"))
+
+        gros = tree / "casper/gros.bin"
+        with gros.open("wb") as handle:
+            handle.truncate(4 * 1024 * 1024 * 1024 + 4096)
+            handle.seek(4 * 1024 * 1024 * 1024)
+            handle.write(b"FIN!")
+        rebuild_list()
+        make_iso()
+        expect("fichier de plus de 4 Gio en plusieurs sections", 0, check(iso, None))
+        gros.unlink()
 
     print(f"check-iso-md5 autotest : {fails} échec(s)")
     return 1 if fails else 0
