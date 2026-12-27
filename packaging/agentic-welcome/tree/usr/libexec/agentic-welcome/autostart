@@ -1,0 +1,22 @@
+#!/bin/bash
+# Autostart du premier démarrage : laisse le bureau XFCE se peindre. GNU GPL v3.
+# La capture QEMU a lieu environ 20 s après xfce4-panel et xfdesktop.
+# Une fenêtre ouverte trop tôt masquerait le bureau live.
+set -euo pipefail
+
+wait_for_desktop() {
+  local i=0
+  while [[ "$i" -lt 30 ]]; do
+    if pgrep -x xfce4-panel >/dev/null 2>&1 && pgrep -x xfdesktop >/dev/null 2>&1; then
+      return 0
+    fi
+    i=$((i + 1))
+    sleep 1
+  done
+  return 0
+}
+
+# Même délai que l'intégration Agentic Chat : le harnais capture avant.
+sleep 75
+wait_for_desktop
+exec /usr/bin/agentic-welcome --autostart

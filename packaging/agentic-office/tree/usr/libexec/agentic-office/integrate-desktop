@@ -1,5 +1,6 @@
 #!/bin/bash
 # Épingle Agentic Docs, Sheets et Slides. GNU GPL v3.
+# L'autostart attend que le bureau XFCE soit peint avant de toucher au panel.
 set -euo pipefail
 
 MARKER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/agentic-office"
@@ -50,8 +51,26 @@ pin_one() {
   fi
 }
 
+wait_for_desktop() {
+  local i=0
+  while [[ "$i" -lt 30 ]]; do
+    if pgrep -x xfce4-panel >/dev/null 2>&1 && pgrep -x xfdesktop >/dev/null 2>&1; then
+      return 0
+    fi
+    i=$((i + 1))
+    sleep 1
+  done
+  return 0
+}
+
 if [[ "${1:-}" == "--force" ]]; then
   rm -f "$MARKER"
+fi
+
+if [[ "${1:-}" == "--autostart" ]]; then
+  # Laisse le harnais QEMU capturer le bureau avant toute retouche.
+  sleep 75
+  wait_for_desktop
 fi
 
 seed_profile

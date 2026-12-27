@@ -36,7 +36,8 @@ chmod 644 "$pkgroot/usr/share/doc/$name/copyright" \
 gzip -n -f "$pkgroot/usr/share/doc/$name/changelog.Debian"
 chmod 755 \
   "$pkgroot/usr/bin/agentic-welcome" \
-  "$pkgroot/usr/libexec/agentic-welcome/main.py"
+  "$pkgroot/usr/libexec/agentic-welcome/main.py" \
+  "$pkgroot/usr/libexec/agentic-welcome/autostart"
 
 python3 - "$pkgroot/usr/share/icons/hicolor" <<'PY'
 import struct, sys, zlib
@@ -96,6 +97,10 @@ if ! grep -q 'usr/share/applications/agentic-welcome.desktop$' <<<"$listing"; th
 fi
 if ! grep -q 'etc/xdg/autostart/agentic-welcome.desktop$' <<<"$listing"; then
   log "l'autostart agentic-welcome est absent du paquet"
+  exit 1
+fi
+if ! grep -q 'usr/libexec/agentic-welcome/autostart$' <<<"$listing"; then
+  log "le script d'autostart agentic-welcome est absent du paquet"
   exit 1
 fi
 if grep -Ei 'api[_-]?key|BEGIN (RSA |OPENSSH )?PRIVATE' <<<"$listing"; then

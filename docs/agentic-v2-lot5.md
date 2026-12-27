@@ -11,7 +11,7 @@
    - **Mode Hybride** : l'API traite les tâches exigeantes et la vision, le modèle local prend le relais hors-ligne.
 3. Écran de fin : `Super+Espace` (Agentic Chat), `Ctrl+Alt+Esc` (arrêt d'urgence Computer Use), suite Agentic Docs / Sheets / Slides, bouton « Ouvrir Agentic Chat ».
 
-Le marqueur `~/.config/agentic-os/onboarding-done` n'est écrit qu'à la fin du parcours. L'autostart `/etc/xdg/autostart/agentic-welcome.desktop` appelle `agentic-welcome --autostart`.
+Le marqueur `~/.config/agentic-os/onboarding-done` n'est écrit qu'à la fin du parcours. L'autostart `/etc/xdg/autostart/agentic-welcome.desktop` appelle `/usr/libexec/agentic-welcome/autostart`, qui attend 75 s et que `xfce4-panel` ainsi que `xfdesktop` tournent, puis lance `agentic-welcome --autostart`. Ce délai laisse la capture QEMU du bureau live se faire avant l'ouverture de l'assistant.
 
 Le profil par défaut de l'image reste `local` tant que l'assistant n'a pas été terminé, afin de conserver les preuves du lot C (`emperor-ia-server` actif).
 

@@ -540,7 +540,11 @@ test -x "$VROOT/merged/usr/bin/agentic-welcome"
 test -f "$VROOT/merged/usr/share/applications/agentic-welcome.desktop"
 test -f "$VROOT/merged/etc/xdg/autostart/agentic-welcome.desktop"
 test -f "$VROOT/merged/usr/share/icons/hicolor/scalable/apps/agentic-welcome.svg"
-grep -q 'agentic-welcome --autostart' "$VROOT/merged/etc/xdg/autostart/agentic-welcome.desktop"
+grep -q '/usr/libexec/agentic-welcome/autostart' "$VROOT/merged/etc/xdg/autostart/agentic-welcome.desktop"
+test -x "$VROOT/merged/usr/libexec/agentic-welcome/autostart"
+grep -q 'sleep 75' "$VROOT/merged/usr/libexec/agentic-welcome/autostart"
+test -x "$VROOT/merged/usr/libexec/agentic-office/merge-lo-profile"
+test -f "$VROOT/merged/usr/share/agentic-office/registrymodifications.xcu"
 model_report=$(bash "$SCRIPT_DIR/verify-installed-models.sh" "$VROOT/merged")
 log "vérification de la pile réussie"
 {

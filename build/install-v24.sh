@@ -69,6 +69,14 @@ if [[ ! -f "$ROOTFS/usr/share/applications/agentic-docs.desktop" ]]; then
   log "lanceur Agentic Docs absent"
   exit 1
 fi
+if [[ ! -x "$ROOTFS/usr/libexec/agentic-office/merge-lo-profile" ]]; then
+  log "merge-lo-profile absent"
+  exit 1
+fi
+if [[ ! -f "$ROOTFS/usr/share/agentic-office/registrymodifications.xcu" ]]; then
+  log "profil Agentic Office absent de /usr/share"
+  exit 1
+fi
 if [[ ! -f "$ROOTFS/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu" ]]; then
   log "profil LibreOffice skel absent"
   exit 1

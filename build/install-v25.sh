@@ -48,8 +48,16 @@ if [[ ! -f "$ROOTFS/etc/xdg/autostart/agentic-welcome.desktop" ]]; then
   log "autostart agentic-welcome absent"
   exit 1
 fi
-if ! grep -q 'agentic-welcome --autostart' "$ROOTFS/etc/xdg/autostart/agentic-welcome.desktop"; then
-  log "l'autostart n'appelle pas agentic-welcome --autostart"
+if ! grep -q '/usr/libexec/agentic-welcome/autostart' "$ROOTFS/etc/xdg/autostart/agentic-welcome.desktop"; then
+  log "l'autostart n'appelle pas le lanceur retardé agentic-welcome"
+  exit 1
+fi
+if [[ ! -x "$ROOTFS/usr/libexec/agentic-welcome/autostart" ]]; then
+  log "script d'autostart agentic-welcome absent"
+  exit 1
+fi
+if ! grep -q 'sleep 75' "$ROOTFS/usr/libexec/agentic-welcome/autostart"; then
+  log "l'autostart welcome n'attend pas la capture du bureau"
   exit 1
 fi
 if [[ ! -f "$ROOTFS/usr/share/icons/hicolor/scalable/apps/agentic-welcome.svg" ]]; then
