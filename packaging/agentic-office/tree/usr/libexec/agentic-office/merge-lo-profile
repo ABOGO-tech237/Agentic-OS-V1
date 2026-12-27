@@ -1,0 +1,62 @@
+#!/usr/bin/python3
+# Fusionne le profil Agentic Office dans un registrymodifications.xcu. GNU GPL v3.
+"""Ajoute les réglages Agentic sans écraser le profil Xubuntu déjà présent."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+OOR = "http://openoffice.org/2001/registry"
+ET.register_namespace("oor", OOR)
+ET.register_namespace("xs", "http://www.w3.org/2001/XMLSchema")
+ET.register_namespace("xsi", "http://www.w3.org/2001/XMLSchema-instance")
+
+
+def item_key(item: ET.Element) -> tuple[str, str]:
+    path = item.get(f"{{{OOR}}}path") or item.get("oor:path") or ""
+    prop = ""
+    for child in item:
+        if child.tag.endswith("prop"):
+            prop = child.get(f"{{{OOR}}}name") or child.get("oor:name") or ""
+            break
+    return path, prop
+
+
+def load_items(path: Path) -> ET.Element:
+    if path.is_file() and path.stat().st_size > 0:
+        return ET.parse(path).getroot()
+    root = ET.Element(f"{{{OOR}}}items")
+    return root
+
+
+def merge(overlay: Path, target: Path) -> None:
+    source = ET.parse(overlay).getroot()
+    dest = load_items(target)
+    existing = {item_key(item) for item in dest if item.tag.endswith("item")}
+    for item in source:
+        if not item.tag.endswith("item"):
+            continue
+        key = item_key(item)
+        if key in existing:
+            for current in list(dest):
+                if current.tag.endswith("item") and item_key(current) == key:
+                    dest.remove(current)
+        dest.append(item)
+        existing.add(key)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tree = ET.ElementTree(dest)
+    tree.write(target, encoding="UTF-8", xml_declaration=True)
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 3:
+        print("usage: merge-lo-profile OVERLAY TARGET", file=sys.stderr)
+        return 2
+    merge(Path(argv[1]), Path(argv[2]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

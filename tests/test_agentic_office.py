@@ -21,7 +21,7 @@ OFFICE = REPO / "packaging/agentic-office/extension/pythonpath"
 CONFIG = REPO / "packaging/agentic-core/tree/etc/agenticd/config.toml"
 PROFILE = (
     REPO
-    / "packaging/agentic-office/tree/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu"
+    / "packaging/agentic-office/tree/usr/share/agentic-office/registrymodifications.xcu"
 )
 XCD = REPO / "packaging/agentic-office/tree/etc/libreoffice/registry/agentic-office.xcd"
 FONTS = REPO / "packaging/agentic-office/tree/etc/fonts/conf.d/56-agentic-office-metric.conf"
@@ -88,6 +88,32 @@ class OfficeTests(unittest.TestCase):
             "ApplicationAppearance",
         ):
             self.assertIn(needle, text)
+
+    def test_merge_profile_keeps_existing_items(self) -> None:
+        merge = (
+            REPO
+            / "packaging/agentic-office/tree/usr/libexec/agentic-office/merge-lo-profile"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "registrymodifications.xcu"
+            target.write_text(
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<oor:items xmlns:oor="http://openoffice.org/2001/registry" '
+                'xmlns:xs="http://www.w3.org/2001/XMLSchema" '
+                'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">\n'
+                '<item oor:path="/org.openoffice.Office.Common/Misc">'
+                '<prop oor:name="SymbolStyle" oor:op="fuse"><value>elementary</value></prop>'
+                "</item>\n"
+                "</oor:items>\n",
+                encoding="utf-8",
+            )
+            import subprocess
+
+            subprocess.check_call([sys.executable, str(merge), str(PROFILE), str(target)])
+            text = target.read_text(encoding="utf-8")
+            self.assertIn("notebookbar.ui", text)
+            self.assertIn("MS Word 2007 XML", text)
+            self.assertNotIn("elementary", text)
 
     def test_system_xcd_and_fonts(self) -> None:
         ET.parse(XCD)
