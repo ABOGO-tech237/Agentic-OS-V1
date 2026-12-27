@@ -15,7 +15,7 @@ Les routes ajoutées au daemon pour ce client : renommage et suppression de conv
 
 ## Bureau XFCE
 
-Lanceur `Agentic Chat` / `Assistant Agentic OS`, icône ∞, catégorie `X-AgenticOS`. Au premier passage de session, `integrate-desktop` pose `Super+Espace` (`agentic-chat --toggle`) et épingle le lanceur sur le tableau de bord XFCE.
+Lanceur `Agentic Chat` / `Assistant Agentic OS`, icône ∞, catégorie `X-AgenticOS`. L'autostart `integrate-desktop --autostart` attend que XFCE soit peint, puis pose `Super+Espace` (`agentic-chat --toggle`) et épingle le lanceur sur le tableau de bord, de préférence dans un lanceur déjà présent.
 
 ## Paquet
 
