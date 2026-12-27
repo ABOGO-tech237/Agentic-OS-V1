@@ -38,9 +38,15 @@ server_present() {
   return 1
 }
 
+ufw_normalize() {
+  # ufw français sépare le libellé et « : » par une espace insécable.
+  printf '%s' "$1" | python3 -c 'import sys; sys.stdout.write(sys.stdin.read().replace("\u00a0", " ").replace("\u202f", " "))'
+}
+
 ufw_incoming_from_status() {
   # La session live v1 est en français : ufw répond « Par défaut ».
-  if printf '%s\n' "$1" | grep -Eq 'Default: deny \(incoming\)|Par défaut[[:space:]]*:[[:space:]]*deny \(incoming\)'; then
+  normalized=$(ufw_normalize "$1")
+  if printf '%s\n' "$normalized" | grep -Eq 'Default: deny \(incoming\)|Par défaut[[:space:]]*:[[:space:]]*deny \(incoming\)'; then
     printf '%s\n' deny
   else
     printf '%s\n' other
@@ -72,6 +78,11 @@ Par défaut : allow (incoming), allow (outgoing), deny (routed)")
     echo "un statut français sans deny a été lu comme deny" >&2
     exit 1
   fi
+  got=$(ufw_incoming_from_status "$(printf 'État\302\240: actif\nPar défaut\302\240: deny (incoming), allow (outgoing), deny (routed)')")
+  if [ "$got" != deny ]; then
+    echo "le statut ufw avec espace insécable n'a pas été reconnu" >&2
+    exit 1
+  fi
   echo "lotb-probe autotest ok"
   exit 0
 fi
@@ -84,7 +95,7 @@ status_text=""
 ufw_try=0
 while [ "$ufw_try" -lt 6 ]; do
   status_text=$(timeout 20 ufw status verbose 2>/dev/null || true)
-  if printf '%s\n' "$status_text" | grep -Eq 'Default:|Par défaut'; then
+  if printf '%s\n' "$(ufw_normalize "$status_text")" | grep -Eq 'Default:|Par défaut'; then
     break
   fi
   ufw_try=$((ufw_try + 1))
