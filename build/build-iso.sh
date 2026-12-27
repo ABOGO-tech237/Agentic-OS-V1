@@ -64,6 +64,7 @@ bash "$SCRIPT_DIR/package-emperor.sh" "$WORK/debs"
 bash "$SCRIPT_DIR/package-emperor-ia.sh" "$WORK/debs-ia"
 bash "$SCRIPT_DIR/package-agentic-core.sh" "$WORK/debs-v21"
 bash "$SCRIPT_DIR/package-agentic-chat.sh" "$WORK/debs-v22"
+bash "$SCRIPT_DIR/package-agentic-office.sh" "$WORK/debs-v24"
 
 EXTRACT="$WORK/extract"
 UPPER="$WORK/upper"
@@ -278,6 +279,7 @@ bash "$SCRIPT_DIR/chroot-customize.sh" "$ROOTFS" "$WORK/debs"
 bash "$SCRIPT_DIR/install-lotc.sh" "$ROOTFS" "$WORK/debs-ia/emperor-ia_0.3.0_all.deb"
 bash "$SCRIPT_DIR/install-v21.sh" "$ROOTFS" "$WORK/debs-v21/agentic-core_2.3.0_all.deb"
 bash "$SCRIPT_DIR/install-v22.sh" "$ROOTFS" "$WORK/debs-v22/agentic-chat_2.3.0_all.deb"
+bash "$SCRIPT_DIR/install-v24.sh" "$ROOTFS" "$WORK/debs-v24/agentic-office_2.4.0_all.deb"
 if [[ "$RELEASE_MODELS" == "1" ]]; then
   export AGENTIC_RELEASE_MODEL_CACHE=1
 fi
@@ -470,6 +472,15 @@ verify_pkg systemd-zram-generator
 verify_pkg agentic-chat
 verify_pkg gir1.2-gtk-4.0
 verify_pkg gir1.2-adw-1
+verify_pkg agentic-office
+verify_pkg libreoffice-writer
+verify_pkg libreoffice-calc
+verify_pkg libreoffice-impress
+verify_pkg libreoffice-l10n-fr
+verify_pkg python3-uno
+verify_pkg fonts-crosextra-carlito
+verify_pkg fonts-crosextra-caladea
+verify_pkg fonts-liberation
 snap_status=$(dpkg-query --admindir="$VROOT/merged/var/lib/dpkg" -W -f='${Status}' snapd 2>/dev/null || true)
 if [[ "$snap_status" == "install ok installed" || -e "$VROOT/merged/usr/bin/snap" || -d "$VROOT/merged/snap" ]]; then
   log "vérification : snapd encore visible (${snap_status:-fichier})"
@@ -510,6 +521,16 @@ test -x "$VROOT/merged/usr/bin/agentic-chat"
 test -f "$VROOT/merged/usr/share/applications/agentic-chat.desktop"
 test -f "$VROOT/merged/usr/share/icons/hicolor/scalable/apps/agentic-chat.svg"
 test -x "$VROOT/merged/usr/libexec/agentic-chat/integrate-desktop"
+test -x "$VROOT/merged/usr/bin/agentic-docs"
+test -x "$VROOT/merged/usr/bin/agentic-sheets"
+test -x "$VROOT/merged/usr/bin/agentic-slides"
+test -f "$VROOT/merged/usr/share/applications/agentic-docs.desktop"
+test -f "$VROOT/merged/usr/share/applications/agentic-sheets.desktop"
+test -f "$VROOT/merged/usr/share/applications/agentic-slides.desktop"
+test -f "$VROOT/merged/usr/share/agentic-office/agentic-office.oxt"
+test -f "$VROOT/merged/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu"
+test -f "$VROOT/merged/etc/fonts/conf.d/56-agentic-office-metric.conf"
+test -f "$VROOT/merged/usr/lib/libreoffice/share/template/common/agentic/rapport-structure.ott"
 model_report=$(bash "$SCRIPT_DIR/verify-installed-models.sh" "$VROOT/merged")
 log "vérification de la pile réussie"
 {
@@ -521,8 +542,8 @@ log "vérification de la pile réussie"
   echo "whiteouts=$WHITEOUT_COUNT"
 } >"$WORK/lotb-verify.txt"
 {
-  echo "lot=V2-2"
-  dpkg-query --admindir="$VROOT/merged/var/lib/dpkg" -W emperor-ia llama.cpp-tools agentic-core systemd-zram-generator agentic-chat
+  echo "lot=V2-4"
+  dpkg-query --admindir="$VROOT/merged/var/lib/dpkg" -W emperor-ia llama.cpp-tools agentic-core systemd-zram-generator agentic-chat agentic-office libreoffice-writer
   printf '%s\n' "$model_report"
 } >"$WORK/lotc-verify.txt"
 umount "$VROOT/merged"

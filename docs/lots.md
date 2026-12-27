@@ -339,4 +339,12 @@ Le moteur AT-SPI2 + captures X11 vit dans `agenticd`. `agentic-chat` expose les 
 
 Le détail est dans `docs/agentic-v2-lot3.md`. Les tests `tests/agentic-computer-selftest.sh` tournent dans `security-checks.yml`.
 
+## Lot V2-4 — suite bureautique Agentic Office
+
+Branche `cursor/lot-v2-4-agentic-office-ee5e`, empilée sur le lot V2-3 (PR #10), le lot V2-2 (PR #9) et le lot V2-1 (PR #8). ADR-013.
+
+Le paquet `agentic-office` 2.4.0 installe Agentic Docs, Agentic Sheets et Agentic Slides sur LibreOffice : ruban moderne, formats Microsoft Office, modèles français et extension `agentic-office.oxt` reliée au rôle `office` d'`agenticd`.
+
+Le détail est dans `docs/agentic-v2-lot4.md`. Les tests `tests/agentic-office-selftest.sh` tournent dans `security-checks.yml`.
+
 

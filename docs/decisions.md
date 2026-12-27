@@ -118,3 +118,12 @@ Conséquence : l'ISO installe `agentic-chat` 2.2.0. Le Computer Use, LibreOffice
 Le lot V2-3 ajoute le moteur Computer Use dans `agenticd` : arbre AT-SPI2, captures X11 masquées, actions `xdotool` / `wmctrl` / `xclip`, trois niveaux d'autonomie et arrêt d'urgence `Ctrl+Alt+Esc`. Le rôle `vision` observe, le rôle `chat` planifie. Aucun Snap ni Flatpak.
 
 Conséquence : l'ISO installe `agentic-core` 2.3.0 et `agentic-chat` 2.3.0. LibreOffice UNO et l'IDE restent dans les lots suivants.
+
+## ADR-013 — Suite Agentic Office, lot V2-4
+
+- Statut : accepté
+- Date : 2026-12-27
+
+Le lot V2-4 livre Agentic Docs, Agentic Sheets et Agentic Slides sur LibreOffice. Le profil active le ruban moderne, les formats OOXML et l'interface française. L'extension `agentic-office.oxt` relie Writer, Calc et Impress au rôle `office` d'`agenticd`. Aucun Snap ni Flatpak.
+
+Conséquence : l'ISO installe `agentic-office` 2.4.0. L'IDE reste dans un lot suivant.

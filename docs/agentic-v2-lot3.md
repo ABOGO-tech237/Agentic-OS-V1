@@ -30,4 +30,4 @@ Un cadre Braise et un bandeau apparaissent dès que l'agent contrôle l'écran. 
 
 ## Paquets
 
-`agentic-core` 2.3.0 et `agentic-chat` 2.3.0, Architecture all, GPL-3. Les tests `tests/agentic-computer-selftest.sh` tournent dans `security-checks.yml`.
+`agentic-core` 2.3.0 et `agentic-chat` 2.3.0, Architecture all, GPL-3. Les tests `tests/agentic-computer-selftest.sh` tournent dans `security-checks.yml`. La suite Agentic Office arrive au lot V2-4.

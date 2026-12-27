@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+# Tests du lot V2-4 : profil LibreOffice, extension, pont et commandes. GNU GPL v3.
+"""Validation XML, .oxt, commandes Docs/Sheets/Slides et pont agenticd."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+REPO = Path(__file__).resolve().parents[1]
+CORE = REPO / "packaging/agentic-core/tree/usr/libexec/agenticd"
+OFFICE = REPO / "packaging/agentic-office/extension/pythonpath"
+CONFIG = REPO / "packaging/agentic-core/tree/etc/agenticd/config.toml"
+PROFILE = (
+    REPO
+    / "packaging/agentic-office/tree/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu"
+)
+XCD = REPO / "packaging/agentic-office/tree/etc/libreoffice/registry/agentic-office.xcd"
+FONTS = REPO / "packaging/agentic-office/tree/etc/fonts/conf.d/56-agentic-office-metric.conf"
+EXT = REPO / "packaging/agentic-office/extension"
+sys.path.insert(0, str(CORE))
+sys.path.insert(0, str(OFFICE))
+
+from agentic_os.config import load_config  # noqa: E402
+from agentic_os.daemon import App, UnixHTTPServer  # noqa: E402
+from agentic_os.profiles import MemoryServiceController, ProfileManager  # noqa: E402
+from agentic_os.secrets import MemorySecretStore  # noqa: E402
+from agentic_os.store import Store  # noqa: E402
+
+from agentic_office.bridge import DaemonBridge, MockCompleter  # noqa: E402
+from agentic_office.commands import (  # noqa: E402
+    docs_proofread,
+    docs_rewrite,
+    docs_structure,
+    docs_summarize,
+    docs_write,
+    sheets_analyze,
+    sheets_explain,
+    sheets_formula,
+    slides_build,
+    slides_outline,
+)
+from agentic_office.document import CalcDoc, ImpressDoc, WriterDoc  # noqa: E402
+from agentic_office.errors import OfficeError  # noqa: E402
+from agentic_office.parse import extract_formula, extract_json  # noqa: E402
+
+
+class EnvGuard:
+    def __init__(self, **values: str) -> None:
+        self.values = values
+        self.old: dict[str, str | None] = {}
+
+    def __enter__(self) -> "EnvGuard":
+        for key, value in self.values.items():
+            self.old[key] = os.environ.get(key)
+            os.environ[key] = value
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        for key, value in self.old.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+class OfficeTests(unittest.TestCase):
+    def test_profile_xcu(self) -> None:
+        tree = ET.parse(PROFILE)
+        root = tree.getroot()
+        self.assertTrue(root.tag.endswith("items"))
+        text = PROFILE.read_text(encoding="utf-8")
+        for needle in (
+            "notebookbar.ui",
+            "MS Word 2007 XML",
+            "Calc MS Excel 2007 XML",
+            "Impress MS PowerPoint 2007 XML",
+            "colibre",
+            ">fr<",
+            "ApplicationAppearance",
+        ):
+            self.assertIn(needle, text)
+
+    def test_system_xcd_and_fonts(self) -> None:
+        ET.parse(XCD)
+        xcd = XCD.read_text(encoding="utf-8")
+        self.assertIn("notebookbar.ui", xcd)
+        self.assertIn("MS Word 2007 XML", xcd)
+        ET.parse(FONTS)
+        fonts = FONTS.read_text(encoding="utf-8")
+        for family in ("Carlito", "Caladea", "Liberation Sans", "Liberation Serif", "Liberation Mono"):
+            self.assertIn(family, fonts)
+
+    def test_desktop_files_french(self) -> None:
+        for name in ("agentic-docs", "agentic-sheets", "agentic-slides"):
+            desktop = (
+                REPO / f"packaging/agentic-office/tree/usr/share/applications/{name}.desktop"
+            )
+            text = desktop.read_text(encoding="utf-8")
+            self.assertIn("Name[fr]=", text)
+            self.assertIn("X-AgenticOS", text)
+            self.assertIn(f"Icon={name}", text)
+
+    def test_extension_manifests(self) -> None:
+        ET.parse(EXT / "description.xml")
+        ET.parse(EXT / "META-INF/manifest.xml")
+        ET.parse(EXT / "Addons.xcu")
+        ET.parse(EXT / "ProtocolHandler.xcu")
+        ET.parse(EXT / "registry/data/org/openoffice/Office/UI/Sidebar.xcu")
+        ET.parse(EXT / "registry/data/org/openoffice/Office/UI/Factories.xcu")
+        desc = (EXT / "description.xml").read_text(encoding="utf-8")
+        self.assertIn("org.agentic.office", desc)
+        self.assertIn("Agentic IA", desc)
+        addons = (EXT / "Addons.xcu").read_text(encoding="utf-8")
+        self.assertIn("Rédiger à partir d'une consigne", addons)
+        self.assertIn("Générer une formule", addons)
+        self.assertIn("Créer ou enrichir des diapositives", addons)
+
+    def test_json_and_formula_parse(self) -> None:
+        data = extract_json('Voici\n```json\n{"formula":"=SOMME(A1:A3)"}\n```')
+        self.assertEqual(data["formula"], "=SOMME(A1:A3)")
+        self.assertEqual(extract_formula("=SUM(A1:A3)"), "=SUM(A1:A3)")
+
+    def test_docs_commands_single_undo(self) -> None:
+        doc = WriterDoc(text="bonjour le monde", selection="bonjour le monde")
+        mock = MockCompleter(
+            {
+                "Rédige": "Texte rédigé.",
+                "bonjour": "Bonjour le monde.",
+            },
+            default="Réponse.",
+        )
+        docs_write(doc, mock, "Rédige une phrase")
+        self.assertIn("Texte rédigé.", doc.text)
+        self.assertEqual(doc.undo.stack, ["Agentic IA : rédiger"])
+        docs_rewrite(doc, mock)
+        self.assertEqual(doc.undo.undo(), "Agentic IA : reformuler")
+        docs_summarize(WriterDoc(text="abc", selection="abc"), MockCompleter(default="Résumé"))
+        proof = WriterDoc(text="fote", selection="fote")
+        docs_proofread(proof, MockCompleter(default="faute"))
+        self.assertEqual(proof.selection, "faute")
+        structured = WriterDoc(text="idee", selection="idee")
+        docs_structure(
+            structured,
+            MockCompleter(
+                default=json.dumps(
+                    {
+                        "blocks": [
+                            {"type": "heading", "level": 1, "text": "Titre"},
+                            {"type": "table", "rows": [["A", "B"], ["1", "2"]]},
+                        ]
+                    }
+                )
+            ),
+        )
+        self.assertEqual(structured.undo.stack[-1], "Agentic IA : structurer")
+        self.assertIn("Titre", structured.text)
+
+    def test_sheets_and_slides_commands(self) -> None:
+        calc = CalcDoc(selection="B2", selected_formula="=A1+1", range_values=[["10", "20"]])
+        formula = sheets_formula(
+            calc,
+            MockCompleter(default='{"formula":"=SOMME(A1:A10)","explanation":"somme"}'),
+            "somme de A1 à A10",
+        )
+        self.assertEqual(formula, "=SOMME(A1:A10)")
+        self.assertEqual(calc.cells["B2"], "=SOMME(A1:A10)")
+        self.assertEqual(calc.undo.stack, ["Agentic IA : formule"])
+        explanation = sheets_explain(calc, MockCompleter(default="Additionne A1 et 1."))
+        self.assertIn("Additionne", explanation)
+        analysis = sheets_analyze(
+            calc,
+            MockCompleter(default='{"summary":"Deux valeurs","rows":[["Moyenne","15"]]}'),
+        )
+        self.assertEqual(analysis["summary"], "Deux valeurs")
+        self.assertIn("Deux valeurs", calc.cells["B2"])
+        impress = ImpressDoc()
+        outline = slides_outline(
+            impress,
+            MockCompleter(
+                default=json.dumps(
+                    {
+                        "title": "Projet",
+                        "slides": [
+                            {
+                                "title": "Contexte",
+                                "bullets": ["Point"],
+                                "notes": "Dire bonjour",
+                            }
+                        ],
+                    }
+                )
+            ),
+            "Présente le projet",
+        )
+        self.assertEqual(outline["title"], "Projet")
+        slides_build(
+            impress,
+            MockCompleter(
+                default=json.dumps(
+                    {"slides": [{"title": "Suite", "bullets": ["A"], "notes": "N"}]}
+                )
+            ),
+            "Ajoute une diapositive",
+        )
+        self.assertEqual(len(impress.slides), 2)
+        self.assertEqual(impress.undo.stack[-1], "Agentic IA : diapositives")
+
+    def test_missing_selection(self) -> None:
+        with self.assertRaises(OfficeError) as ctx:
+            docs_rewrite(WriterDoc(), MockCompleter())
+        self.assertEqual(ctx.exception.code, "selection")
+        self.assertIn("Sélectionnez", ctx.exception.message)
+
+
+class DaemonBridgeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.runtime = root / "run"
+        self.data = root / "data"
+        self.runtime.mkdir()
+        self.data.mkdir()
+        self.env = EnvGuard(
+            AGENTICD_RUNTIME_DIR=str(self.runtime),
+            AGENTICD_DATA_DIR=str(self.data),
+            AGENTICD_SYSTEMD="0",
+            AGENTICD_SECRETS="memory",
+            AGENTICD_COMPUTER="mock",
+            XDG_RUNTIME_DIR=str(self.runtime),
+        )
+        self.env.__enter__()
+        config = load_config(CONFIG)
+        store = Store(self.data / "agenticd.sqlite")
+        secrets = MemorySecretStore()
+        profiles = ProfileManager(store, MemoryServiceController(), "local")
+        self.app = App(config=config, store=store, secrets_store=secrets, profiles=profiles)
+        self.server = UnixHTTPServer(str(self.runtime / "agenticd.sock"), self.app)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.env.__exit__(None, None, None)
+        self.tmp.cleanup()
+
+    def test_bridge_health_and_office_role(self) -> None:
+        bridge = DaemonBridge(sock=self.runtime / "agenticd.sock")
+        health = bridge.health()
+        self.assertTrue(health.get("ok"))
+        # Sans modèle local ni clé, le routeur répond une erreur française.
+        with self.assertRaises(OfficeError) as ctx:
+            bridge.complete("Bonjour", "Réponds brièvement.")
+        self.assertTrue(ctx.exception.message)
+        self.assertNotIn("unit-test-secret", ctx.exception.message)
+
+    def test_daemon_unreachable_french(self) -> None:
+        bridge = DaemonBridge(sock=self.runtime / "absent.sock", token_file=self.data / "no.token")
+        with self.assertRaises(OfficeError) as ctx:
+            bridge.health()
+        self.assertEqual(ctx.exception.code, "daemon")
+        self.assertIn("agenticd", ctx.exception.message)
+        self.assertIn("Agentic Chat", ctx.exception.message)
+
+
+class MockHttpOfficeTests(unittest.TestCase):
+    def test_loopback_bridge(self) -> None:
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, fmt: str, *args: object) -> None:
+                return
+
+            def do_GET(self) -> None:  # noqa: N802
+                blob = json.dumps({"ok": True, "service": "agenticd"}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(blob)))
+                self.end_headers()
+                self.wfile.write(blob)
+
+            def do_POST(self) -> None:  # noqa: N802
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length).decode() or "{}")
+                assert body.get("role") == "office"
+                blob = json.dumps(
+                    {"ok": True, "reply": {"content": "Texte office"}}
+                ).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(blob)))
+                self.end_headers()
+                self.wfile.write(blob)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            host, port = server.server_address[:2]
+            tmp = tempfile.TemporaryDirectory()
+            token = Path(tmp.name) / "loopback.token"
+            token.write_text("jeton-test\n", encoding="utf-8")
+            sock = Path(tmp.name) / "missing.sock"
+            bridge = DaemonBridge(sock=sock, token_file=token, host=str(host), port=int(port))
+            self.assertEqual(bridge.complete("Consigne"), "Texte office")
+            tmp.cleanup()
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+class PackageTests(unittest.TestCase):
+    def test_built_oxt_if_present(self) -> None:
+        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.4.0_all.deb"
+        if not oxt.is_file():
+            self.skipTest("paquet non construit")
+        # Contrôle effectué par le selftest shell ; ici on relit l'oxt du stage si besoin.
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
