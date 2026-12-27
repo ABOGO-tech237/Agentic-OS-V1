@@ -6,6 +6,12 @@ profile = "local"
 loopback_host = "127.0.0.1"
 loopback_port = 8090
 
+[computer]
+default_autonomy = "assiste"
+max_steps = 12
+screenshot_max_width = 1280
+screenshot_max_height = 800
+
 [providers.local]
 adapter = "local_llama"
 base_url = "http://127.0.0.1:8088/v1"

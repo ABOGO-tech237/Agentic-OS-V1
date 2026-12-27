@@ -12,8 +12,9 @@ Slice=agentic-agents.slice
 Nice=5
 NoNewPrivileges=yes
 PrivateTmp=yes
+BindPaths=-/tmp/.X11-unix
 RestrictAddressFamilies=AF_UNIX AF_INET
-MemoryMax=512M
+MemoryMax=768M
 
 [Install]
 WantedBy=default.target

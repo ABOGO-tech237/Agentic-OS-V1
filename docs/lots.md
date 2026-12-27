@@ -331,4 +331,12 @@ Le paquet `agentic-chat` 2.2.0 installe la fenêtre GTK4 + Libadwaita. Les conve
 
 Le détail est dans `docs/agentic-v2-lot2.md`. Les tests `tests/agentic-chat-selftest.sh` tournent dans `security-checks.yml`.
 
+## Lot V2-3 — Computer Use hybride
+
+Branche `cursor/lot-v2-3-computer-use-380a`, empilée sur le lot V2-2 (PR #9) et le lot V2-1 (PR #8). ADR-012.
+
+Le moteur AT-SPI2 + captures X11 vit dans `agenticd`. `agentic-chat` expose les trois niveaux d'autonomie, le journal en direct, le cadre Braise et l'arrêt `Ctrl+Alt+Esc`.
+
+Le détail est dans `docs/agentic-v2-lot3.md`. Les tests `tests/agentic-computer-selftest.sh` tournent dans `security-checks.yml`.
+
 

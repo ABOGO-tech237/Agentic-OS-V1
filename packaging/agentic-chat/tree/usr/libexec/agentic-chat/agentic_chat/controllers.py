@@ -22,6 +22,12 @@ ROLE_LABELS = {
     "office": "Bureautique",
     "code": "Code",
 }
+AUTONOMY_LEVELS = ("observation", "assiste", "autonome_borne")
+AUTONOMY_LABELS = {
+    "observation": "Observation (lecture seule)",
+    "assiste": "Assisté (validation des actions sensibles)",
+    "autonome_borne": "Autonome borné",
+}
 
 
 class DaemonAPI(Protocol):
@@ -44,6 +50,16 @@ class DaemonAPI(Protocol):
     def list_approvals(self, status: str | None = "pending") -> list[dict[str, Any]]: ...
     def decide_approval(self, pid: str, decision: str) -> dict[str, Any]: ...
     def health(self) -> dict[str, Any]: ...
+    def computer_status(self) -> dict[str, Any]: ...
+    def computer_start(
+        self,
+        prompt: str,
+        conversation_id: str | None = None,
+        autonomy: str = "assiste",
+        target: str = "screen",
+    ) -> dict[str, Any]: ...
+    def computer_stop(self, reason: str = "Arrêt demandé") -> dict[str, Any]: ...
+    def computer_autonomy(self, level: str) -> dict[str, Any]: ...
 
 
 class ConversationController:
@@ -59,6 +75,8 @@ class ConversationController:
         self.error = ""
         self.actions: list[dict[str, Any]] = []
         self.approvals: list[dict[str, Any]] = []
+        self.autonomy = "assiste"
+        self.computer: dict[str, Any] = {"running": False, "indicator": False}
 
     def refresh(self) -> list[dict[str, Any]]:
         self.conversations = self.client.list_conversations(self.query)
@@ -121,6 +139,40 @@ class ConversationController:
         decided = self.client.decide_approval(pid, "allow" if allow else "deny")
         self.refresh_journal()
         return decided
+
+    def refresh_computer(self) -> dict[str, Any]:
+        try:
+            self.computer = self.client.computer_status()
+        except ChatError:
+            self.computer = {"running": False, "indicator": False}
+        return self.computer
+
+    def set_autonomy(self, level: str) -> dict[str, Any]:
+        if level not in AUTONOMY_LEVELS:
+            raise ChatError(
+                "Niveau d'autonomie inconnu. Choisissez observation, assiste ou autonome_borne.",
+                code="autonomie",
+            )
+        data = self.client.computer_autonomy(level)
+        self.autonomy = str(data.get("autonomy") or level)
+        return data
+
+    def start_computer(self, prompt: str, target: str = "screen") -> dict[str, Any]:
+        text = (prompt or "").strip()
+        if not text:
+            raise ChatError("Décrivez la tâche à accomplir sur l'écran.", code="requete")
+        if not self.current_id:
+            self.create(text[:48] or "Computer Use")
+        data = self.client.computer_start(text, self.current_id, self.autonomy, target)
+        self.refresh_journal()
+        self.refresh_computer()
+        return data
+
+    def stop_computer(self, reason: str = "Arrêt demandé depuis le chat") -> dict[str, Any]:
+        data = self.client.computer_stop(reason)
+        self.refresh_journal()
+        self.refresh_computer()
+        return data
 
     def send(self, text: str, role: str = "chat") -> dict[str, Any]:
         prompt = (text or "").strip()

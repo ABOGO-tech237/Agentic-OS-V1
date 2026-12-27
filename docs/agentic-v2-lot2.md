@@ -8,7 +8,7 @@ Le client parle à `agenticd` par `$XDG_RUNTIME_DIR/agenticd.sock`, sinon par `1
 
 - barre latérale : conversations SQLite, création, renommage, suppression, recherche ;
 - fil : envoi, streaming SSE s'il est disponible, blocs de code avec Copier, pièces jointes texte et captures ;
-- journal d'actions et cartes Autoriser / Refuser, en préparation du lot V2-3 ;
+- journal d'actions et cartes Autoriser / Refuser, utilisés par le Computer Use du lot V2-3 ;
 - réglages : profils `api` / `local` / `hybrid`, fournisseur et modèle par rôle, clés API via le coffre-fort (`present` seulement, jamais la clé).
 
 Les routes ajoutées au daemon pour ce client : renommage et suppression de conversation, recherche `?q=`, `/v1/catalog`, `/v1/roles/<rôle>`, `/v1/actions`, `/v1/approvals`, et `POST /v1/chat` avec `"stream": true`.

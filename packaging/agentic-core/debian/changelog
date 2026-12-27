@@ -1,3 +1,10 @@
+agentic-core (2.3.0) resolute; urgency=medium
+
+  * Lot V2-3 : moteur Computer Use hybride AT-SPI2 + X11,
+    trois niveaux d'autonomie et arrêt d'urgence Ctrl+Alt+Esc.
+
+ -- Agentic OS <agentic-os@localhost>  Sun, 27 Dec 2026 04:00:00 +0000
+
 agentic-core (2.1.0) resolute; urgency=medium
 
   * Lot V2-1 : daemon agenticd, routeur multi-modèles, coffre-fort

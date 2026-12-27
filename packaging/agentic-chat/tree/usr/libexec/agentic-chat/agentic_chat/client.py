@@ -241,3 +241,34 @@ class DaemonClient:
     def decide_approval(self, pid: str, decision: str) -> dict[str, Any]:
         data = self.request("POST", f"/v1/approvals/{pid}", {"decision": decision})
         return dict(data.get("approval") or {})
+
+    def computer_status(self) -> dict[str, Any]:
+        return self.request("GET", "/v1/computer/status")
+
+    def computer_observe(self, target: str = "screen") -> dict[str, Any]:
+        data = self.request("POST", "/v1/computer/observe", {"target": target})
+        return dict(data.get("observation") or {})
+
+    def computer_start(
+        self,
+        prompt: str,
+        conversation_id: str | None = None,
+        autonomy: str = "assiste",
+        target: str = "screen",
+    ) -> dict[str, Any]:
+        return self.request(
+            "POST",
+            "/v1/computer/start",
+            {
+                "prompt": prompt,
+                "conversation_id": conversation_id,
+                "autonomy": autonomy,
+                "target": target,
+            },
+        )
+
+    def computer_stop(self, reason: str = "Arrêt demandé") -> dict[str, Any]:
+        return self.request("POST", "/v1/computer/stop", {"reason": reason})
+
+    def computer_autonomy(self, level: str) -> dict[str, Any]:
+        return self.request("PUT", "/v1/computer/autonomy", {"autonomy": level})

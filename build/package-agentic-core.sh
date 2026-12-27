@@ -16,7 +16,7 @@ require_cmd dpkg-deb find md5sum awk python3
 src="$REPO_ROOT/packaging/agentic-core"
 name=agentic-core
 version=$(awk -F': ' '/^Version: / {print $2; exit}' "$src/debian/control")
-if [[ "$version" != "2.1.0" ]]; then
+if [[ "$version" != "2.3.0" ]]; then
   log "version inattendue pour agentic-core : $version"
   exit 1
 fi
@@ -47,7 +47,10 @@ chmod 755 \
   "$pkgroot/usr/bin/agenticd" \
   "$pkgroot/usr/bin/agentic-router" \
   "$pkgroot/usr/bin/agentic-secret" \
-  "$pkgroot/usr/libexec/agenticd/main.py"
+  "$pkgroot/usr/bin/agentic-cu-stop" \
+  "$pkgroot/usr/libexec/agenticd/main.py" \
+  "$pkgroot/usr/libexec/agenticd/cu-indicator.py" \
+  "$pkgroot/usr/libexec/agenticd/install-cu-shortcut"
 mkdir -p "$pkgroot/usr/lib/systemd/user/default.target.wants"
 ln -sfn ../agenticd.service \
   "$pkgroot/usr/lib/systemd/user/default.target.wants/agenticd.service"
@@ -74,6 +77,14 @@ if ! grep -q 'usr/lib/systemd/user/agentic-agents.slice$' <<<"$listing"; then
 fi
 if ! grep -q 'etc/systemd/zram-generator.conf$' <<<"$listing"; then
   log "la configuration zram est absente du paquet"
+  exit 1
+fi
+if ! grep -q 'usr/bin/agentic-cu-stop$' <<<"$listing"; then
+  log "l'arrêt d'urgence Computer Use est absent du paquet"
+  exit 1
+fi
+if ! grep -q 'usr/libexec/agenticd/agentic_os/computer/engine.py$' <<<"$listing"; then
+  log "le moteur Computer Use est absent du paquet"
   exit 1
 fi
 if grep -Ei 'api[_-]?key|BEGIN (RSA |OPENSSH )?PRIVATE' <<<"$listing"; then

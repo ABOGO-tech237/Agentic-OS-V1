@@ -42,7 +42,7 @@ if ! chroot "$ROOTFS" test -x /usr/bin/agentic-chat; then
 fi
 ver_out=$(chroot "$ROOTFS" /usr/bin/agentic-chat --version)
 printf '%s\n' "$ver_out"
-if [[ "$ver_out" != "agentic-chat 2.2.0" ]]; then
+if [[ "$ver_out" != "agentic-chat 2.3.0" ]]; then
   log "version agentic-chat inattendue : $ver_out"
   exit 1
 fi
@@ -62,4 +62,8 @@ if ! grep -q 'Super' "$ROOTFS/usr/libexec/agentic-chat/integrate-desktop"; then
   log "le raccourci Super+Espace n'est pas configuré"
   exit 1
 fi
-log "application V2-2 installée"
+if ! grep -q 'Primary><Alt>Escape' "$ROOTFS/usr/libexec/agentic-chat/integrate-desktop"; then
+  log "le raccourci Ctrl+Alt+Esc n'est pas configuré"
+  exit 1
+fi
+log "application V2-2/V2-3 installée"

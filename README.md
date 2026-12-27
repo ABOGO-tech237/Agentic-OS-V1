@@ -17,10 +17,11 @@ Fournir un bureau reproductible et libre, capable de faire tourner des agents su
 ## Documentation
 
 - `docs/decisions.md` — décisions ADR-001 à ADR-011
-- `docs/lots.md` — lots A, A2, B, B2, C, B3, V2-1 et V2-2, liste à valider
+- `docs/lots.md` — lots A, A2, B, B2, C, B3, V2-1, V2-2 et V2-3, liste à valider
 - `docs/emperor-ia.md` — assistant local, sécurité, mémoire
 - `docs/agentic-v2-lot1.md` — daemon `agenticd`, routeur, coffre-fort, zram
 - `docs/agentic-v2-lot2.md` — application de chat GTK4 `agentic-chat`
+- `docs/agentic-v2-lot3.md` — Computer Use hybride AT-SPI2 + X11
 - `docs/licences-emperor.md` — licences de la couche Emperor
 
 ## Intégration continue

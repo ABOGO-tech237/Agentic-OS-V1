@@ -95,6 +95,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("serve")
     sub.add_parser("status")
     sub.add_parser("health")
+    sub.add_parser("computer-stop")
 
     profile = sub.add_parser("profile")
     profile.add_argument("action", choices=["get", "set"])
@@ -124,6 +125,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.cmd == "health":
             print(json.dumps(api("GET", "/health"), ensure_ascii=False))
+            return 0
+        if args.cmd == "computer-stop":
+            print(json.dumps(api("POST", "/v1/computer/stop", {"reason": "Ctrl+Alt+Esc"}), ensure_ascii=False))
             return 0
         if args.cmd == "status":
             print(json.dumps(api("GET", "/v1/status"), ensure_ascii=False, indent=2))

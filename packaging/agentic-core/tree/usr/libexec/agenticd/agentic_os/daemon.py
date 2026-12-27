@@ -19,6 +19,8 @@ from urllib.parse import parse_qs, urlparse
 
 from . import VERSION
 from .adapters import content_as_text
+from .computer.autonomy import DEFAULT_AUTONOMY, DEFAULT_MAX_STEPS, normalize_autonomy
+from .computer.engine import ComputerEngine
 from .config import ROLES, load_config, save_user_overlay
 from .errors import AgenticError
 from .paths import data_dir, db_path, socket_path, token_path
@@ -74,9 +76,20 @@ class App:
         self.profiles = profiles or ProfileManager(self.db, open_controller(), default_profile)
         self.router = Router(self.config, self.secrets)
         self.token = ensure_token(token_path())
+        computer_cfg = self.config.get("computer") or {}
+        self.computer = ComputerEngine(
+            store=self.db,
+            complete=self._complete_role,
+            profile_getter=lambda: self.profiles.profile,
+            max_steps=int(computer_cfg.get("max_steps") or DEFAULT_MAX_STEPS),
+            default_autonomy=str(computer_cfg.get("default_autonomy") or DEFAULT_AUTONOMY),
+        )
         self._lock = threading.Lock()
         self._worker_stop = threading.Event()
         self._worker = threading.Thread(target=self._work_loop, name="agenticd-tasks", daemon=True)
+
+    def _complete_role(self, role: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return self.router.complete(role, self.profiles.profile, payload)
 
     def start_worker(self) -> None:
         if not self._worker.is_alive():
@@ -110,6 +123,7 @@ class App:
             ),
             "conversations": len(self.db.list_conversations()),
             "tasks": len(self.db.list_tasks()),
+            "computer": self.computer.status(),
         }
 
     def handle(self, method: str, path: str, body: dict[str, Any] | None) -> tuple[int, dict[str, Any]]:
@@ -172,7 +186,25 @@ class App:
         if method == "POST" and route.startswith("/v1/approvals/"):
             pid = route.split("/")[-1]
             decided = self.db.decide_approval(pid, str(body.get("decision") or ""))
+            self.computer.notify_approval()
             return 200, {"ok": True, "approval": decided}
+        if method == "GET" and route == "/v1/computer":
+            return 200, {"ok": True, **self.computer.status()}
+        if method == "GET" and route == "/v1/computer/status":
+            return 200, {"ok": True, **self.computer.status()}
+        if method == "POST" and route == "/v1/computer/observe":
+            target = str(body.get("target") or "screen")
+            observation = self.computer.observe(target)
+            observation.pop("image_b64", None)
+            return 200, {"ok": True, "observation": redact_obj(observation)}
+        if method == "POST" and route == "/v1/computer/start":
+            return 202, {"ok": True, **self.computer.start(body)}
+        if method == "POST" and route == "/v1/computer/stop":
+            reason = str(body.get("reason") or "Arrêt d'urgence")
+            return 200, {"ok": True, **self.computer.stop(reason)}
+        if method == "PUT" and route == "/v1/computer/autonomy":
+            level = normalize_autonomy(str(body.get("autonomy") or body.get("level") or ""))
+            return 200, {"ok": True, **self.computer.set_autonomy(level)}
         if method == "GET" and route == "/v1/tasks":
             return 200, {"ok": True, "tasks": self.db.list_tasks()}
         if method == "POST" and route == "/v1/tasks":
@@ -564,9 +596,16 @@ class DaemonServer:
 
 
 def serve(config_path: Path | None = None) -> None:
+    import signal
+
     app = App(config=load_config(config_path) if config_path else None)
     app.apply_startup_profile()
     app.start_worker()
+
+    def _emergency(_signum: int, _frame: object) -> None:
+        app.computer.stop("Signal d'arrêt d'urgence")
+
+    signal.signal(signal.SIGUSR1, _emergency)
     sock = socket_path()
     sock.parent.mkdir(parents=True, exist_ok=True)
     unix = UnixHTTPServer(str(sock), app)
@@ -588,6 +627,7 @@ def serve(config_path: Path | None = None) -> None:
         pass
     finally:
         app.stop_worker()
+        app.computer.stop("Arrêt du daemon")
         unix.shutdown()
         unix.server_close()
         if loop is not None:

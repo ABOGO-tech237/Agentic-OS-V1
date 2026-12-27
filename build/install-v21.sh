@@ -30,7 +30,17 @@ apt-get install -y --no-install-recommends \
   python3-secretstorage \
   libsecret-1-0 \
   systemd-zram-generator \
-  gnome-keyring
+  gnome-keyring \
+  python3-pil \
+  python3-gi \
+  gir1.2-atspi-2.0 \
+  at-spi2-core \
+  xdotool \
+  wmctrl \
+  xclip \
+  scrot \
+  imagemagick \
+  xfconf
 apt-get install -y --no-install-recommends /tmp/agentic-core.deb
 rm -f /tmp/agentic-core.deb
 EOS
@@ -41,7 +51,7 @@ if ! chroot "$ROOTFS" test -x /usr/bin/agenticd; then
 fi
 ver_out=$(chroot "$ROOTFS" /usr/bin/agenticd --version)
 printf '%s\n' "$ver_out"
-if [[ "$ver_out" != "agenticd 2.1.0" ]]; then
+if [[ "$ver_out" != "agenticd 2.3.0" ]]; then
   log "version agenticd inattendue : $ver_out"
   exit 1
 fi
@@ -80,4 +90,12 @@ if [[ "$ia_enabled" != enabled ]]; then
   log "emperor-ia-server n'est plus activé : ${ia_enabled:-vide}"
   exit 1
 fi
-log "socle V2-1 installé"
+if ! chroot "$ROOTFS" test -x /usr/bin/agentic-cu-stop; then
+  log "agentic-cu-stop absent après installation"
+  exit 1
+fi
+if ! chroot "$ROOTFS" test -x /usr/bin/xdotool; then
+  log "xdotool absent après installation"
+  exit 1
+fi
+log "socle V2-1/V2-3 installé"

@@ -14,7 +14,7 @@ gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from .controllers import ConversationController, SettingsController
+from .controllers import AUTONOMY_LABELS, AUTONOMY_LEVELS, ConversationController, SettingsController
 from .errors import ChatError
 from .markdown import split_blocks
 from .settings import SettingsWindow
@@ -98,6 +98,14 @@ class ChatWindow(Adw.ApplicationWindow):
         self.error_banner.set_visible(False)
         box.append(self.error_banner)
 
+        self.cu_banner = Gtk.Label(
+            label="Agent en contrôle de l'écran — Ctrl+Alt+Esc pour arrêter",
+            xalign=0,
+        )
+        self.cu_banner.add_css_class("cu-banner")
+        self.cu_banner.set_visible(False)
+        box.append(self.cu_banner)
+
         scroller = Gtk.ScrolledWindow()
         scroller.set_vexpand(True)
         self.thread_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -149,7 +157,28 @@ class ChatWindow(Adw.ApplicationWindow):
         buttons.append(send_btn)
         row.append(buttons)
         composer.append(row)
+
+        cu_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        cu_label = Gtk.Label(label="Autonomie", xalign=0)
+        cu_label.add_css_class("muted")
+        self.autonomy_combo = Gtk.DropDown.new_from_strings(
+            [AUTONOMY_LABELS[level] for level in AUTONOMY_LEVELS]
+        )
+        self.autonomy_combo.set_selected(AUTONOMY_LEVELS.index("assiste"))
+        self.autonomy_combo.connect("notify::selected", self._on_autonomy)
+        act_btn = Gtk.Button(label="Agir sur l'écran")
+        act_btn.add_css_class("accent")
+        act_btn.connect("clicked", self._on_computer_start)
+        stop_btn = Gtk.Button(label="Arrêter")
+        stop_btn.add_css_class("deny")
+        stop_btn.connect("clicked", self._on_computer_stop)
+        cu_row.append(cu_label)
+        cu_row.append(self.autonomy_combo)
+        cu_row.append(act_btn)
+        cu_row.append(stop_btn)
+        composer.append(cu_row)
         box.append(composer)
+        GLib.timeout_add(500, self._poll_computer)
         return box
 
     def show_error(self, message: str) -> None:
@@ -169,6 +198,7 @@ class ChatWindow(Adw.ApplicationWindow):
         self._render_sidebar()
         self._render_thread()
         self._render_journal()
+        self._render_computer()
 
     def _render_sidebar(self) -> None:
         child = self.conv_list.get_first_child()
@@ -252,6 +282,57 @@ class ChatWindow(Adw.ApplicationWindow):
             self.journal_box.append(self._approval_card(approval))
         names = ", ".join(item.get("name") or "fichier" for item in self.conversations.attachments)
         self.attach_label.set_text(f"Pièces jointes : {names}" if names else "")
+        self._render_computer()
+
+    def _render_computer(self) -> None:
+        status = self.conversations.computer or {}
+        active = bool(status.get("running") or status.get("indicator"))
+        self.cu_banner.set_visible(active)
+        if active:
+            self.add_css_class("cu-active")
+        else:
+            self.remove_css_class("cu-active")
+
+    def _poll_computer(self) -> bool:
+        try:
+            self.conversations.refresh_computer()
+            if self.conversations.current_id:
+                self.conversations.refresh_journal()
+            self._render_computer()
+            if self.conversations.computer.get("running") or self.conversations.approvals:
+                self._render_journal()
+        except Exception:
+            pass
+        return True
+
+    def _on_autonomy(self, combo: Gtk.DropDown, _pspec: object) -> None:
+        index = int(combo.get_selected())
+        if index < 0 or index >= len(AUTONOMY_LEVELS):
+            return
+        try:
+            self.conversations.set_autonomy(AUTONOMY_LEVELS[index])
+            self.show_error("")
+        except ChatError as exc:
+            self.show_error(exc.message)
+
+    def _on_computer_start(self, *_args: object) -> None:
+        text = self._input_text()
+        try:
+            self.conversations.start_computer(text)
+            self.show_error("")
+        except ChatError as exc:
+            self.show_error(exc.message)
+        self._render_journal()
+        self._render_computer()
+
+    def _on_computer_stop(self, *_args: object) -> None:
+        try:
+            self.conversations.stop_computer()
+            self.show_error("")
+        except ChatError as exc:
+            self.show_error(exc.message)
+        self._render_journal()
+        self._render_computer()
 
     def _approval_card(self, approval: dict[str, Any]) -> Gtk.Widget:
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)

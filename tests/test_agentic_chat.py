@@ -170,6 +170,19 @@ class FakeClient:
         self.approvals[pid]["status"] = "allowed" if decision == "allow" else "denied"
         return dict(self.approvals[pid])
 
+    def computer_status(self) -> dict:
+        return {"ok": True, "running": False, "indicator": False, "autonomy": "assiste"}
+
+    def computer_start(self, prompt: str, conversation_id: str | None = None, autonomy: str = "assiste", target: str = "screen") -> dict:
+        self.actions.append({"label": "Computer Use démarré", "status": "running", "conversation_id": conversation_id})
+        return {"ok": True, "running": True, "prompt": prompt, "autonomy": autonomy, "target": target}
+
+    def computer_stop(self, reason: str = "Arrêt demandé") -> dict:
+        return {"ok": True, "running": False, "reason": reason}
+
+    def computer_autonomy(self, level: str) -> dict:
+        return {"ok": True, "autonomy": level}
+
 
 class MarkdownAndAttachTests(unittest.TestCase):
     def test_split_code_and_copy_source(self) -> None:
@@ -243,6 +256,14 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(len(self.conv.approvals), 1)
         decided = self.conv.decide("a1", True)
         self.assertEqual(decided["status"], "allowed")
+
+    def test_computer_autonomy_and_start(self) -> None:
+        self.conv.set_autonomy("observation")
+        self.assertEqual(self.conv.autonomy, "observation")
+        started = self.conv.start_computer("Ouvre le gestionnaire de fichiers")
+        self.assertTrue(started["running"])
+        stopped = self.conv.stop_computer()
+        self.assertFalse(stopped["running"])
 
 
 class DaemonClientIntegrationTests(unittest.TestCase):

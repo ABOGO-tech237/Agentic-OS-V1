@@ -17,6 +17,13 @@ apply_shortcut() {
   else
     xfconf-query -c xfce4-keyboard-shortcuts -p "$prop" -n -t string -s "$TOGGLE_CMD" || true
   fi
+  local stop_prop="/commands/custom/<Primary><Alt>Escape"
+  local stop_cmd="/usr/bin/agentic-cu-stop"
+  if xfconf-query -c xfce4-keyboard-shortcuts -p "$stop_prop" >/dev/null 2>&1; then
+    xfconf-query -c xfce4-keyboard-shortcuts -p "$stop_prop" -s "$stop_cmd" || true
+  else
+    xfconf-query -c xfce4-keyboard-shortcuts -p "$stop_prop" -n -t string -s "$stop_cmd" || true
+  fi
 }
 
 pin_panel() {

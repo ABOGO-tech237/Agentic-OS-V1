@@ -276,8 +276,8 @@ ln -sfn /etc/systemd/system/agentic-os-autostart-journal.service \
 log "couche Emperor, paquets et durcissement"
 bash "$SCRIPT_DIR/chroot-customize.sh" "$ROOTFS" "$WORK/debs"
 bash "$SCRIPT_DIR/install-lotc.sh" "$ROOTFS" "$WORK/debs-ia/emperor-ia_0.3.0_all.deb"
-bash "$SCRIPT_DIR/install-v21.sh" "$ROOTFS" "$WORK/debs-v21/agentic-core_2.1.0_all.deb"
-bash "$SCRIPT_DIR/install-v22.sh" "$ROOTFS" "$WORK/debs-v22/agentic-chat_2.2.0_all.deb"
+bash "$SCRIPT_DIR/install-v21.sh" "$ROOTFS" "$WORK/debs-v21/agentic-core_2.3.0_all.deb"
+bash "$SCRIPT_DIR/install-v22.sh" "$ROOTFS" "$WORK/debs-v22/agentic-chat_2.3.0_all.deb"
 if [[ "$RELEASE_MODELS" == "1" ]]; then
   export AGENTIC_RELEASE_MODEL_CACHE=1
 fi
@@ -504,6 +504,8 @@ test -f "$VROOT/merged/usr/lib/systemd/user/agentic-agents.slice"
 test -f "$VROOT/merged/etc/systemd/zram-generator.conf"
 grep -q 'compression-algorithm = zstd' "$VROOT/merged/etc/systemd/zram-generator.conf"
 grep -q 'zram-size = ram / 2' "$VROOT/merged/etc/systemd/zram-generator.conf"
+test -x "$VROOT/merged/usr/bin/agentic-cu-stop"
+test -x "$VROOT/merged/usr/bin/xdotool"
 test -x "$VROOT/merged/usr/bin/agentic-chat"
 test -f "$VROOT/merged/usr/share/applications/agentic-chat.desktop"
 test -f "$VROOT/merged/usr/share/icons/hicolor/scalable/apps/agentic-chat.svg"

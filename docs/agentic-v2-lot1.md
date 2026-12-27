@@ -1,6 +1,6 @@
 # Lot V2-1 — socle système et backend
 
-Daemon unifié, routeur multi-modèles, coffre-fort des clés API, tranche systemd et zram. Le chat GTK4 arrive au lot V2-2. Le Computer Use, LibreOffice UNO et l'IDE viendront ensuite. L'assistant `emperor-ia` 0.3.0 reste en place.
+Daemon unifié, routeur multi-modèles, coffre-fort des clés API, tranche systemd et zram. Le chat GTK4 arrive au lot V2-2. Le Computer Use arrive au lot V2-3. LibreOffice UNO et l'IDE viendront ensuite. L'assistant `emperor-ia` 0.3.0 reste en place.
 
 ## Daemon `agenticd`
 

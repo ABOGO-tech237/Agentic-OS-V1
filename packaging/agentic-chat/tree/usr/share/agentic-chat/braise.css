@@ -113,6 +113,20 @@ textview text {
   border-radius: 8px;
 }
 
+.cu-banner {
+  background-color: #1C1C22;
+  color: #ececf1;
+  border: 2px solid #FF2A35;
+  padding: 8px 10px;
+  margin: 8px 16px 0 16px;
+  border-radius: 8px;
+  font-weight: 700;
+}
+
+window.cu-active {
+  border: 3px solid #FF2A35;
+}
+
 .muted {
   color: #9a9aa3;
 }
