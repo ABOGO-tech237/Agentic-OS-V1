@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest:manifest xmlns:manifest="http://openoffice.org/2001/manifest">
+  <manifest:file-entry
+    manifest:media-type="application/vnd.sun.star.uno-component;type=Python"
+    manifest:full-path="agentic_office_addon.py"/>
+  <manifest:file-entry
+    manifest:media-type="application/vnd.sun.star.configuration-data"
+    manifest:full-path="Addons.xcu"/>
+  <manifest:file-entry
+    manifest:media-type="application/vnd.sun.star.configuration-data"
+    manifest:full-path="ProtocolHandler.xcu"/>
+  <manifest:file-entry
+    manifest:media-type="application/vnd.sun.star.configuration-data"
+    manifest:full-path="registry/data/org/openoffice/Office/UI/Factories.xcu"/>
+  <manifest:file-entry
+    manifest:media-type="application/vnd.sun.star.configuration-data"
+    manifest:full-path="registry/data/org/openoffice/Office/UI/Sidebar.xcu"/>
+  <manifest:file-entry
+    manifest:media-type="application/vnd.sun.star.package-bundle-description;locale=fr"
+    manifest:full-path="pkg-description-fr.txt"/>
+</manifest:manifest>

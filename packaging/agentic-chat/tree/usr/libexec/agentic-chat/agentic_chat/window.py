@@ -1,0 +1,537 @@
+# Fenêtre principale d'Agentic Chat. GNU GPL v3.
+"""Barre latérale, fil, journal, validations et compositeur."""
+
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+from typing import Any
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+gi.require_version("Gdk", "4.0")
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
+
+from .controllers import AUTONOMY_LABELS, AUTONOMY_LEVELS, ConversationController, SettingsController
+from .errors import ChatError
+from .markdown import split_blocks
+from .settings import SettingsWindow
+
+
+def _label(text: str, css: str | None = None, wrap: bool = True) -> Gtk.Label:
+    widget = Gtk.Label(label=text, xalign=0)
+    widget.set_wrap(wrap)
+    widget.set_selectable(True)
+    if css:
+        widget.add_css_class(css)
+    return widget
+
+
+class ChatWindow(Adw.ApplicationWindow):
+    def __init__(self, app: Adw.Application, conversations: ConversationController, settings: SettingsController) -> None:
+        super().__init__(application=app, title="Agentic Chat")
+        self.set_default_size(1100, 720)
+        self.set_size_request(960, 600)
+        self.conversations = conversations
+        self.settings = settings
+        self._busy = False
+
+        toolbar = Adw.ToolbarView()
+        header = Adw.HeaderBar()
+        header.set_title_widget(Adw.WindowTitle(title="Agentic Chat", subtitle="Assistant Agentic OS"))
+        new_btn = Gtk.Button(label="Nouvelle")
+        new_btn.connect("clicked", self._on_new)
+        header.pack_start(new_btn)
+        settings_btn = Gtk.Button(label="Réglages")
+        settings_btn.connect("clicked", self._on_settings)
+        header.pack_end(settings_btn)
+        toolbar.add_top_bar(header)
+
+        split = Adw.OverlaySplitView()
+        split.set_sidebar(self._build_sidebar())
+        split.set_content(self._build_thread())
+        split.set_min_sidebar_width(240)
+        split.set_max_sidebar_width(320)
+        toolbar.set_content(split)
+        self.set_content(toolbar)
+        self.refresh_all()
+
+    def _build_sidebar(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.add_css_class("sidebar")
+        box.set_margin_top(8)
+        box.set_margin_bottom(8)
+        box.set_margin_start(8)
+        box.set_margin_end(8)
+        title = Gtk.Label(label="Conversations", xalign=0)
+        title.add_css_class("sidebar-title")
+        box.append(title)
+        self.search = Gtk.SearchEntry()
+        self.search.set_placeholder_text("Rechercher")
+        self.search.connect("search-changed", self._on_search)
+        box.append(self.search)
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_vexpand(True)
+        self.conv_list = Gtk.ListBox()
+        self.conv_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.conv_list.connect("row-selected", self._on_select)
+        scroller.set_child(self.conv_list)
+        box.append(scroller)
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        rename_btn = Gtk.Button(label="Renommer")
+        rename_btn.connect("clicked", self._on_rename)
+        delete_btn = Gtk.Button(label="Supprimer")
+        delete_btn.connect("clicked", self._on_delete)
+        actions.append(rename_btn)
+        actions.append(delete_btn)
+        box.append(actions)
+        return box
+
+    def _build_thread(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        box.add_css_class("thread")
+        self.error_banner = Gtk.Label(label="", xalign=0)
+        self.error_banner.add_css_class("error-banner")
+        self.error_banner.set_wrap(True)
+        self.error_banner.set_visible(False)
+        box.append(self.error_banner)
+
+        self.cu_banner = Gtk.Label(
+            label="Agent en contrôle de l'écran — Ctrl+Alt+Esc pour arrêter",
+            xalign=0,
+        )
+        self.cu_banner.add_css_class("cu-banner")
+        self.cu_banner.set_visible(False)
+        box.append(self.cu_banner)
+
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_vexpand(True)
+        self.thread_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.thread_box.set_margin_top(12)
+        self.thread_box.set_margin_bottom(12)
+        self.thread_box.set_margin_start(16)
+        self.thread_box.set_margin_end(16)
+        scroller.set_child(self.thread_box)
+        box.append(scroller)
+
+        self.journal_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.journal_box.add_css_class("journal")
+        self.journal_box.set_margin_start(16)
+        self.journal_box.set_margin_end(16)
+        self.journal_box.set_margin_bottom(8)
+        box.append(self.journal_box)
+
+        composer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        composer.add_css_class("composer")
+        self.attach_label = Gtk.Label(label="", xalign=0)
+        self.attach_label.add_css_class("muted")
+        composer.append(self.attach_label)
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.input = Gtk.TextView()
+        self.input.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self.input.set_size_request(-1, 72)
+        self.input.set_top_margin(8)
+        self.input.set_bottom_margin(8)
+        self.input.set_left_margin(8)
+        self.input.set_right_margin(8)
+        input_scroll = Gtk.ScrolledWindow()
+        input_scroll.set_child(self.input)
+        input_scroll.set_hexpand(True)
+        input_scroll.set_min_content_height(80)
+        hint = Gtk.Label(label="Message", xalign=0)
+        hint.add_css_class("muted")
+        composer.append(hint)
+        row.append(input_scroll)
+        buttons = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        attach_btn = Gtk.Button(label="Joindre")
+        attach_btn.connect("clicked", self._on_attach)
+        shot_btn = Gtk.Button(label="Capture")
+        shot_btn.connect("clicked", self._on_screenshot)
+        send_btn = Gtk.Button(label="Envoyer")
+        send_btn.add_css_class("accent")
+        send_btn.connect("clicked", self._on_send)
+        buttons.append(attach_btn)
+        buttons.append(shot_btn)
+        buttons.append(send_btn)
+        row.append(buttons)
+        composer.append(row)
+
+        cu_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        cu_label = Gtk.Label(label="Autonomie", xalign=0)
+        cu_label.add_css_class("muted")
+        self.autonomy_combo = Gtk.DropDown.new_from_strings(
+            [AUTONOMY_LABELS[level] for level in AUTONOMY_LEVELS]
+        )
+        self.autonomy_combo.set_selected(AUTONOMY_LEVELS.index("assiste"))
+        self.autonomy_combo.connect("notify::selected", self._on_autonomy)
+        act_btn = Gtk.Button(label="Agir sur l'écran")
+        act_btn.add_css_class("accent")
+        act_btn.connect("clicked", self._on_computer_start)
+        stop_btn = Gtk.Button(label="Arrêter")
+        stop_btn.add_css_class("deny")
+        stop_btn.connect("clicked", self._on_computer_stop)
+        cu_row.append(cu_label)
+        cu_row.append(self.autonomy_combo)
+        cu_row.append(act_btn)
+        cu_row.append(stop_btn)
+        composer.append(cu_row)
+        box.append(composer)
+        GLib.timeout_add(500, self._poll_computer)
+        return box
+
+    def show_error(self, message: str) -> None:
+        self.error_banner.set_text(message)
+        self.error_banner.set_visible(bool(message))
+
+    def refresh_all(self) -> None:
+        try:
+            self.conversations.refresh()
+            if self.conversations.current_id:
+                self.conversations.open(self.conversations.current_id)
+            else:
+                self.conversations.refresh_journal()
+            self.show_error("")
+        except ChatError as exc:
+            self.show_error(exc.message)
+        self._render_sidebar()
+        self._render_thread()
+        self._render_journal()
+        self._render_computer()
+
+    def _render_sidebar(self) -> None:
+        child = self.conv_list.get_first_child()
+        while child is not None:
+            nxt = child.get_next_sibling()
+            self.conv_list.remove(child)
+            child = nxt
+        for conv in self.conversations.conversations:
+            row = Gtk.ListBoxRow()
+            row.conversation_id = conv["id"]  # type: ignore[attr-defined]
+            label = Gtk.Label(label=str(conv.get("title") or "Conversation"), xalign=0)
+            label.add_css_class("conversation-row")
+            row.set_child(label)
+            self.conv_list.append(row)
+            if conv["id"] == self.conversations.current_id:
+                self.conv_list.select_row(row)
+
+    def _clear_box(self, box: Gtk.Box) -> None:
+        child = box.get_first_child()
+        while child is not None:
+            nxt = child.get_next_sibling()
+            box.remove(child)
+            child = nxt
+
+    def _render_thread(self) -> None:
+        self._clear_box(self.thread_box)
+        if not self.conversations.messages:
+            empty = _label("Aucun message. Écrivez pour commencer.", "muted")
+            self.thread_box.append(empty)
+            return
+        for message in self.conversations.messages:
+            role = str(message.get("role") or "")
+            content = str(message.get("content") or "")
+            bubble = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            bubble.add_css_class("bubble-user" if role == "user" else "bubble-assistant")
+            who = "Vous" if role == "user" else "Assistant"
+            bubble.append(_label(who, "muted", wrap=False))
+            for block in split_blocks(content):
+                if block["type"] == "code":
+                    bubble.append(self._code_widget(block.get("language") or "", block["text"]))
+                else:
+                    bubble.append(_label(block["text"]))
+            self.thread_box.append(bubble)
+
+    def _code_widget(self, language: str, text: str) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        box.add_css_class("code-block")
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        caption = Gtk.Label(label=language or "code", xalign=0)
+        caption.add_css_class("muted")
+        caption.set_hexpand(True)
+        copy_btn = Gtk.Button(label="Copier")
+        copy_btn.connect("clicked", lambda *_: self._copy(text))
+        head.append(caption)
+        head.append(copy_btn)
+        box.append(head)
+        body = Gtk.Label(label=text, xalign=0)
+        body.set_selectable(True)
+        body.set_wrap(True)
+        box.append(body)
+        return box
+
+    def _copy(self, text: str) -> None:
+        display = Gdk.Display.get_default()
+        if display is None:
+            return
+        clipboard = display.get_clipboard()
+        clipboard.set(text)
+
+    def _render_journal(self) -> None:
+        self._clear_box(self.journal_box)
+        title = Gtk.Label(label="Journal d'actions", xalign=0)
+        title.add_css_class("muted")
+        self.journal_box.append(title)
+        if not self.conversations.actions:
+            self.journal_box.append(_label("Aucune action en cours.", "muted"))
+        for action in self.conversations.actions[:6]:
+            line = f"{action.get('label')} — {action.get('status')}"
+            self.journal_box.append(_label(line, "muted"))
+        for approval in self.conversations.approvals:
+            self.journal_box.append(self._approval_card(approval))
+        names = ", ".join(item.get("name") or "fichier" for item in self.conversations.attachments)
+        self.attach_label.set_text(f"Pièces jointes : {names}" if names else "")
+        self._render_computer()
+
+    def _render_computer(self) -> None:
+        status = self.conversations.computer or {}
+        active = bool(status.get("running") or status.get("indicator"))
+        self.cu_banner.set_visible(active)
+        if active:
+            self.add_css_class("cu-active")
+        else:
+            self.remove_css_class("cu-active")
+
+    def _poll_computer(self) -> bool:
+        try:
+            self.conversations.refresh_computer()
+            if self.conversations.current_id:
+                self.conversations.refresh_journal()
+            self._render_computer()
+            if self.conversations.computer.get("running") or self.conversations.approvals:
+                self._render_journal()
+        except Exception:
+            pass
+        return True
+
+    def _on_autonomy(self, combo: Gtk.DropDown, _pspec: object) -> None:
+        index = int(combo.get_selected())
+        if index < 0 or index >= len(AUTONOMY_LEVELS):
+            return
+        try:
+            self.conversations.set_autonomy(AUTONOMY_LEVELS[index])
+            self.show_error("")
+        except ChatError as exc:
+            self.show_error(exc.message)
+
+    def _on_computer_start(self, *_args: object) -> None:
+        text = self._input_text()
+        try:
+            self.conversations.start_computer(text)
+            self.show_error("")
+        except ChatError as exc:
+            self.show_error(exc.message)
+        self._render_journal()
+        self._render_computer()
+
+    def _on_computer_stop(self, *_args: object) -> None:
+        try:
+            self.conversations.stop_computer()
+            self.show_error("")
+        except ChatError as exc:
+            self.show_error(exc.message)
+        self._render_journal()
+        self._render_computer()
+
+    def _approval_card(self, approval: dict[str, Any]) -> Gtk.Widget:
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        card.add_css_class("approval-card")
+        card.append(_label("Validation requise"))
+        card.append(_label(str(approval.get("action") or "Action sensible")))
+        card.append(_label(str(approval.get("detail") or ""), "muted"))
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        allow = Gtk.Button(label="Autoriser")
+        allow.add_css_class("accent")
+        deny = Gtk.Button(label="Refuser")
+        deny.add_css_class("deny")
+        pid = str(approval.get("id"))
+        allow.connect("clicked", lambda *_: self._decide(pid, True))
+        deny.connect("clicked", lambda *_: self._decide(pid, False))
+        row.append(allow)
+        row.append(deny)
+        card.append(row)
+        return card
+
+    def _decide(self, pid: str, allow: bool) -> None:
+        try:
+            self.conversations.decide(pid, allow)
+            self.show_error("")
+        except ChatError as exc:
+            self.show_error(exc.message)
+        self._render_journal()
+
+    def _on_search(self, entry: Gtk.SearchEntry) -> None:
+        try:
+            self.conversations.search(entry.get_text())
+            self.show_error("")
+        except ChatError as exc:
+            self.show_error(exc.message)
+        self._render_sidebar()
+
+    def _on_select(self, _list: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
+        if row is None:
+            return
+        cid = getattr(row, "conversation_id", None)
+        if not cid:
+            return
+        try:
+            self.conversations.open(str(cid))
+            self.show_error("")
+        except ChatError as exc:
+            self.show_error(exc.message)
+        self._render_thread()
+        self._render_journal()
+
+    def _on_new(self, *_args: object) -> None:
+        try:
+            self.conversations.create()
+            self.show_error("")
+        except ChatError as exc:
+            self.show_error(exc.message)
+        self.refresh_all()
+
+    def _prompt_text(self, title: str, value: str, callback) -> None:
+        dialog = Adw.MessageDialog(transient_for=self, heading=title)
+        entry = Gtk.Entry()
+        entry.set_text(value)
+        dialog.set_extra_child(entry)
+        dialog.add_response("cancel", "Annuler")
+        dialog.add_response("ok", "Enregistrer")
+        dialog.set_default_response("ok")
+
+        def on_response(_dialog, response: str) -> None:
+            if response == "ok":
+                callback(entry.get_text())
+
+        dialog.connect("response", on_response)
+        dialog.present()
+
+    def _on_rename(self, *_args: object) -> None:
+        cid = self.conversations.current_id
+        if not cid:
+            self.show_error("Sélectionnez une conversation à renommer.")
+            return
+        current = ""
+        for conv in self.conversations.conversations:
+            if conv["id"] == cid:
+                current = str(conv.get("title") or "")
+        def apply(title: str) -> None:
+            try:
+                self.conversations.rename(cid, title)
+                self.show_error("")
+            except ChatError as exc:
+                self.show_error(exc.message)
+            self.refresh_all()
+        self._prompt_text("Renommer la conversation", current, apply)
+
+    def _on_delete(self, *_args: object) -> None:
+        cid = self.conversations.current_id
+        if not cid:
+            self.show_error("Sélectionnez une conversation à supprimer.")
+            return
+        dialog = Adw.MessageDialog(
+            transient_for=self,
+            heading="Supprimer la conversation ?",
+            body="Cette action retire le fil et ses messages.",
+        )
+        dialog.add_response("cancel", "Annuler")
+        dialog.add_response("delete", "Supprimer")
+        dialog.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
+
+        def on_response(_dialog, response: str) -> None:
+            if response != "delete":
+                return
+            try:
+                self.conversations.delete(cid)
+                self.show_error("")
+            except ChatError as exc:
+                self.show_error(exc.message)
+            self.refresh_all()
+
+        dialog.connect("response", on_response)
+        dialog.present()
+
+    def _input_text(self) -> str:
+        buf = self.input.get_buffer()
+        start, end = buf.get_bounds()
+        return buf.get_text(start, end, True)
+
+    def _on_send(self, *_args: object) -> None:
+        if self._busy:
+            return
+        text = self._input_text()
+        self._busy = True
+        self.show_error("")
+
+        def worker() -> None:
+            error = ""
+            try:
+                self.conversations.send(text)
+            except ChatError as exc:
+                error = exc.message
+            GLib.idle_add(self._after_send, error)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _after_send(self, error: str) -> bool:
+        self._busy = False
+        if error:
+            self.show_error(error)
+        else:
+            self.input.get_buffer().set_text("")
+        self.refresh_all()
+        return False
+
+    def _on_attach(self, *_args: object) -> None:
+        dialog = Gtk.FileDialog(title="Joindre un fichier")
+        dialog.open(self, None, self._attach_done)
+
+    def _attach_done(self, dialog: Gtk.FileDialog, result: Gio.AsyncResult) -> None:
+        try:
+            file = dialog.open_finish(result)
+        except GLib.Error:
+            return
+        path = file.get_path() if file is not None else None
+        if not path:
+            self.show_error("Impossible de lire le fichier choisi.")
+            return
+        try:
+            self.conversations.attach_path(Path(path))
+            self.show_error("")
+        except ChatError as exc:
+            self.show_error(exc.message)
+        self._render_journal()
+
+    def _on_screenshot(self, *_args: object) -> None:
+        dest = Path(GLib.get_tmp_dir()) / "agentic-chat-capture.png"
+        commands = [
+            ["xfce4-screenshooter", "-r", "-s", str(dest)],
+            ["gnome-screenshot", "-a", "-f", str(dest)],
+            ["import", str(dest)],
+        ]
+        last_error = "Aucun outil de capture n'est disponible."
+        for cmd in commands:
+            try:
+                proc = Gio.Subprocess.new(cmd, Gio.SubprocessFlags.NONE)
+                proc.wait(None)
+                if dest.is_file() and dest.stat().st_size > 0:
+                    self.conversations.attach_path(dest)
+                    self.show_error("")
+                    self._render_journal()
+                    return
+            except GLib.Error as exc:
+                last_error = str(exc)
+        self.show_error(
+            "La capture d'écran a échoué. Installez xfce4-screenshooter. " + last_error
+        )
+
+    def _on_settings(self, *_args: object) -> None:
+        win = SettingsWindow(self, self.settings)
+        win.present()
+
+    def toggle_visible(self) -> None:
+        if self.is_visible():
+            self.hide()
+        else:
+            self.present()

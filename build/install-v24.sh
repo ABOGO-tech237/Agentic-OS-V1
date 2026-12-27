@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Installe agentic-office et LibreOffice dans le chroot (lot V2-4).
+set -euo pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=common.sh
+source "$SCRIPT_DIR/common.sh"
+
+if [[ $# -ne 2 ]]; then
+  echo "usage: $0 ROOTFS DEB" >&2
+  exit 1
+fi
+
+ROOTFS=$1
+DEB=$2
+require_root
+require_cmd chroot apt-get dpkg-query
+
+if [[ ! -f "$DEB" ]]; then
+  log "paquet agentic-office introuvable : $DEB"
+  exit 1
+fi
+
+install -D -m 0644 "$DEB" "$ROOTFS/tmp/agentic-office.deb"
+log "installation d'agentic-office, LibreOffice et polices métriques"
+chroot "$ROOTFS" /bin/bash -s <<'EOS'
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 LC_ALL=C.UTF-8
+apt-get install -y --no-install-recommends \
+  libreoffice-writer \
+  libreoffice-calc \
+  libreoffice-impress \
+  libreoffice-l10n-fr \
+  libreoffice-style-colibre \
+  python3-uno \
+  fonts-crosextra-carlito \
+  fonts-crosextra-caladea \
+  fonts-liberation \
+  hunspell-fr \
+  hyphen-fr \
+  locales
+apt-get install -y --no-install-recommends /tmp/agentic-office.deb
+rm -f /tmp/agentic-office.deb
+if [[ -f /etc/locale.gen ]]; then
+  if grep -q '^# *fr_FR.UTF-8' /etc/locale.gen; then
+    sed -i 's/^# *fr_FR.UTF-8/fr_FR.UTF-8/' /etc/locale.gen
+  elif ! grep -q '^fr_FR.UTF-8' /etc/locale.gen; then
+    printf 'fr_FR.UTF-8 UTF-8\n' >> /etc/locale.gen
+  fi
+fi
+if command -v locale-gen >/dev/null 2>&1; then
+  locale-gen >/dev/null 2>&1 || true
+fi
+EOS
+
+if ! chroot "$ROOTFS" test -x /usr/bin/agentic-docs; then
+  log "agentic-docs absent après installation"
+  exit 1
+fi
+if ! chroot "$ROOTFS" test -x /usr/bin/soffice; then
+  log "LibreOffice absent après installation"
+  exit 1
+fi
+if [[ ! -f "$ROOTFS/usr/share/agentic-office/agentic-office.oxt" ]]; then
+  log "extension agentic-office.oxt absente"
+  exit 1
+fi
+if [[ ! -f "$ROOTFS/usr/share/applications/agentic-docs.desktop" ]]; then
+  log "lanceur Agentic Docs absent"
+  exit 1
+fi
+if [[ ! -f "$ROOTFS/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu" ]]; then
+  log "profil LibreOffice skel absent"
+  exit 1
+fi
+if ! grep -q 'notebookbar.ui' "$ROOTFS/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu"; then
+  log "le ruban moderne n'est pas activé"
+  exit 1
+fi
+if ! grep -q 'MS Word 2007 XML' "$ROOTFS/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu"; then
+  log "le format d'enregistrement .docx n'est pas configuré"
+  exit 1
+fi
+if [[ ! -f "$ROOTFS/etc/fonts/conf.d/56-agentic-office-metric.conf" ]]; then
+  log "règles fontconfig Agentic Office absentes"
+  exit 1
+fi
+if [[ ! -f "$ROOTFS/usr/lib/libreoffice/share/template/common/agentic/rapport-structure.ott" ]]; then
+  log "modèle de rapport absent"
+  exit 1
+fi
+log "suite V2-4 installée"

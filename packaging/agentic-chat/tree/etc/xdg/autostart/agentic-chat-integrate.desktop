@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Intégration Agentic Chat
+Name[fr]=Intégration Agentic Chat
+Comment=Raccourci Super+Espace et épingle du lanceur
+Comment[fr]=Raccourci Super+Espace et épingle du lanceur
+Exec=/usr/libexec/agentic-chat/integrate-desktop
+Icon=agentic-chat
+Terminal=false
+NoDisplay=true
+X-XFCE-Autostart-Override=true
+OnlyShowIn=XFCE;

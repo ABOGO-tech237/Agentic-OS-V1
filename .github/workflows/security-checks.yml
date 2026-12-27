@@ -116,7 +116,13 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends shellcheck
+          sudo apt-get install -y --no-install-recommends \
+            shellcheck xvfb python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
+            python3-pil gir1.2-atspi-2.0 at-spi2-core \
+            xdotool wmctrl xclip scrot imagemagick xfconf dbus-x11 \
+            libreoffice-writer libreoffice-calc libreoffice-impress \
+            libreoffice-l10n-fr python3-uno fonts-crosextra-carlito \
+            fonts-crosextra-caladea fonts-liberation unzip zip libxml2-utils
       - name: shellcheck sur les scripts suivis
         run: bash tests/static-security.sh shellcheck
       - name: Autotest de l'extracteur ESP
@@ -136,3 +142,7 @@ jobs:
           set -euo pipefail
           bash tests/lotc-smoke-selftest.sh
           bash tests/emperor-ia-selftest.sh
+          bash tests/agentic-core-selftest.sh
+          bash tests/agentic-chat-selftest.sh
+          bash tests/agentic-computer-selftest.sh
+          bash tests/agentic-office-selftest.sh

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Contrôles du lot V2-2 sans modèle distant et sans afficher de clé.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+python3 "$ROOT/tests/test_agentic_core.py"
+if [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]]; then
+  python3 "$ROOT/tests/test_agentic_chat.py"
+elif command -v xvfb-run >/dev/null 2>&1; then
+  xvfb-run -a python3 "$ROOT/tests/test_agentic_chat.py"
+else
+  python3 "$ROOT/tests/test_agentic_chat.py"
+fi
+bash "$ROOT/build/package-agentic-chat.sh" "$ROOT/out/debs-v22-selftest"
+test -f "$ROOT/out/debs-v22-selftest/agentic-chat_2.3.0_all.deb"
+python3 "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/main.py" --version
+desktop="$ROOT/packaging/agentic-chat/tree/usr/share/applications/agentic-chat.desktop"
+grep -q 'Name=Agentic Chat' "$desktop"
+grep -q 'Assistant Agentic OS' "$desktop"
+grep -q 'Icon=agentic-chat' "$desktop"
+grep -q 'Super>space' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
+grep -q 'Primary><Alt>Escape' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
+echo "agentic-chat-selftest ok"

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Intégration Agentic Office
+Name[fr]=Intégration Agentic Office
+Comment=Épingle Agentic Docs, Sheets et Slides sur le tableau de bord XFCE
+Comment[fr]=Épingle Agentic Docs, Sheets et Slides sur le tableau de bord XFCE
+Exec=/usr/libexec/agentic-office/integrate-desktop
+Icon=agentic-docs
+Terminal=false
+NoDisplay=true
+X-XFCE-Autostart=true
+OnlyShowIn=XFCE;

@@ -1,0 +1,64 @@
+#!/bin/bash
+# Épingle Agentic Docs, Sheets et Slides. GNU GPL v3.
+set -euo pipefail
+
+MARKER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/agentic-office"
+MARKER="$MARKER_DIR/desktop-integrated"
+PROFILE_SRC="/usr/share/agentic-office/registrymodifications.xcu"
+PROFILE_SKEL="/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu"
+PROFILE_DST="${XDG_CONFIG_HOME:-$HOME/.config}/libreoffice/4/user/registrymodifications.xcu"
+
+mkdir -p "$MARKER_DIR"
+
+seed_profile() {
+  local src="$PROFILE_SRC"
+  [[ -f "$PROFILE_SKEL" ]] && src="$PROFILE_SKEL"
+  [[ -f "$src" ]] || return 0
+  if [[ ! -f "$PROFILE_DST" ]]; then
+    mkdir -p "$(dirname "$PROFILE_DST")"
+    cp "$src" "$PROFILE_DST"
+  elif [[ -x /usr/libexec/agentic-office/merge-lo-profile && -f "$PROFILE_SRC" ]]; then
+    /usr/libexec/agentic-office/merge-lo-profile "$PROFILE_SRC" "$PROFILE_DST" || true
+  fi
+}
+
+pin_one() {
+  local desktop_name=$1
+  local desktop_src="/usr/share/applications/${desktop_name}"
+  command -v xfconf-query >/dev/null 2>&1 || return 0
+  [[ -f "$desktop_src" ]] || return 0
+  local panel_ids plugin_ids next_id launcher_dir
+  panel_ids=$(xfconf-query -c xfce4-panel -p /panels -l 2>/dev/null | awk -F/ '/panel-[0-9]+$/ {print $NF}' | head -n 1 || true)
+  if [[ -z "${panel_ids}" ]]; then
+    panel_ids="panel-1"
+  fi
+  plugin_ids=$(xfconf-query -c xfce4-panel -p "/panels/${panel_ids}/plugin-ids" 2>/dev/null || true)
+  if printf '%s\n' "$plugin_ids" | grep -q "$desktop_name"; then
+    return 0
+  fi
+  next_id=50
+  while xfconf-query -c xfce4-panel -p "/plugins/plugin-${next_id}" >/dev/null 2>&1; do
+    next_id=$((next_id + 1))
+  done
+  launcher_dir="${XDG_CONFIG_HOME:-$HOME/.config}/xfce4/panel/launcher-${next_id}"
+  mkdir -p "$launcher_dir"
+  cp "$desktop_src" "$launcher_dir/$desktop_name"
+  xfconf-query -c xfce4-panel -p "/plugins/plugin-${next_id}" -n -t string -s launcher || true
+  xfconf-query -c xfce4-panel -p "/plugins/plugin-${next_id}/items" -n -t string -a -s "$desktop_name" || true
+  if xfconf-query -c xfce4-panel -p "/panels/${panel_ids}/plugin-ids" >/dev/null 2>&1; then
+    xfconf-query -c xfce4-panel -p "/panels/${panel_ids}/plugin-ids" -t int -a -s "$next_id" || true
+  fi
+}
+
+if [[ "${1:-}" == "--force" ]]; then
+  rm -f "$MARKER"
+fi
+
+seed_profile
+if [[ ! -f "$MARKER" ]]; then
+  pin_one agentic-docs.desktop
+  pin_one agentic-sheets.desktop
+  pin_one agentic-slides.desktop
+  printf 'ok\n' >"$MARKER"
+fi
+exit 0

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Lance Agentic Sheets (Calc). GNU GPL v3.
+set -e
+export LANG="${AGENTIC_OFFICE_LANG:-fr_FR.UTF-8}"
+export LC_ALL="${LC_ALL:-$LANG}"
+exec /usr/bin/soffice --calc "$@"
