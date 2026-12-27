@@ -1,0 +1,19 @@
+[Unit]
+Description=Daemon Agentic OS (API locale, routeur, sessions)
+Documentation=file:///usr/share/doc/agentic-core/copyright
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/agenticd serve
+Restart=on-failure
+RestartSec=3
+Slice=agentic-agents.slice
+Nice=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+MemoryMax=512M
+
+[Install]
+WantedBy=default.target

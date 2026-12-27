@@ -1,0 +1,12 @@
+[Unit]
+Description=Tranche des agents Agentic OS
+Documentation=file:///usr/share/doc/agentic-core/copyright
+Before=slices.target
+
+[Slice]
+CPUAccounting=yes
+CPUWeight=50
+MemoryAccounting=yes
+MemoryHigh=768M
+MemoryMax=1G
+TasksMax=256

@@ -315,3 +315,12 @@ Les quatre boots qui ont `agentic.ci` et pas `agentic.noci` écrivent `AGENTIC_O
 - `flock` de `emperor-updater` ne voit pas un verrou apt pris autrement que par les fichiers sondés juste avant `apt-get`.
 - `MemoryMax=6.5G` n'est pas modifié. La RSS mesurée est d'environ 4,8 Gio et `MemAvailable` d'environ 4,2 Gio.
 
+## Lot V2-1 — socle système et backend
+
+Branche `cursor/lot-v2-1-agenticd-c36d`. ADR-010. Les preuves des lots B3 et C restent exigées. Le profil par défaut est `local` : `emperor-ia-server` reste activé.
+
+Le paquet `agentic-core` 2.1.0 installe `agenticd`, `agentic-router` et `agentic-secret`. Le daemon écoute `$XDG_RUNTIME_DIR/agenticd.sock` et `127.0.0.1:8090`. Les profils `api`, `local` et `hybrid` pilotent le modèle local. Les clés API vont dans libsecret. La tranche `agentic-agents.slice` et zram zstd à 50 % de la RAM bornent les agents sur 8 Go.
+
+Le détail est dans `docs/agentic-v2-lot1.md`. Les tests `tests/agentic-core-selftest.sh` tournent dans `security-checks.yml`, sans modèle et sans trousseau.
+
+

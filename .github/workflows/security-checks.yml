@@ -136,3 +136,4 @@ jobs:
           set -euo pipefail
           bash tests/lotc-smoke-selftest.sh
           bash tests/emperor-ia-selftest.sh
+          bash tests/agentic-core-selftest.sh

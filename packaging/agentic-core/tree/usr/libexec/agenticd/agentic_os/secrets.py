@@ -1,0 +1,164 @@
+# Coffre-fort des clés API. GNU GPL v3.
+"""Stockage des clés : libsecret, ou mémoire pour les tests."""
+
+from __future__ import annotations
+
+import os
+from typing import Protocol
+
+from .errors import AgenticError, missing_key_error
+from .redact import redact_text
+
+SCHEMA_NAME = "org.agentic.os.api"
+PROVIDER_RE_OK = set("abcdefghijklmnopqrstuvwxyz0123456789._-")
+
+
+class SecretStore(Protocol):
+    def set_key(self, provider: str, secret: str) -> None: ...
+    def get_key(self, provider: str) -> str | None: ...
+    def delete_key(self, provider: str) -> bool: ...
+    def has_key(self, provider: str) -> bool: ...
+
+
+def normalize_provider(provider: str) -> str:
+    name = (provider or "").strip().lower()
+    if not name or any(ch not in PROVIDER_RE_OK for ch in name) or len(name) > 64:
+        raise AgenticError(
+            "Nom de fournisseur refusé.",
+            code="fournisseur",
+        )
+    return name
+
+
+class MemorySecretStore:
+    """Backend injectable, sans trousseau, pour la CI."""
+
+    def __init__(self) -> None:
+        self._data: dict[str, str] = {}
+
+    def set_key(self, provider: str, secret: str) -> None:
+        name = normalize_provider(provider)
+        if not secret or not secret.strip():
+            raise AgenticError("La clé API est vide.", code="cle")
+        self._data[name] = secret.strip()
+
+    def get_key(self, provider: str) -> str | None:
+        return self._data.get(normalize_provider(provider))
+
+    def delete_key(self, provider: str) -> bool:
+        name = normalize_provider(provider)
+        return self._data.pop(name, None) is not None
+
+    def has_key(self, provider: str) -> bool:
+        return self.get_key(provider) is not None
+
+    def dump_for_test(self) -> dict[str, str]:
+        return dict(self._data)
+
+
+class LibsecretStore:
+    """Coffre-fort libsecret / Secret Service (GNOME Keyring)."""
+
+    def __init__(self, backend: object | None = None) -> None:
+        self._backend = backend
+
+    def _ss(self):
+        if self._backend is not None:
+            return self._backend
+        try:
+            import secretstorage
+        except ImportError as exc:
+            raise AgenticError(
+                "Le module python3-secretstorage est absent. "
+                "Le coffre-fort libsecret n'est pas disponible.",
+                code="coffre",
+                status=500,
+            ) from exc
+        try:
+            connection = secretstorage.dbus_init()
+            collection = secretstorage.get_default_collection(connection)
+        except Exception as exc:  # noqa: BLE001 — message français, sans secret
+            raise AgenticError(
+                "Le trousseau de session est indisponible. "
+                "Ouvrez une session XFCE avec GNOME Keyring.",
+                code="coffre",
+                status=503,
+            ) from exc
+        if collection.is_locked():
+            try:
+                collection.unlock()
+            except Exception as exc:  # noqa: BLE001
+                raise AgenticError(
+                    "Le trousseau est verrouillé.",
+                    code="coffre",
+                    status=503,
+                ) from exc
+        self._backend = (secretstorage, collection)
+        return self._backend
+
+    def _attrs(self, provider: str) -> dict[str, str]:
+        return {"xdg:schema": SCHEMA_NAME, "provider": provider}
+
+    def set_key(self, provider: str, secret: str) -> None:
+        name = normalize_provider(provider)
+        if not secret or not secret.strip():
+            raise AgenticError("La clé API est vide.", code="cle")
+        secretstorage, collection = self._ss()
+        collection.create_item(
+            f"Agentic OS — {name}",
+            self._attrs(name),
+            secret.strip(),
+            replace=True,
+        )
+
+    def get_key(self, provider: str) -> str | None:
+        name = normalize_provider(provider)
+        secretstorage, collection = self._ss()
+        for item in collection.search_items(self._attrs(name)):
+            value = item.get_secret()
+            if isinstance(value, bytes):
+                return value.decode("utf-8")
+            return str(value)
+        return None
+
+    def delete_key(self, provider: str) -> bool:
+        name = normalize_provider(provider)
+        _secretstorage, collection = self._ss()
+        found = False
+        for item in collection.search_items(self._attrs(name)):
+            item.delete()
+            found = True
+        return found
+
+    def has_key(self, provider: str) -> bool:
+        return self.get_key(provider) is not None
+
+
+def open_store(kind: str | None = None) -> SecretStore:
+    chosen = (kind or os.environ.get("AGENTICD_SECRETS") or "libsecret").lower()
+    if chosen == "memory":
+        return MemorySecretStore()
+    if chosen == "libsecret":
+        return LibsecretStore()
+    raise AgenticError(
+        f"Backend de coffre-fort inconnu : {chosen}.",
+        code="coffre",
+        status=500,
+    )
+
+
+def require_key(store: SecretStore, provider: str) -> str:
+    value = store.get_key(provider)
+    if not value:
+        raise missing_key_error(provider)
+    return value
+
+
+def status_payload(store: SecretStore, provider: str) -> dict[str, object]:
+    name = normalize_provider(provider)
+    present = store.has_key(name)
+    return {"provider": name, "present": present}
+
+
+def safe_log_fragment(text: str) -> str:
+    return redact_text(text)
