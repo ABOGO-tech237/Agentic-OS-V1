@@ -23,5 +23,7 @@ test -f "$ROOT/out/debs-v23-selftest/agentic-core_2.3.0_all.deb"
 test -f "$ROOT/out/debs-v23-selftest/agentic-chat_2.3.0_all.deb"
 python3 "$ROOT/packaging/agentic-core/tree/usr/libexec/agenticd/main.py" --version | grep -q 'agenticd 2.3.0'
 grep -q 'Primary><Alt>Escape' "$ROOT/packaging/agentic-core/tree/usr/libexec/agenticd/install-cu-shortcut"
+grep -q -- '--autostart' "$ROOT/packaging/agentic-core/tree/etc/xdg/autostart/agentic-cu-shortcut.desktop"
+grep -q 'sleep 75' "$ROOT/packaging/agentic-core/tree/usr/libexec/agenticd/install-cu-shortcut"
 grep -q 'computer-stop' "$ROOT/packaging/agentic-core/tree/usr/bin/agentic-cu-stop"
 echo "agentic-computer-selftest ok"

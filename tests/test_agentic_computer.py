@@ -393,7 +393,8 @@ class ShortcutAndPackagingTests(unittest.TestCase):
         self.assertIn("computer-stop", stop)
         self.assertIn("<Primary><Alt>Escape", install)
         self.assertIn("agentic-cu-stop", install)
-        self.assertIn("install-cu-shortcut", desktop)
+        self.assertIn("sleep 75", install)
+        self.assertIn("install-cu-shortcut --autostart", desktop)
         self.assertIn("<Primary><Alt>Escape", chat)
         service = (
             REPO / "packaging/agentic-core/tree/usr/lib/systemd/user/agenticd.service"

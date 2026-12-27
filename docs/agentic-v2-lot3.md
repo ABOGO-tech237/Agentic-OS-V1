@@ -26,7 +26,7 @@ Le journal d'actions de `agentic-chat` suit la boucle. L'audit structuré est da
 
 ## Sécurité visible
 
-Un cadre Braise et un bandeau apparaissent dès que l'agent contrôle l'écran. `Ctrl+Alt+Esc` appelle `/usr/bin/agentic-cu-stop`, qui coupe immédiatement la boucle dans `agenticd`.
+Un cadre Braise et un bandeau apparaissent dès que l'agent contrôle l'écran. `Ctrl+Alt+Esc` appelle `/usr/bin/agentic-cu-stop`, qui coupe immédiatement la boucle dans `agenticd`. L'autostart du raccourci attend 75 s, comme l'intégration Agentic Chat, pour laisser le bureau se peindre avant la capture QEMU.
 
 ## Paquets
 
