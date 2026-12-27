@@ -1,0 +1,4 @@
+#!/bin/bash
+# Client du routeur multi-modèles. GNU GPL v3.
+set -euo pipefail
+exec /usr/bin/python3 -I /usr/libexec/agenticd/main.py router "$@"

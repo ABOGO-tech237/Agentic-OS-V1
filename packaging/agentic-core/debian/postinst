@@ -1,0 +1,12 @@
+#!/bin/sh
+# Active le daemon utilisateur pour chaque compte, sans le démarrer
+# pendant l'installation (chroot sans session).
+set -e
+
+if [ "$1" = "configure" ]; then
+  mkdir -p /etc/systemd/user/default.target.wants
+  ln -sfn /usr/lib/systemd/user/agenticd.service \
+    /etc/systemd/user/default.target.wants/agenticd.service
+fi
+
+exit 0

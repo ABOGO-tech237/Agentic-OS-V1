@@ -1,0 +1,113 @@
+# Client HTTP minimal pour les adaptateurs. GNU GPL v3.
+"""Appels JSON. Les en-têtes d'authentification ne sont jamais journalisés."""
+
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+from collections.abc import Iterator
+from typing import Any
+
+from .errors import (
+    AgenticError,
+    auth_error,
+    network_error,
+    quota_error,
+    unavailable_error,
+)
+
+
+def request_json(
+    provider: str,
+    method: str,
+    url: str,
+    headers: dict[str, str],
+    body: dict[str, Any] | None,
+    timeout: float = 60.0,
+) -> dict[str, Any]:
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    req_headers = {"Accept": "application/json", **headers}
+    if data is not None:
+        req_headers.setdefault("Content-Type", "application/json")
+    request = urllib.request.Request(url, data=data, headers=req_headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read().decode("utf-8") or "{}"
+            parsed = json.loads(raw)
+            if not isinstance(parsed, dict):
+                raise AgenticError(
+                    f"Réponse inattendue du fournisseur {provider}.",
+                    code="reponse",
+                    status=502,
+                )
+            return parsed
+    except urllib.error.HTTPError as exc:
+        if exc.code in {401, 403}:
+            raise auth_error(provider) from exc
+        if exc.code == 429:
+            raise quota_error(provider) from exc
+        if exc.code >= 500:
+            raise unavailable_error(provider) from exc
+        raise AgenticError(
+            f"Le fournisseur {provider} a refusé la requête (HTTP {exc.code}).",
+            code="http",
+            status=502,
+        ) from exc
+    except urllib.error.URLError as exc:
+        raise network_error(provider) from exc
+    except TimeoutError as exc:
+        raise network_error(provider) from exc
+    except json.JSONDecodeError as exc:
+        raise AgenticError(
+            f"Réponse JSON illisible du fournisseur {provider}.",
+            code="reponse",
+            status=502,
+        ) from exc
+
+
+def request_sse(
+    provider: str,
+    url: str,
+    headers: dict[str, str],
+    body: dict[str, Any],
+    timeout: float = 120.0,
+) -> Iterator[str]:
+    """Lit un flux SSE et produit chaque charge utile `data:`."""
+    data = json.dumps(body).encode("utf-8")
+    req_headers = {
+        "Accept": "text/event-stream",
+        "Content-Type": "application/json",
+        **headers,
+    }
+    request = urllib.request.Request(url, data=data, headers=req_headers, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            while True:
+                raw = response.readline()
+                if not raw:
+                    break
+                line = raw.decode("utf-8", errors="replace").strip()
+                if not line or line.startswith(":"):
+                    continue
+                if line.startswith("data:"):
+                    payload = line[5:].strip()
+                    if payload == "[DONE]":
+                        break
+                    yield payload
+    except urllib.error.HTTPError as exc:
+        if exc.code in {401, 403}:
+            raise auth_error(provider) from exc
+        if exc.code == 429:
+            raise quota_error(provider) from exc
+        if exc.code >= 500:
+            raise unavailable_error(provider) from exc
+        raise AgenticError(
+            f"Le fournisseur {provider} a refusé la requête (HTTP {exc.code}).",
+            code="http",
+            status=502,
+        ) from exc
+    except urllib.error.URLError as exc:
+        raise network_error(provider) from exc
+    except TimeoutError as exc:
+        raise network_error(provider) from exc
