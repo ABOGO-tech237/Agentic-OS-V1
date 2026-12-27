@@ -1,0 +1,19 @@
+#!/bin/sh
+# Pose les formats OOXML par défaut avant le premier lancement de LibreOffice.
+# GNU GPL v3. N'écrase pas un format déjà présent dans le profil utilisateur.
+set -e
+PROFILE_SRC="/usr/share/agentic-office/registrymodifications.xcu"
+PROFILE_SKEL="/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu"
+PROFILE_DST="${XDG_CONFIG_HOME:-$HOME/.config}/libreoffice/4/user/registrymodifications.xcu"
+src="$PROFILE_SRC"
+[ -f "$PROFILE_SKEL" ] && src="$PROFILE_SKEL"
+[ -f "$src" ] || src="$PROFILE_SRC"
+[ -f "$src" ] || exit 0
+mkdir -p "$(dirname "$PROFILE_DST")"
+if [ ! -f "$PROFILE_DST" ]; then
+  cp "$src" "$PROFILE_DST"
+  exit 0
+fi
+if [ -x /usr/libexec/agentic-office/merge-lo-profile ]; then
+  /usr/libexec/agentic-office/merge-lo-profile --fill-missing "$src" "$PROFILE_DST" || true
+fi

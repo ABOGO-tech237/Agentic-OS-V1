@@ -23,18 +23,24 @@ class CommandRunner:
         timeout: float = 8.0,
         input_text: str | None = None,
         env: dict[str, str] | None = None,
+        detach_stdio: bool = False,
     ) -> subprocess.CompletedProcess[str]:
         merged = os.environ.copy()
         if env:
             merged.update(env)
+        # xclip se dédouble et le fils garde les tubes ouverts : communicate()
+        # n'atteint jamais la fin de fichier. On détache alors stdout/stderr.
+        stdout = subprocess.DEVNULL if detach_stdio else subprocess.PIPE
+        stderr = subprocess.DEVNULL if detach_stdio else subprocess.PIPE
         try:
             proc = subprocess.Popen(
                 list(cmd),
                 stdin=subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                stdout=stdout,
+                stderr=stderr,
                 text=True,
                 env=merged,
+                start_new_session=detach_stdio,
             )
         except FileNotFoundError as exc:
             raise AgenticError(
@@ -45,10 +51,13 @@ class CommandRunner:
         with self._lock:
             self._procs.append(proc)
         try:
-            stdout, stderr = proc.communicate(input=input_text, timeout=timeout)
+            stdout_text, stderr_text = proc.communicate(input=input_text, timeout=timeout)
         except subprocess.TimeoutExpired as exc:
             proc.kill()
-            proc.communicate()
+            try:
+                proc.communicate(timeout=1)
+            except subprocess.TimeoutExpired:
+                pass
             raise AgenticError(
                 f"L'outil {cmd[0]} a dépassé le délai.",
                 code="outil",
@@ -58,7 +67,9 @@ class CommandRunner:
             with self._lock:
                 if proc in self._procs:
                     self._procs.remove(proc)
-        return subprocess.CompletedProcess(list(cmd), proc.returncode, stdout, stderr)
+        return subprocess.CompletedProcess(
+            list(cmd), proc.returncode or 0, stdout_text or "", stderr_text or ""
+        )
 
     def kill_all(self) -> None:
         with self._lock:

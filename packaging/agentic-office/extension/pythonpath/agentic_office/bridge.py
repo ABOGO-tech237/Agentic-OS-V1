@@ -40,13 +40,28 @@ def token_path() -> Path:
     return data_dir() / "loopback.token"
 
 
+def loopback_port(default: int = 8090) -> int:
+    env = os.environ.get("AGENTICD_PORT")
+    if env:
+        return int(env)
+    path = runtime_dir() / "agenticd.port"
+    if path.is_file():
+        try:
+            value = int(path.read_text(encoding="utf-8").strip())
+        except ValueError:
+            return default
+        if 1 <= value <= 65535:
+            return value
+    return default
+
+
 class Completer(Protocol):
     def complete(self, prompt: str, system: str = "") -> str:
         ...
 
 
 class UnixHTTPConnection(http.client.HTTPConnection):
-    def __init__(self, path: str, timeout: float = 120.0) -> None:
+    def __init__(self, path: str, timeout: float = 360.0) -> None:
         super().__init__("localhost", timeout=timeout)
         self.unix_path = path
 
@@ -70,7 +85,7 @@ class DaemonBridge:
         self.sock = sock or socket_path()
         self.token_file = token_file or token_path()
         self.host = host
-        self.port = int(port or os.environ.get("AGENTICD_PORT", "8090"))
+        self.port = int(port or loopback_port())
 
     def _connect(self) -> tuple[http.client.HTTPConnection, dict[str, str]]:
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
@@ -81,7 +96,7 @@ class DaemonBridge:
         token = self.token_file.read_text(encoding="utf-8").strip()
         headers["Authorization"] = f"Bearer {token}"
         try:
-            conn = http.client.HTTPConnection(self.host, self.port, timeout=120)
+            conn = http.client.HTTPConnection(self.host, self.port, timeout=360)
             conn.connect()
         except OSError as exc:
             raise daemon_unreachable() from exc
@@ -103,7 +118,19 @@ class DaemonBridge:
             conn.close()
         except OfficeError:
             raise
+        except TimeoutError as exc:
+            raise OfficeError(
+                "Le daemon a dépassé le délai imparti. "
+                "Le modèle local peut être lent sur processeur seul.",
+                code="delai",
+            ) from exc
         except (OSError, http.client.HTTPException) as exc:
+            if isinstance(exc, TimeoutError) or "timed out" in str(exc).lower():
+                raise OfficeError(
+                    "Le daemon a dépassé le délai imparti. "
+                    "Le modèle local peut être lent sur processeur seul.",
+                    code="delai",
+                ) from exc
             raise network_error() from exc
         try:
             data = json.loads(raw)

@@ -23,6 +23,11 @@ listing=$(dpkg-deb -c "$ROOT/out/debs-v24-selftest/agentic-office_2.4.0_all.deb"
 grep -q 'usr/share/agentic-office/agentic-office.oxt$' <<<"$listing"
 grep -q 'usr/share/applications/agentic-docs.desktop$' <<<"$listing"
 grep -q 'panel-2' "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
+grep -q 'append_plugin_id' "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
+if grep -q 'plugin-ids" -t int -a -s "$next_id"' "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"; then
+  echo "integrate-desktop Office remplace encore la liste du dock" >&2
+  exit 1
+fi
 if grep -q 'sleep 75' "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"; then
   echo "l'intégration Office impose encore 75 s hors CI" >&2
   exit 1
@@ -30,6 +35,7 @@ fi
 grep -q 'usr/share/applications/agentic-sheets.desktop$' <<<"$listing"
 grep -q 'usr/share/applications/agentic-slides.desktop$' <<<"$listing"
 grep -q 'registrymodifications.xcu$' <<<"$listing"
+grep -q 'share/registry/data/zz-agentic-office.xcu$' <<<"$listing"
 grep -q '56-agentic-office-metric.conf$' <<<"$listing"
 grep -q 'rapport-structure.ott$' <<<"$listing"
 grep -q 'cv-moderne.ott$' <<<"$listing"
@@ -69,7 +75,9 @@ python3 "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/merge-lo
   "$stage/merged-profile.xcu"
 grep -q 'notebookbar.ui' "$stage/merged-profile.xcu"
 xmllint --noout "$ROOT/packaging/agentic-office/tree/etc/fonts/conf.d/56-agentic-office-metric.conf"
-xmllint --noout "$ROOT/packaging/agentic-office/tree/etc/libreoffice/registry/agentic-office.xcd"
+xmllint --noout "$ROOT/packaging/agentic-office/tree/etc/libreoffice/registry/zz-agentic-office.xcd"
+grep -q 'OfficeNotebookBar' "$ROOT/packaging/agentic-office/extension/Addons.xcu"
+grep -q 'fill-missing' "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
 
 if command -v soffice >/dev/null 2>&1 && python3 -c 'import uno' >/dev/null 2>&1; then
   run_gui python3 "$ROOT/tests/lo_headless_office.py"

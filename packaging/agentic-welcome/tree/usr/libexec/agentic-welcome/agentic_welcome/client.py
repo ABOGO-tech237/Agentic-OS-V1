@@ -40,6 +40,21 @@ def token_path() -> Path:
     return data_dir() / "loopback.token"
 
 
+def loopback_port(default: int = 8090) -> int:
+    env = os.environ.get("AGENTICD_PORT")
+    if env:
+        return int(env)
+    path = runtime_dir() / "agenticd.port"
+    if path.is_file():
+        try:
+            value = int(path.read_text(encoding="utf-8").strip())
+        except ValueError:
+            return default
+        if 1 <= value <= 65535:
+            return value
+    return default
+
+
 class UnixHTTPConnection(http.client.HTTPConnection):
     def __init__(self, path: str, timeout: float = 30.0) -> None:
         super().__init__("localhost", timeout=timeout)
@@ -63,7 +78,7 @@ class DaemonClient:
         self.sock = sock or socket_path()
         self.token_file = token_file or token_path()
         self.host = host
-        self.port = int(port or os.environ.get("AGENTICD_PORT", "8090"))
+        self.port = int(port or loopback_port())
 
     def _connect(self) -> tuple[http.client.HTTPConnection, dict[str, str]]:
         headers = {"Content-Type": "application/json", "Accept": "application/json"}

@@ -23,7 +23,7 @@ PROFILE = (
     REPO
     / "packaging/agentic-office/tree/usr/share/agentic-office/registrymodifications.xcu"
 )
-XCD = REPO / "packaging/agentic-office/tree/etc/libreoffice/registry/agentic-office.xcd"
+XCD = REPO / "packaging/agentic-office/tree/etc/libreoffice/registry/zz-agentic-office.xcd"
 FONTS = REPO / "packaging/agentic-office/tree/etc/fonts/conf.d/56-agentic-office-metric.conf"
 EXT = REPO / "packaging/agentic-office/extension"
 sys.path.insert(0, str(CORE))
@@ -115,6 +115,42 @@ class OfficeTests(unittest.TestCase):
             self.assertIn("MS Word 2007 XML", text)
             self.assertNotIn("elementary", text)
 
+    def test_fill_missing_keeps_user_save_format(self) -> None:
+        merge = (
+            REPO
+            / "packaging/agentic-office/tree/usr/libexec/agentic-office/merge-lo-profile"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "registrymodifications.xcu"
+            target.write_text(
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<oor:items xmlns:oor="http://openoffice.org/2001/registry" '
+                'xmlns:xs="http://www.w3.org/2001/XMLSchema" '
+                'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">\n'
+                '<item oor:path="/org.openoffice.Setup/Office/Factories/'
+                "org.openoffice.Setup:Factory['com.sun.star.text.TextDocument']\">"
+                '<prop oor:name="ooSetupFactoryDefaultFilter" oor:op="fuse">'
+                "<value>writer8</value></prop></item>\n"
+                "</oor:items>\n",
+                encoding="utf-8",
+            )
+            import subprocess
+
+            subprocess.check_call(
+                [
+                    sys.executable,
+                    str(merge),
+                    "--fill-missing",
+                    str(PROFILE),
+                    str(target),
+                ]
+            )
+            text = target.read_text(encoding="utf-8")
+            self.assertIn("writer8", text)
+            self.assertNotIn("MS Word 2007 XML", text)
+            self.assertIn("Calc MS Excel 2007 XML", text)
+            self.assertIn("notebookbar.ui", text)
+
     def test_system_xcd_and_fonts(self) -> None:
         ET.parse(XCD)
         xcd = XCD.read_text(encoding="utf-8")
@@ -149,6 +185,12 @@ class OfficeTests(unittest.TestCase):
         self.assertIn("Rédiger à partir d'une consigne", addons)
         self.assertIn("Générer une formule", addons)
         self.assertIn("Créer ou enrichir des diapositives", addons)
+        self.assertIn("OfficeNotebookBar", addons)
+        self.assertEqual(addons.count("org.agentic.office:settings"), 6)
+        sidebar = (EXT / "pythonpath/agentic_office/sidebar.py").read_text(encoding="utf-8")
+        self.assertIn("TOOLPANEL", sidebar)
+        self.assertIn("XUIElement", sidebar)
+        self.assertIn("XToolPanel", sidebar)
 
     def test_json_and_formula_parse(self) -> None:
         data = extract_json('Voici\n```json\n{"formula":"=SOMME(A1:A3)"}\n```')
@@ -348,6 +390,33 @@ class PackageTests(unittest.TestCase):
         if not oxt.is_file():
             self.skipTest("paquet non construit")
         # Contrôle effectué par le selftest shell ; ici on relit l'oxt du stage si besoin.
+
+
+class SidebarAndBridgeTests(unittest.TestCase):
+    def test_sidebar_buttons_are_filtered_by_application(self) -> None:
+        from agentic_office.sidebar import buttons_for
+
+        writer = [label for _cmd, label in buttons_for("writer")]
+        calc = [label for _cmd, label in buttons_for("calc")]
+        impress = [label for _cmd, label in buttons_for("impress")]
+        self.assertIn("Corriger", writer)
+        self.assertNotIn("Formule", writer)
+        self.assertIn("Formule", calc)
+        self.assertNotIn("Corriger", calc)
+        self.assertIn("Diapositives", impress)
+        self.assertEqual(writer.count("Réglages"), 1)
+        self.assertEqual(calc.count("Réglages"), 1)
+        self.assertEqual(impress.count("Réglages"), 1)
+
+    def test_bridge_reads_per_user_loopback_port(self) -> None:
+        from agentic_office.bridge import loopback_port
+
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = Path(tmp)
+            (runtime / "agenticd.port").write_text("18091\n", encoding="utf-8")
+            with EnvGuard(AGENTICD_RUNTIME_DIR=str(runtime), AGENTICD_PORT=""):
+                os.environ.pop("AGENTICD_PORT", None)
+                self.assertEqual(loopback_port(), 18091)
 
 
 if __name__ == "__main__":

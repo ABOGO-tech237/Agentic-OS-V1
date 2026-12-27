@@ -14,8 +14,19 @@ from .errors import (
     auth_error,
     network_error,
     quota_error,
+    timeout_error,
     unavailable_error,
 )
+
+
+def _is_timeout(exc: BaseException) -> bool:
+    if isinstance(exc, TimeoutError):
+        return True
+    reason = getattr(exc, "reason", None)
+    if isinstance(reason, TimeoutError):
+        return True
+    text = str(reason or exc).lower()
+    return "timed out" in text or "timeout" in text
 
 
 def request_json(
@@ -55,9 +66,11 @@ def request_json(
             status=502,
         ) from exc
     except urllib.error.URLError as exc:
+        if _is_timeout(exc):
+            raise timeout_error(provider) from exc
         raise network_error(provider) from exc
     except TimeoutError as exc:
-        raise network_error(provider) from exc
+        raise timeout_error(provider) from exc
     except json.JSONDecodeError as exc:
         raise AgenticError(
             f"Réponse JSON illisible du fournisseur {provider}.",
@@ -108,6 +121,8 @@ def request_sse(
             status=502,
         ) from exc
     except urllib.error.URLError as exc:
+        if _is_timeout(exc):
+            raise timeout_error(provider) from exc
         raise network_error(provider) from exc
     except TimeoutError as exc:
-        raise network_error(provider) from exc
+        raise timeout_error(provider) from exc

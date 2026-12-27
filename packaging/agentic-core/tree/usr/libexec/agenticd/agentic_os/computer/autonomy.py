@@ -142,7 +142,7 @@ class AutonomyController:
                 "reason": "Action destructrice : validation requise.",
                 "risk": risk,
             }
-        if self.level == "assiste" and risk == "sensitive":
+        if risk == "sensitive" and self.level in {"assiste", "autonome_borne"}:
             return {
                 "allow": True,
                 "execute": False,

@@ -214,9 +214,10 @@ class X11Actor:
             raise AgenticError("Le presse-papiers demandé est trop long.", code="action")
         _need("xclip")
         proc = self.runner.run(
-            ["xclip", "-selection", "clipboard"],
+            ["xclip", "-selection", "clipboard", "-i"],
             timeout=4,
             input_text=text,
+            detach_stdio=True,
         )
         if proc.returncode != 0:
             raise AgenticError("L'écriture du presse-papiers a échoué.", code="action")

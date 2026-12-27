@@ -652,5 +652,133 @@ class SystemdZramTests(unittest.TestCase):
         self.assertNotIn("sk-", config)
 
 
+class UserOverlayAndRuntimeTests(unittest.TestCase):
+    def test_partial_user_overlay_keeps_default_routing(self) -> None:
+        import agentic_os.config as config_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            user = root / "config" / "agenticd"
+            user.mkdir(parents=True)
+            (user / "config.toml").write_text(
+                '[daemon]\nprofile = "api"\n\n[roles.chat]\napi = ["mistral"]\n',
+                encoding="utf-8",
+            )
+            with EnvGuard(XDG_CONFIG_HOME=str(root / "config")):
+                old = config_mod.DEFAULT_CONFIG
+                config_mod.DEFAULT_CONFIG = CONFIG
+                try:
+                    data = config_mod.load_config()
+                finally:
+                    config_mod.DEFAULT_CONFIG = old
+            self.assertEqual(data["daemon"]["profile"], "api")
+            self.assertIn("local", data["providers"])
+            self.assertEqual(data["roles"]["chat"]["api"], ["mistral"])
+            self.assertEqual(data["roles"]["office"]["local"], ["local"])
+            self.assertTrue(data["roles"]["chat"]["local"])
+
+    def test_libsecret_serializes_concurrent_reads(self) -> None:
+        class Item:
+            def get_secret(self) -> bytes:
+                return b"sk-concurrent-test-key"
+
+        class Collection:
+            def __init__(self) -> None:
+                self.active = 0
+                self.max_active = 0
+                self.guard = threading.Lock()
+
+            def search_items(self, attrs):
+                with self.guard:
+                    self.active += 1
+                    self.max_active = max(self.max_active, self.active)
+                time.sleep(0.05)
+                with self.guard:
+                    self.active -= 1
+                return [Item()]
+
+        collection = Collection()
+        store = LibsecretStore(backend=(object(), collection))
+        errors: list[str] = []
+
+        def reader() -> None:
+            try:
+                if store.get_key("openai") != "sk-concurrent-test-key":
+                    errors.append("valeur")
+            except Exception as exc:  # noqa: BLE001
+                errors.append(str(exc))
+
+        threads = [threading.Thread(target=reader) for _ in range(6)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=3)
+        self.assertEqual(errors, [])
+        self.assertEqual(collection.max_active, 1)
+
+    def test_timeout_is_not_reported_as_network_outage(self) -> None:
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        from agentic_os.errors import AgenticError
+        from agentic_os.http_client import request_json
+
+        class Slow(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802
+                time.sleep(1.2)
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, fmt: str, *args: object) -> None:
+                return
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        host, port = server.server_address[:2]
+        try:
+            with self.assertRaises(AgenticError) as ctx:
+                request_json(
+                    "local",
+                    "POST",
+                    f"http://{host}:{port}/v1/chat/completions",
+                    {},
+                    {"messages": []},
+                    timeout=0.2,
+                )
+            self.assertEqual(ctx.exception.code, "delai")
+            self.assertIn("délai", ctx.exception.message)
+            self.assertNotIn("Réseau indisponible", ctx.exception.message)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_second_loopback_bind_gets_another_port(self) -> None:
+        from agentic_os.daemon import App, bind_loopback
+        from agentic_os.profiles import MemoryServiceController, ProfileManager
+        from agentic_os.secrets import MemorySecretStore
+        from agentic_os.store import Store
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = Store(root / "a.sqlite")
+            app = App(
+                config=load_config(CONFIG),
+                store=db,
+                secrets_store=MemorySecretStore(),
+                profiles=ProfileManager(db, MemoryServiceController(True), "local"),
+            )
+            first = bind_loopback("127.0.0.1", 0, app)
+            port = first.server_address[1]
+            second = bind_loopback("127.0.0.1", port, app)
+            try:
+                self.assertEqual(first.server_address[0], "127.0.0.1")
+                self.assertEqual(second.server_address[0], "127.0.0.1")
+                self.assertNotEqual(second.server_address[1], port)
+            finally:
+                first.server_close()
+                second.server_close()
+                db.close()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

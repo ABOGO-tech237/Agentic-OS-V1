@@ -15,7 +15,7 @@ from pathlib import Path
 from . import VERSION
 from .daemon import serve
 from .errors import AgenticError
-from .paths import socket_path, token_path
+from .paths import loopback_port, socket_path, token_path
 from .secrets import open_store, status_payload
 
 
@@ -38,7 +38,7 @@ def api(method: str, path: str, body: dict | None = None) -> dict:
         conn: http.client.HTTPConnection = UnixHTTPConnection(str(sock))
     else:
         token = token_path().read_text(encoding="utf-8").strip()
-        conn = http.client.HTTPConnection("127.0.0.1", int(os.environ.get("AGENTICD_PORT", "8090")))
+        conn = http.client.HTTPConnection("127.0.0.1", loopback_port())
         headers["Authorization"] = f"Bearer {token}"
     conn.request(method, path, body=payload, headers=headers)
     response = conn.getresponse()

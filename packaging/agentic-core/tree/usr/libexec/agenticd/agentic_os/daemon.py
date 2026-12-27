@@ -23,7 +23,7 @@ from .computer.autonomy import DEFAULT_AUTONOMY, DEFAULT_MAX_STEPS, normalize_au
 from .computer.engine import ComputerEngine
 from .config import ROLES, load_config, save_user_overlay
 from .errors import AgenticError
-from .paths import data_dir, db_path, socket_path, token_path
+from .paths import data_dir, db_path, port_path, socket_path, token_path
 from .profiles import ProfileManager, open_controller
 from .http_client import request_json
 from .redact import redact_obj, redact_text
@@ -681,12 +681,34 @@ class UnixHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
 class LoopbackHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     unix = False
+    allow_reuse_address = False
 
     def __init__(self, host: str, port: int, app: App) -> None:
         if host != "127.0.0.1":
             raise AgenticError("L'écoute loopback n'admet que 127.0.0.1.", code="config")
         self.app = app
         super().__init__((host, port), Handler)
+
+
+def bind_loopback(host: str, port: int, app: App) -> LoopbackHTTPServer:
+    """Écoute 127.0.0.1. Si le port demandé est pris, en choisit un libre.
+
+    Deux sessions simultanées ne peuvent pas partager 8090. Chaque daemon
+    publie son port dans `$XDG_RUNTIME_DIR/agenticd.port`, lisible seulement
+    par le même utilisateur.
+    """
+    try:
+        return LoopbackHTTPServer(host, port, app)
+    except OSError:
+        return LoopbackHTTPServer(host, 0, app)
+
+
+def write_port(port: int) -> Path:
+    path = port_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"{int(port)}\n", encoding="utf-8")
+    path.chmod(0o600)
+    return path
 
 
 class DaemonServer:
@@ -712,7 +734,8 @@ def serve(config_path: Path | None = None) -> None:
     port = int(app.config["daemon"]["loopback_port"])
     loop = None
     if os.environ.get("AGENTICD_LOOPBACK", "1") != "0":
-        loop = LoopbackHTTPServer(host, port, app)
+        loop = bind_loopback(host, port, app)
+        write_port(loop.server_address[1])
     threads = [
         threading.Thread(target=unix.serve_forever, name="agenticd-unix", daemon=True),
     ]

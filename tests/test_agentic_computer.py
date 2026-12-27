@@ -171,10 +171,15 @@ class AutonomyTests(unittest.TestCase):
     def test_autonome_borne_guardrails_and_ceiling(self) -> None:
         ctl = AutonomyController("autonome_borne", max_steps=2)
         blocked = ctl.decide({"type": "key", "keys": "alt+F4"}, 1)
-        allowed = ctl.decide({"type": "clipboard_write", "text": "ok"}, 1)
+        sensitive = ctl.decide({"type": "clipboard_write", "text": "ok"}, 1)
+        password = ctl.decide({"type": "type", "text": "secret"}, 1, password_target=True)
+        safe = ctl.decide({"type": "click", "x": 1, "y": 1}, 1)
         ceiling = ctl.decide({"type": "click", "x": 1, "y": 1}, 3)
         self.assertFalse(blocked["allow"])
-        self.assertTrue(allowed["execute"])
+        self.assertTrue(sensitive["approval"])
+        self.assertFalse(sensitive["execute"])
+        self.assertTrue(password["approval"])
+        self.assertTrue(safe["execute"])
         self.assertFalse(ceiling["allow"])
         self.assertEqual(classify({"type": "type", "text": "shutdown now"}), "destructive")
 
@@ -425,6 +430,24 @@ class XvfbLiveTests(unittest.TestCase):
                 actor = __import__("agentic_os.computer.actions", fromlist=["X11Actor"]).X11Actor()
                 result = actor.execute({"type": "move", "x": 5, "y": 5})
                 self.assertTrue(result["ok"])
+
+
+class ClipboardWriteTests(unittest.TestCase):
+    def test_xclip_write_returns_without_holding_pipes(self) -> None:
+        if not os.environ.get("DISPLAY"):
+            self.skipTest("DISPLAY absent")
+        if not __import__("shutil").which("xclip"):
+            self.skipTest("xclip absent")
+        from agentic_os.computer.actions import X11Actor
+
+        actor = X11Actor()
+        started = time.time()
+        result = actor.execute({"type": "clipboard_write", "text": "presse-papiers-agentic"})
+        elapsed = time.time() - started
+        self.assertTrue(result["ok"])
+        self.assertLess(elapsed, 3.0)
+        read = actor.execute({"type": "clipboard_read"})
+        self.assertIn("presse-papiers-agentic", read["text"])
 
 
 if __name__ == "__main__":

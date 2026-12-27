@@ -34,5 +34,24 @@ def token_path() -> Path:
     return data_dir() / "loopback.token"
 
 
+def port_path() -> Path:
+    return runtime_dir() / "agenticd.port"
+
+
+def loopback_port(default: int = 8090) -> int:
+    env = os.environ.get("AGENTICD_PORT")
+    if env:
+        return int(env)
+    path = port_path()
+    if path.is_file():
+        try:
+            value = int(path.read_text(encoding="utf-8").strip())
+        except ValueError:
+            return default
+        if 1 <= value <= 65535:
+            return value
+    return default
+
+
 def db_path() -> Path:
     return data_dir() / "agenticd.sqlite"

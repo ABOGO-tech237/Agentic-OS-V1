@@ -282,7 +282,7 @@ def write_icons(hicolor: Path, extension_icons: Path) -> None:
         for name, marker in mapping.items():
             (dest / name).write_bytes(png(size, size, marker))
     extension_icons.mkdir(parents=True, exist_ok=True)
-    (extension_icons / "agentic-office.png").write_bytes(png(64, 64, mark_office))
+    (extension_icons / "agentic-office.png").write_bytes(png(24, 24, mark_office))
 
 
 def build_oxt(extension_src: Path, dest: Path) -> None:

@@ -102,6 +102,80 @@
         </node>
       </node>
     </node>
+    <node oor:name="OfficeNotebookBar">
+      <node oor:name="org.agentic.office.nb.docs" oor:op="replace">
+        <prop oor:name="Title" oor:type="xs:string"><value xml:lang="fr">Agentic IA</value></prop>
+        <prop oor:name="Context" oor:type="xs:string"><value>com.sun.star.text.TextDocument</value></prop>
+        <node oor:name="NotebookBarItems">
+          <node oor:name="N1" oor:op="replace">
+            <prop oor:name="Title"><value xml:lang="fr">Rédiger</value></prop>
+            <prop oor:name="URL"><value>org.agentic.office:docs.write</value></prop>
+            <prop oor:name="Target"><value>_self</value></prop>
+            <prop oor:name="Context"><value>com.sun.star.text.TextDocument</value></prop>
+          </node>
+          <node oor:name="N2" oor:op="replace">
+            <prop oor:name="Title"><value xml:lang="fr">Corriger</value></prop>
+            <prop oor:name="URL"><value>org.agentic.office:docs.proofread</value></prop>
+            <prop oor:name="Target"><value>_self</value></prop>
+            <prop oor:name="Context"><value>com.sun.star.text.TextDocument</value></prop>
+          </node>
+          <node oor:name="N3" oor:op="replace">
+            <prop oor:name="Title"><value xml:lang="fr">Réglages</value></prop>
+            <prop oor:name="URL"><value>org.agentic.office:settings</value></prop>
+            <prop oor:name="Target"><value>_self</value></prop>
+            <prop oor:name="Context"><value>com.sun.star.text.TextDocument</value></prop>
+          </node>
+        </node>
+      </node>
+      <node oor:name="org.agentic.office.nb.sheets" oor:op="replace">
+        <prop oor:name="Title" oor:type="xs:string"><value xml:lang="fr">Agentic IA</value></prop>
+        <prop oor:name="Context" oor:type="xs:string"><value>com.sun.star.sheet.SpreadsheetDocument</value></prop>
+        <node oor:name="NotebookBarItems">
+          <node oor:name="N1" oor:op="replace">
+            <prop oor:name="Title"><value xml:lang="fr">Formule</value></prop>
+            <prop oor:name="URL"><value>org.agentic.office:sheets.formula</value></prop>
+            <prop oor:name="Target"><value>_self</value></prop>
+            <prop oor:name="Context"><value>com.sun.star.sheet.SpreadsheetDocument</value></prop>
+          </node>
+          <node oor:name="N2" oor:op="replace">
+            <prop oor:name="Title"><value xml:lang="fr">Analyser</value></prop>
+            <prop oor:name="URL"><value>org.agentic.office:sheets.analyze</value></prop>
+            <prop oor:name="Target"><value>_self</value></prop>
+            <prop oor:name="Context"><value>com.sun.star.sheet.SpreadsheetDocument</value></prop>
+          </node>
+          <node oor:name="N3" oor:op="replace">
+            <prop oor:name="Title"><value xml:lang="fr">Réglages</value></prop>
+            <prop oor:name="URL"><value>org.agentic.office:settings</value></prop>
+            <prop oor:name="Target"><value>_self</value></prop>
+            <prop oor:name="Context"><value>com.sun.star.sheet.SpreadsheetDocument</value></prop>
+          </node>
+        </node>
+      </node>
+      <node oor:name="org.agentic.office.nb.slides" oor:op="replace">
+        <prop oor:name="Title" oor:type="xs:string"><value xml:lang="fr">Agentic IA</value></prop>
+        <prop oor:name="Context" oor:type="xs:string"><value>com.sun.star.presentation.PresentationDocument</value></prop>
+        <node oor:name="NotebookBarItems">
+          <node oor:name="N1" oor:op="replace">
+            <prop oor:name="Title"><value xml:lang="fr">Plan</value></prop>
+            <prop oor:name="URL"><value>org.agentic.office:slides.outline</value></prop>
+            <prop oor:name="Target"><value>_self</value></prop>
+            <prop oor:name="Context"><value>com.sun.star.presentation.PresentationDocument</value></prop>
+          </node>
+          <node oor:name="N2" oor:op="replace">
+            <prop oor:name="Title"><value xml:lang="fr">Diapositives</value></prop>
+            <prop oor:name="URL"><value>org.agentic.office:slides.build</value></prop>
+            <prop oor:name="Target"><value>_self</value></prop>
+            <prop oor:name="Context"><value>com.sun.star.presentation.PresentationDocument</value></prop>
+          </node>
+          <node oor:name="N3" oor:op="replace">
+            <prop oor:name="Title"><value xml:lang="fr">Réglages</value></prop>
+            <prop oor:name="URL"><value>org.agentic.office:settings</value></prop>
+            <prop oor:name="Target"><value>_self</value></prop>
+            <prop oor:name="Context"><value>com.sun.star.presentation.PresentationDocument</value></prop>
+          </node>
+        </node>
+      </node>
+    </node>
     <node oor:name="OfficeToolBar">
       <node oor:name="org.agentic.office.toolbar.docs" oor:op="replace">
         <prop oor:name="Title"><value xml:lang="fr">Agentic IA</value></prop>

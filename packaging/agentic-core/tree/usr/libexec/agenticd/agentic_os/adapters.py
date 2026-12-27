@@ -319,6 +319,7 @@ class LocalLlamaAdapter(Adapter):
             _join_url(str(spec["base_url"]), "/chat/completions"),
             headers,
             body,
+            timeout=300.0,
         )
         try:
             content = data["choices"][0]["message"]["content"]
@@ -364,6 +365,7 @@ class LocalLlamaAdapter(Adapter):
             _join_url(str(spec["base_url"]), "/chat/completions"),
             headers,
             body,
+            timeout=300.0,
         ):
             try:
                 data = json.loads(raw)

@@ -21,6 +21,8 @@ if [ "$1" = "configure" ]; then
   if command -v unopkg >/dev/null 2>&1 && [ -f /usr/share/agentic-office/agentic-office.oxt ]; then
     unopkg add --shared --force /usr/share/agentic-office/agentic-office.oxt >/dev/null 2>&1 || true
   fi
+  # Ancien nom chargé avant writer.xcd / calc.xcd / impress.xcd, donc écrasé.
+  rm -f /etc/libreoffice/registry/agentic-office.xcd
 fi
 
 exit 0

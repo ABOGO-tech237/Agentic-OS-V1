@@ -194,17 +194,18 @@ def save_user_overlay(overlay: dict[str, Any]) -> Path:
 
 
 def load_config(path: Path | None = None) -> dict[str, Any]:
-    chosen = path
-    if chosen is None:
-        env = os.environ.get("AGENTICD_CONFIG")
-        if env:
-            chosen = Path(env)
-        elif user_config_path().is_file():
-            chosen = user_config_path()
-        else:
-            chosen = DEFAULT_CONFIG
-    data = load_toml(chosen)
+    """Charge la config système, puis fusionne l'overlay utilisateur s'il existe.
+
+    Un fichier ``~/.config/agenticd/config.toml`` partiel (profil, modèle d'un
+    rôle) ne doit jamais remplacer `/etc/agenticd/config.toml` : les ordres de
+    routage et les fournisseurs par défaut restent en place.
+    """
+    if path is not None:
+        return validate(load_toml(path))
+    env = os.environ.get("AGENTICD_CONFIG")
+    base = Path(env) if env else DEFAULT_CONFIG
+    data = load_toml(base)
     user = user_config_path()
-    if path is None and user.is_file() and chosen != user:
+    if user.is_file() and user.resolve() != base.resolve():
         data = merge(data, load_toml(user))
     return validate(data)

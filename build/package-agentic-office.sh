@@ -59,7 +59,8 @@ chmod 755 \
   "$pkgroot/usr/bin/agentic-sheets" \
   "$pkgroot/usr/bin/agentic-slides" \
   "$pkgroot/usr/libexec/agentic-office/integrate-desktop" \
-  "$pkgroot/usr/libexec/agentic-office/merge-lo-profile"
+  "$pkgroot/usr/libexec/agentic-office/merge-lo-profile" \
+  "$pkgroot/usr/libexec/agentic-office/seed-profile"
 (
   cd "$pkgroot"
   find . -type f ! -path './DEBIAN/*' -print0 \

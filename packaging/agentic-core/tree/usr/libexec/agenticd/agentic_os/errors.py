@@ -41,6 +41,21 @@ def network_error(provider: str) -> AgenticError:
     )
 
 
+def timeout_error(provider: str) -> AgenticError:
+    if provider == "local":
+        message = (
+            "Le modèle local a dépassé le délai imparti. "
+            "Sur processeur seul, une réponse peut prendre plusieurs minutes. "
+            "Réessayez avec une consigne plus courte."
+        )
+    else:
+        message = (
+            f"Le fournisseur {provider} a dépassé le délai imparti. "
+            "Réessayez dans un instant."
+        )
+    return AgenticError(message, code="delai", status=504)
+
+
 def unavailable_error(provider: str) -> AgenticError:
     return AgenticError(
         f"Le fournisseur {provider} est temporairement indisponible.",

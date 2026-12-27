@@ -23,6 +23,12 @@ grep -q 'Primary><Alt>Escape' "$ROOT/packaging/agentic-chat/tree/usr/libexec/age
 grep -q -- '--autostart' "$ROOT/packaging/agentic-chat/tree/etc/xdg/autostart/agentic-chat-integrate.desktop"
 grep -q 'hold-autostart' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
 grep -q 'panel-2' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
+grep -q 'append_plugin_id' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
+grep -q 'agentic-chat.desktop' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
+if grep -q 'plugin-ids" -t int -a -s "$next_id"' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"; then
+  echo "integrate-desktop Chat remplace encore la liste du dock" >&2
+  exit 1
+fi
 if grep -q 'sleep 75' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"; then
   echo "l'intégration Chat impose encore 75 s hors CI" >&2
   exit 1

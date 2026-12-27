@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from typing import Protocol
 
 from .errors import AgenticError, missing_key_error
@@ -61,6 +62,9 @@ class LibsecretStore:
 
     def __init__(self, backend: object | None = None) -> None:
         self._backend = backend
+        # secretstorage / dbus-python ne sont pas sûrs si plusieurs fils
+        # partagent la même connexion. agenticd sert en ThreadingHTTPServer.
+        self._lock = threading.Lock()
 
     def _ss(self):
         if self._backend is not None:
@@ -103,32 +107,35 @@ class LibsecretStore:
         name = normalize_provider(provider)
         if not secret or not secret.strip():
             raise AgenticError("La clé API est vide.", code="cle")
-        secretstorage, collection = self._ss()
-        collection.create_item(
-            f"Agentic OS — {name}",
-            self._attrs(name),
-            secret.strip(),
-            replace=True,
-        )
+        with self._lock:
+            secretstorage, collection = self._ss()
+            collection.create_item(
+                f"Agentic OS — {name}",
+                self._attrs(name),
+                secret.strip(),
+                replace=True,
+            )
 
     def get_key(self, provider: str) -> str | None:
         name = normalize_provider(provider)
-        secretstorage, collection = self._ss()
-        for item in collection.search_items(self._attrs(name)):
-            value = item.get_secret()
-            if isinstance(value, bytes):
-                return value.decode("utf-8")
-            return str(value)
-        return None
+        with self._lock:
+            secretstorage, collection = self._ss()
+            for item in collection.search_items(self._attrs(name)):
+                value = item.get_secret()
+                if isinstance(value, bytes):
+                    return value.decode("utf-8")
+                return str(value)
+            return None
 
     def delete_key(self, provider: str) -> bool:
         name = normalize_provider(provider)
-        _secretstorage, collection = self._ss()
-        found = False
-        for item in collection.search_items(self._attrs(name)):
-            item.delete()
-            found = True
-        return found
+        with self._lock:
+            _secretstorage, collection = self._ss()
+            found = False
+            for item in collection.search_items(self._attrs(name)):
+                item.delete()
+                found = True
+            return found
 
     def has_key(self, provider: str) -> bool:
         return self.get_key(provider) is not None

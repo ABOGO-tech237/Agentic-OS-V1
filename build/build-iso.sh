@@ -623,6 +623,8 @@ test -x "$VROOT/merged/usr/libexec/agentic-welcome/autostart"
 grep -q 'hold-autostart' "$VROOT/merged/usr/libexec/agentic-welcome/autostart"
 test -x "$VROOT/merged/usr/libexec/agentic-office/merge-lo-profile"
 test -f "$VROOT/merged/usr/share/agentic-office/registrymodifications.xcu"
+test -f "$VROOT/merged/usr/lib/libreoffice/share/registry/data/zz-agentic-office.xcu"
+test -f "$VROOT/merged/etc/libreoffice/registry/zz-agentic-office.xcd"
 model_report=$(bash "$SCRIPT_DIR/verify-installed-models.sh" "$VROOT/merged")
 log "vérification de la pile réussie"
 {

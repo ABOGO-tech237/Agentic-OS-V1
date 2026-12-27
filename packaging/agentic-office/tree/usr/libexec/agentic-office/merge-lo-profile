@@ -31,7 +31,7 @@ def load_items(path: Path) -> ET.Element:
     return root
 
 
-def merge(overlay: Path, target: Path) -> None:
+def merge(overlay: Path, target: Path, fill_missing: bool = False) -> None:
     source = ET.parse(overlay).getroot()
     dest = load_items(target)
     existing = {item_key(item) for item in dest if item.tag.endswith("item")}
@@ -40,6 +40,8 @@ def merge(overlay: Path, target: Path) -> None:
             continue
         key = item_key(item)
         if key in existing:
+            if fill_missing:
+                continue
             for current in list(dest):
                 if current.tag.endswith("item") and item_key(current) == key:
                     dest.remove(current)
@@ -51,10 +53,15 @@ def merge(overlay: Path, target: Path) -> None:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 3:
-        print("usage: merge-lo-profile OVERLAY TARGET", file=sys.stderr)
+    fill_missing = False
+    args = list(argv[1:])
+    if args and args[0] == "--fill-missing":
+        fill_missing = True
+        args = args[1:]
+    if len(args) != 2:
+        print("usage: merge-lo-profile [--fill-missing] OVERLAY TARGET", file=sys.stderr)
         return 2
-    merge(Path(argv[1]), Path(argv[2]))
+    merge(Path(args[0]), Path(args[1]), fill_missing=fill_missing)
     return 0
 
 

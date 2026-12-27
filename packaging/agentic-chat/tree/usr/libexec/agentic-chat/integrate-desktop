@@ -10,8 +10,10 @@ MARKER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/agentic-chat"
 MARKER="$MARKER_DIR/desktop-integrated"
 DESKTOP_SRC="/usr/share/applications/agentic-chat.desktop"
 DESKTOP_NAME="agentic-chat.desktop"
+LEGACY_DESKTOP="emperor-ia.desktop"
 TOGGLE_CMD="/usr/bin/agentic-chat --toggle"
 PANEL_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/xfce4/panel"
+LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/agentic-dock-${UID:-$(id -u)}.lock"
 
 mkdir -p "$MARKER_DIR"
 
@@ -47,24 +49,6 @@ apply_shortcut() {
   fi
 }
 
-already_on_dock() {
-  local dir plugin_id items
-  [[ -d "$PANEL_DIR" ]] || return 1
-  for dir in "$PANEL_DIR"/launcher-*; do
-    [[ -d "$dir" ]] || continue
-    if [[ -f "$dir/$DESKTOP_NAME" ]]; then
-      return 0
-    fi
-    plugin_id=${dir##*-}
-    [[ "$plugin_id" =~ ^[0-9]+$ ]] || continue
-    items=$(xfconf-query -c xfce4-panel -p "/plugins/plugin-${plugin_id}/items" 2>/dev/null || true)
-    if printf '%s\n' "$items" | grep -qx "$DESKTOP_NAME"; then
-      return 0
-    fi
-  done
-  return 1
-}
-
 dock_panel() {
   if xfconf-query -c xfce4-panel -p /panels/panel-2 >/dev/null 2>&1; then
     printf '%s\n' panel-2
@@ -73,18 +57,151 @@ dock_panel() {
   xfconf-query -c xfce4-panel -p /panels -l 2>/dev/null | awk -F/ '/panel-[0-9]+$/ {print $NF}' | tail -n 1
 }
 
+plugin_ids() {
+  local panel_name=$1
+  xfconf-query -c xfce4-panel -p "/panels/${panel_name}/plugin-ids" 2>/dev/null \
+    | awk '/^[0-9]+$/ {print $1}'
+}
+
+write_plugin_ids() {
+  local panel_name=$1
+  shift
+  local args=()
+  local id
+  for id in "$@"; do
+    args+=(-t int -s "$id")
+  done
+  if [[ ${#args[@]} -eq 0 ]]; then
+    return 0
+  fi
+  if xfconf-query -c xfce4-panel -p "/panels/${panel_name}/plugin-ids" >/dev/null 2>&1; then
+    xfconf-query -c xfce4-panel -p "/panels/${panel_name}/plugin-ids" -a "${args[@]}" || true
+  else
+    xfconf-query -c xfce4-panel -p "/panels/${panel_name}/plugin-ids" -n -a "${args[@]}" || true
+  fi
+}
+
+launcher_has() {
+  local desktop_name=$1
+  local dir plugin_id items
+  [[ -d "$PANEL_DIR" ]] || return 1
+  for dir in "$PANEL_DIR"/launcher-*; do
+    [[ -d "$dir" ]] || continue
+    if [[ -f "$dir/$desktop_name" ]]; then
+      return 0
+    fi
+    plugin_id=${dir##*-}
+    [[ "$plugin_id" =~ ^[0-9]+$ ]] || continue
+    items=$(xfconf-query -c xfce4-panel -p "/plugins/plugin-${plugin_id}/items" 2>/dev/null || true)
+    if printf '%s\n' "$items" | grep -qx "$desktop_name"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Le lanceur v1 emperor-ia ouvre un terminal. Le dock doit ouvrir Agentic Chat.
+replace_legacy_chat() {
+  local dir plugin_id
+  [[ -f "$DESKTOP_SRC" ]] || return 0
+  [[ -d "$PANEL_DIR" ]] || return 0
+  for dir in "$PANEL_DIR"/launcher-*; do
+    [[ -d "$dir" ]] || continue
+    plugin_id=${dir##*-}
+    [[ "$plugin_id" =~ ^[0-9]+$ ]] || continue
+    if [[ -f "$dir/$LEGACY_DESKTOP" ]] || xfconf-query -c xfce4-panel -p "/plugins/plugin-${plugin_id}/items" 2>/dev/null | grep -qx "$LEGACY_DESKTOP"; then
+      rm -f "$dir/$LEGACY_DESKTOP"
+      cp "$DESKTOP_SRC" "$dir/$DESKTOP_NAME"
+      xfconf-query -c xfce4-panel -p "/plugins/plugin-${plugin_id}/items" -a -t string -s "$DESKTOP_NAME" || true
+    fi
+  done
+}
+
+# Si une intégration précédente a réduit plugin-ids, on rattache les lanceurs
+# encore présents sur le disque, sans recréer une icône que l'utilisateur a ôtée
+# en supprimant aussi son dossier launcher-*.
+restore_orphan_launchers() {
+  local panel_name=$1
+  local -a ids=()
+  local id dir
+  mapfile -t ids < <(plugin_ids "$panel_name")
+  local changed=0
+  for dir in "$PANEL_DIR"/launcher-*; do
+    [[ -d "$dir" ]] || continue
+    id=${dir##*-}
+    [[ "$id" =~ ^[0-9]+$ ]] || continue
+    local seen=0
+    local existing
+    for existing in "${ids[@]+"${ids[@]}"}"; do
+      if [[ "$existing" == "$id" ]]; then
+        seen=1
+        break
+      fi
+    done
+    if [[ "$seen" -eq 0 ]]; then
+      ids+=("$id")
+      changed=1
+    fi
+  done
+  if [[ "$changed" -eq 1 ]]; then
+    # Un séparateur n'a pas de dossier launcher-*. On le rattache s'il est
+    # encore défini et placé entre les lanceurs retrouvés.
+    local min_id=999 max_id=0
+    for id in "${ids[@]}"; do
+      [[ "$id" =~ ^[0-9]+$ ]] || continue
+      if [[ "$id" -lt "$min_id" ]]; then min_id=$id; fi
+      if [[ "$id" -gt "$max_id" ]]; then max_id=$id; fi
+    done
+    local pid
+    for pid in $(seq "$min_id" "$max_id"); do
+      local seen_pid=0
+      local existing_pid
+      for existing_pid in "${ids[@]}"; do
+        if [[ "$existing_pid" == "$pid" ]]; then
+          seen_pid=1
+          break
+        fi
+      done
+      if [[ "$seen_pid" -eq 0 ]] && xfconf-query -c xfce4-panel -p "/plugins/plugin-${pid}" >/dev/null 2>&1; then
+        ids+=("$pid")
+      fi
+    done
+    mapfile -t ids < <(printf '%s\n' "${ids[@]}" | awk '/^[0-9]+$/' | sort -n | uniq)
+  fi
+  if [[ "$changed" -eq 1 && ${#ids[@]} -gt 0 ]]; then
+    # On rattache les lanceurs orphelins. Le tri ne s'applique qu'à une réparation.
+    write_plugin_ids "$panel_name" "${ids[@]}"
+  fi
+}
+
+append_plugin_id() {
+  local panel_name=$1
+  local next_id=$2
+  local -a ids=()
+  local id
+  mapfile -t ids < <(plugin_ids "$panel_name")
+  for id in "${ids[@]+"${ids[@]}"}"; do
+    if [[ "$id" == "$next_id" ]]; then
+      return 0
+    fi
+  done
+  ids+=("$next_id")
+  write_plugin_ids "$panel_name" "${ids[@]}"
+}
+
 pin_dock() {
   command -v xfconf-query >/dev/null 2>&1 || return 0
   [[ -f "$DESKTOP_SRC" ]] || return 0
-  if already_on_dock; then
-    return 0
-  fi
-  local panel_name plugin_ids next_id launcher_dir
+  local panel_name next_id launcher_dir
   panel_name=$(dock_panel || true)
   if [[ -z "${panel_name}" ]]; then
     panel_name="panel-2"
   fi
-  plugin_ids=$(xfconf-query -c xfce4-panel -p "/panels/${panel_name}/plugin-ids" 2>/dev/null || true)
+  replace_legacy_chat
+  restore_orphan_launchers "$panel_name"
+  if launcher_has "$DESKTOP_NAME"; then
+    return 0
+  fi
   next_id=18
   while xfconf-query -c xfce4-panel -p "/plugins/plugin-${next_id}" >/dev/null 2>&1; do
     next_id=$((next_id + 1))
@@ -94,11 +211,7 @@ pin_dock() {
   cp "$DESKTOP_SRC" "$launcher_dir/$DESKTOP_NAME"
   xfconf-query -c xfce4-panel -p "/plugins/plugin-${next_id}" -n -t string -s launcher || true
   xfconf-query -c xfce4-panel -p "/plugins/plugin-${next_id}/items" -n -t string -a -s "$DESKTOP_NAME" || true
-  if xfconf-query -c xfce4-panel -p "/panels/${panel_name}/plugin-ids" >/dev/null 2>&1; then
-    xfconf-query -c xfce4-panel -p "/panels/${panel_name}/plugin-ids" -t int -a -s "$next_id" || true
-  elif [[ -n "$plugin_ids" ]]; then
-    xfconf-query -c xfce4-panel -p "/panels/${panel_name}/plugin-ids" -n -t int -a -s "$next_id" || true
-  fi
+  append_plugin_id "$panel_name" "$next_id"
 }
 
 if [[ "${1:-}" == "--force" ]]; then
@@ -135,8 +248,9 @@ if [[ "${1:-}" == "--autostart" ]]; then
 fi
 
 apply_shortcut
-if [[ ! -f "$MARKER" ]]; then
-  pin_dock
-  printf 'ok\n' >"$MARKER"
-fi
+mkdir -p "$(dirname "$LOCK_FILE")"
+exec 9>"$LOCK_FILE"
+flock 9
+pin_dock
+printf 'ok\n' >"$MARKER"
 exit 0
