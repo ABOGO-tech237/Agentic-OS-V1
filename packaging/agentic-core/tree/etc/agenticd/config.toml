@@ -1,0 +1,68 @@
+# Configuration d'agenticd. Aucune clé API n'est écrite ici.
+# Les clés se rangent dans le coffre-fort libsecret (agentic-secret).
+
+[daemon]
+profile = "local"
+loopback_host = "127.0.0.1"
+loopback_port = 8090
+
+[providers.local]
+adapter = "local_llama"
+base_url = "http://127.0.0.1:8088/v1"
+model = "emperor-ia"
+
+[providers.openai]
+adapter = "chat_completions"
+base_url = "https://api.openai.com/v1"
+model = "gpt-4o-mini"
+
+[providers.xai]
+adapter = "chat_completions"
+base_url = "https://api.x.ai/v1"
+model = "grok-4"
+
+[providers.openrouter]
+adapter = "chat_completions"
+base_url = "https://openrouter.ai/api/v1"
+model = "openai/gpt-4o-mini"
+
+[providers.mistral]
+adapter = "chat_completions"
+base_url = "https://api.mistral.ai/v1"
+model = "mistral-small-latest"
+
+[providers.ollama]
+adapter = "chat_completions"
+base_url = "http://127.0.0.1:11434/v1"
+model = "llama3.2"
+auth = "optional"
+
+[providers.anthropic]
+adapter = "anthropic_messages"
+base_url = "https://api.anthropic.com"
+model = "claude-sonnet-4-5"
+
+[providers.openai_responses]
+adapter = "responses"
+base_url = "https://api.openai.com/v1"
+model = "gpt-4o-mini"
+
+[roles.chat]
+local = ["local"]
+api = ["openai", "openrouter", "xai", "mistral", "anthropic"]
+hybrid = ["local", "openai", "openrouter"]
+
+[roles.vision]
+local = ["local"]
+api = ["openai", "anthropic", "openrouter"]
+hybrid = ["openai", "anthropic", "local"]
+
+[roles.office]
+local = ["local"]
+api = ["openai", "mistral", "anthropic"]
+hybrid = ["local", "mistral", "openai"]
+
+[roles.code]
+local = ["local"]
+api = ["openai_responses", "openai", "anthropic", "xai"]
+hybrid = ["local", "openai_responses", "anthropic"]

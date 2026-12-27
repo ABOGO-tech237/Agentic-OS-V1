@@ -1,0 +1,232 @@
+# Contrôleurs testables, sans GTK. GNU GPL v3.
+"""Conversations, envoi, réglages et validations."""
+
+from __future__ import annotations
+
+from typing import Any, Protocol
+
+from .attachments import load_attachment
+from .errors import ChatError
+from .markdown import split_blocks
+
+PROFILES = ("api", "local", "hybrid")
+PROFILE_LABELS = {
+    "api": "API (sans modèle local en mémoire)",
+    "local": "Local (hors-ligne)",
+    "hybrid": "Hybride",
+}
+ROLES = ("chat", "vision", "office", "code")
+ROLE_LABELS = {
+    "chat": "Discussion",
+    "vision": "Vision",
+    "office": "Bureautique",
+    "code": "Code",
+}
+
+
+class DaemonAPI(Protocol):
+    def list_conversations(self, query: str = "") -> list[dict[str, Any]]: ...
+    def create_conversation(self, title: str = "Conversation") -> dict[str, Any]: ...
+    def get_conversation(self, cid: str) -> dict[str, Any]: ...
+    def rename_conversation(self, cid: str, title: str) -> dict[str, Any]: ...
+    def delete_conversation(self, cid: str) -> None: ...
+    def stream_chat(self, body: dict[str, Any]): ...
+    def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]: ...
+    def get_profile(self) -> dict[str, Any]: ...
+    def set_profile(self, profile: str) -> dict[str, Any]: ...
+    def catalog(self) -> dict[str, Any]: ...
+    def set_role(self, role: str, provider: str, model: str) -> dict[str, Any]: ...
+    def secret_status(self, provider: str) -> dict[str, Any]: ...
+    def secret_set(self, provider: str, key: str) -> dict[str, Any]: ...
+    def secret_delete(self, provider: str) -> dict[str, Any]: ...
+    def secret_verify(self, provider: str) -> dict[str, Any]: ...
+    def list_actions(self, conversation_id: str | None = None) -> list[dict[str, Any]]: ...
+    def list_approvals(self, status: str | None = "pending") -> list[dict[str, Any]]: ...
+    def decide_approval(self, pid: str, decision: str) -> dict[str, Any]: ...
+    def health(self) -> dict[str, Any]: ...
+
+
+class ConversationController:
+    def __init__(self, client: DaemonAPI) -> None:
+        self.client = client
+        self.query = ""
+        self.current_id: str | None = None
+        self.conversations: list[dict[str, Any]] = []
+        self.messages: list[dict[str, Any]] = []
+        self.attachments: list[dict[str, Any]] = []
+        self.draft = ""
+        self.streaming = False
+        self.error = ""
+        self.actions: list[dict[str, Any]] = []
+        self.approvals: list[dict[str, Any]] = []
+
+    def refresh(self) -> list[dict[str, Any]]:
+        self.conversations = self.client.list_conversations(self.query)
+        return self.conversations
+
+    def search(self, query: str) -> list[dict[str, Any]]:
+        self.query = query
+        return self.refresh()
+
+    def create(self, title: str = "Nouvelle conversation") -> dict[str, Any]:
+        conv = self.client.create_conversation(title)
+        self.current_id = str(conv["id"])
+        self.messages = []
+        self.refresh()
+        return conv
+
+    def open(self, cid: str) -> dict[str, Any]:
+        conv = self.client.get_conversation(cid)
+        self.current_id = cid
+        self.messages = list(conv.get("messages") or [])
+        self.refresh_journal()
+        return conv
+
+    def rename(self, cid: str, title: str) -> dict[str, Any]:
+        conv = self.client.rename_conversation(cid, title)
+        if self.current_id == cid:
+            self.open(cid)
+        else:
+            self.refresh()
+        return conv
+
+    def delete(self, cid: str) -> None:
+        self.client.delete_conversation(cid)
+        if self.current_id == cid:
+            self.current_id = None
+            self.messages = []
+        self.refresh()
+
+    def attach_path(self, path) -> dict[str, Any]:
+        item = load_attachment(path)
+        self.attachments.append(item)
+        return item
+
+    def clear_attachments(self) -> None:
+        self.attachments = []
+
+    def refresh_journal(self) -> None:
+        if not self.current_id:
+            self.actions = []
+            self.approvals = self.client.list_approvals("pending")
+            return
+        self.actions = self.client.list_actions(self.current_id)
+        self.approvals = [
+            item
+            for item in self.client.list_approvals("pending")
+            if not item.get("conversation_id") or item.get("conversation_id") == self.current_id
+        ]
+
+    def decide(self, pid: str, allow: bool) -> dict[str, Any]:
+        decided = self.client.decide_approval(pid, "allow" if allow else "deny")
+        self.refresh_journal()
+        return decided
+
+    def send(self, text: str, role: str = "chat") -> dict[str, Any]:
+        prompt = (text or "").strip()
+        if not prompt and not self.attachments:
+            raise ChatError("Écrivez un message ou joignez un fichier.", code="requete")
+        if not self.current_id:
+            title = prompt[:48] or "Nouvelle conversation"
+            self.create(title)
+        self.streaming = True
+        self.error = ""
+        body: dict[str, Any] = {
+            "role": role,
+            "prompt": prompt,
+            "conversation_id": self.current_id,
+            "attachments": [
+                {k: v for k, v in item.items() if k != "kind"} for item in self.attachments
+            ],
+        }
+        collected: list[str] = []
+        reply: dict[str, Any] = {}
+        try:
+            streamed = False
+            try:
+                for event in self.client.stream_chat(body):
+                    streamed = True
+                    kind = event.get("type")
+                    if kind == "delta":
+                        collected.append(str(event.get("text") or ""))
+                    elif kind == "done":
+                        reply = dict(event.get("reply") or {})
+                    elif kind == "error":
+                        raise ChatError(
+                            str(event.get("error") or "Erreur pendant la génération."),
+                            code=str(event.get("code") or "routage"),
+                        )
+            except ChatError:
+                raise
+            except Exception:
+                streamed = False
+            if not streamed:
+                data = self.client.request("POST", "/v1/chat", body)
+                reply = dict(data.get("reply") or {})
+                collected = [str(reply.get("content") or "")]
+            content = str(reply.get("content") or "".join(collected))
+            reply["content"] = content
+            reply["blocks"] = split_blocks(content)
+            self.clear_attachments()
+            if self.current_id:
+                self.open(self.current_id)
+            return reply
+        except ChatError as exc:
+            self.error = exc.message
+            raise
+        finally:
+            self.streaming = False
+
+
+class SettingsController:
+    def __init__(self, client: DaemonAPI) -> None:
+        self.client = client
+        self.profile = "local"
+        self.catalog: dict[str, Any] = {}
+        self.error = ""
+
+    def refresh(self) -> dict[str, Any]:
+        info = self.client.get_profile()
+        self.profile = str(info.get("profile") or "local")
+        self.catalog = self.client.catalog()
+        return self.catalog
+
+    def set_profile(self, profile: str) -> dict[str, Any]:
+        if profile not in PROFILES:
+            raise ChatError(
+                "Profil inconnu. Choisissez api, local ou hybrid.",
+                code="profil",
+            )
+        data = self.client.set_profile(profile)
+        self.profile = str(data.get("profile") or profile)
+        self.catalog = self.client.catalog()
+        return data
+
+    def set_role(self, role: str, provider: str, model: str) -> dict[str, Any]:
+        if role not in ROLES:
+            raise ChatError("Rôle inconnu.", code="role")
+        self.catalog = self.client.set_role(role, provider, model)
+        return self.catalog
+
+    def secret_present(self, provider: str) -> bool:
+        info = self.client.secret_status(provider)
+        return bool(info.get("present"))
+
+    def save_secret(self, provider: str, key: str) -> dict[str, Any]:
+        if not key or not key.strip():
+            raise ChatError("La clé API est vide.", code="cle")
+        result = self.client.secret_set(provider, key.strip())
+        if "key" in result or key.strip() in str(result):
+            raise ChatError("Le coffre-fort a renvoyé une donnée sensible.", code="coffre")
+        return result
+
+    def delete_secret(self, provider: str) -> dict[str, Any]:
+        return self.client.secret_delete(provider)
+
+    def test_secret(self, provider: str) -> dict[str, Any]:
+        result = self.client.secret_verify(provider)
+        dumped = str(result)
+        if "key" in result:
+            raise ChatError("Le test a renvoyé une donnée sensible.", code="coffre")
+        _ = dumped
+        return result

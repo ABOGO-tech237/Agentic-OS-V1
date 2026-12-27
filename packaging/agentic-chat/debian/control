@@ -1,0 +1,14 @@
+Package: agentic-chat
+Version: 2.2.0
+Section: utils
+Priority: optional
+Architecture: all
+Maintainer: Agentic OS <agentic-os@localhost>
+Homepage: https://github.com/ABOGO-tech237/Agentic-OS-V1
+Depends: agentic-core (>= 2.1.0), python3, python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1, xfconf
+Recommends: xfce4-screenshooter, gnome-keyring
+Description: Application de chat native Agentic OS
+ Interface GTK4 et Libadwaita, 100 % en français, thème sombre Braise.
+ Conversations persistantes via agenticd, streaming, pièces jointes,
+ journal d'actions, cartes de validation et réglages des profils
+ et des clés API, sans Snap ni Flatpak.

@@ -315,3 +315,20 @@ Les quatre boots qui ont `agentic.ci` et pas `agentic.noci` écrivent `AGENTIC_O
 - `flock` de `emperor-updater` ne voit pas un verrou apt pris autrement que par les fichiers sondés juste avant `apt-get`.
 - `MemoryMax=6.5G` n'est pas modifié. La RSS mesurée est d'environ 4,8 Gio et `MemAvailable` d'environ 4,2 Gio.
 
+## Lot V2-1 — socle système et backend
+
+Branche `cursor/lot-v2-1-agenticd-c36d`. ADR-010. Les preuves des lots B3 et C restent exigées. Le profil par défaut est `local` : `emperor-ia-server` reste activé.
+
+Le paquet `agentic-core` 2.1.0 installe `agenticd`, `agentic-router` et `agentic-secret`. Le daemon écoute `$XDG_RUNTIME_DIR/agenticd.sock` et `127.0.0.1:8090`. Les profils `api`, `local` et `hybrid` pilotent le modèle local. Les clés API vont dans libsecret. La tranche `agentic-agents.slice` et zram zstd à 50 % de la RAM bornent les agents sur 8 Go.
+
+Le détail est dans `docs/agentic-v2-lot1.md`. Les tests `tests/agentic-core-selftest.sh` tournent dans `security-checks.yml`, sans modèle et sans trousseau.
+
+## Lot V2-2 — application de chat native
+
+Branche `cursor/lot-v2-2-agentic-chat-72f8`, empilée sur le lot V2-1 (PR #8). ADR-011.
+
+Le paquet `agentic-chat` 2.2.0 installe la fenêtre GTK4 + Libadwaita. Les conversations restent dans SQLite via `agenticd`. Le raccourci `Super+Espace` affiche ou masque la fenêtre. Les clés API restent dans libsecret.
+
+Le détail est dans `docs/agentic-v2-lot2.md`. Les tests `tests/agentic-chat-selftest.sh` tournent dans `security-checks.yml`.
+
+

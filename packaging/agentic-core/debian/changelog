@@ -1,0 +1,6 @@
+agentic-core (2.1.0) resolute; urgency=medium
+
+  * Lot V2-1 : daemon agenticd, routeur multi-modèles, coffre-fort
+    libsecret, tranche agentic-agents et zram zstd.
+
+ -- Agentic OS <agentic-os@localhost>  Sun, 27 Dec 2026 02:00:00 +0000

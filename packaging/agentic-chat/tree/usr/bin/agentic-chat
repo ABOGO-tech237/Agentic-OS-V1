@@ -1,0 +1,4 @@
+#!/bin/bash
+# Lance l'application de chat Agentic OS. GNU GPL v3.
+set -euo pipefail
+exec /usr/bin/python3 /usr/libexec/agentic-chat/main.py "$@"
