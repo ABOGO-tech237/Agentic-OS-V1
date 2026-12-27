@@ -5,12 +5,25 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import time
 import uuid
+from functools import wraps
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, TypeVar
 
 from .errors import AgenticError
+
+F = TypeVar("F", bound=Callable[..., Any])
+
+
+def _synchronized(method: F) -> F:
+    @wraps(method)
+    def wrapped(self: "Store", *args: Any, **kwargs: Any) -> Any:
+        with self._lock:
+            return method(self, *args, **kwargs)
+
+    return wrapped  # type: ignore[return-value]
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -66,21 +79,26 @@ class Store:
     def __init__(self, path: Path) -> None:
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
+        # Une seule connexion est partagée par le worker, HTTP et Computer Use.
+        self._lock = threading.RLock()
         self._conn = sqlite3.connect(str(path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.executescript(SCHEMA)
         self._conn.commit()
 
+    @_synchronized
     def close(self) -> None:
         self._conn.close()
 
+    @_synchronized
     def get_meta(self, key: str, default: str | None = None) -> str | None:
         row = self._conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
         if row is None:
             return default
         return str(row["value"])
 
+    @_synchronized
     def set_meta(self, key: str, value: str) -> None:
         self._conn.execute(
             "INSERT INTO meta(key, value) VALUES(?, ?) "
@@ -89,6 +107,7 @@ class Store:
         )
         self._conn.commit()
 
+    @_synchronized
     def create_conversation(self, title: str) -> dict[str, Any]:
         now = time.time()
         cid = str(uuid.uuid4())
@@ -100,6 +119,7 @@ class Store:
         self._conn.commit()
         return {"id": cid, "title": label, "created": now, "updated": now}
 
+    @_synchronized
     def list_conversations(self, query: str | None = None) -> list[dict[str, Any]]:
         needle = (query or "").strip()
         if needle:
@@ -118,6 +138,7 @@ class Store:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    @_synchronized
     def rename_conversation(self, cid: str, title: str) -> dict[str, Any]:
         self.get_conversation(cid)
         label = title.strip() or "Conversation"
@@ -129,12 +150,14 @@ class Store:
         self._conn.commit()
         return self.get_conversation(cid)
 
+    @_synchronized
     def delete_conversation(self, cid: str) -> None:
         self.get_conversation(cid)
         self._conn.execute("DELETE FROM messages WHERE conversation_id = ?", (cid,))
         self._conn.execute("DELETE FROM conversations WHERE id = ?", (cid,))
         self._conn.commit()
 
+    @_synchronized
     def get_conversation(self, cid: str) -> dict[str, Any]:
         row = self._conn.execute(
             "SELECT id, title, created, updated FROM conversations WHERE id = ?",
@@ -151,6 +174,7 @@ class Store:
         data["messages"] = [dict(item) for item in messages]
         return data
 
+    @_synchronized
     def add_message(self, cid: str, role: str, content: str) -> dict[str, Any]:
         self.get_conversation(cid)
         if role not in {"user", "assistant", "system"}:
@@ -169,6 +193,7 @@ class Store:
         self._conn.commit()
         return {"id": mid, "conversation_id": cid, "role": role, "content": content, "created": now}
 
+    @_synchronized
     def enqueue_task(self, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
         now = time.time()
         tid = str(uuid.uuid4())
@@ -180,16 +205,19 @@ class Store:
         self._conn.commit()
         return self.get_task(tid)
 
+    @_synchronized
     def get_task(self, tid: str) -> dict[str, Any]:
         row = self._conn.execute("SELECT * FROM tasks WHERE id = ?", (tid,)).fetchone()
         if row is None:
             raise AgenticError("Tâche introuvable.", code="tache", status=404)
         return self._task_dict(row)
 
+    @_synchronized
     def list_tasks(self) -> list[dict[str, Any]]:
         rows = self._conn.execute("SELECT * FROM tasks ORDER BY created DESC").fetchall()
         return [self._task_dict(row) for row in rows]
 
+    @_synchronized
     def next_queued(self) -> dict[str, Any] | None:
         row = self._conn.execute(
             "SELECT * FROM tasks WHERE status = 'queued' ORDER BY created ASC LIMIT 1"
@@ -202,8 +230,12 @@ class Store:
             (now, row["id"]),
         )
         self._conn.commit()
-        return self.get_task(str(row["id"]))
+        claimed = self._task_dict(row)
+        claimed["status"] = "running"
+        claimed["updated"] = now
+        return claimed
 
+    @_synchronized
     def finish_task(self, tid: str, result: dict[str, Any] | None, error: str | None) -> None:
         now = time.time()
         status = "error" if error else "done"
@@ -219,6 +251,7 @@ class Store:
         )
         self._conn.commit()
 
+    @_synchronized
     def add_action(
         self,
         kind: str,
@@ -245,6 +278,7 @@ class Store:
             "created": now,
         }
 
+    @_synchronized
     def finish_action(self, aid: str, status: str, detail: str | None = None) -> None:
         if detail is None:
             self._conn.execute("UPDATE actions SET status = ? WHERE id = ?", (status, aid))
@@ -255,6 +289,7 @@ class Store:
             )
         self._conn.commit()
 
+    @_synchronized
     def list_actions(self, conversation_id: str | None = None, limit: int = 80) -> list[dict[str, Any]]:
         if conversation_id:
             rows = self._conn.execute(
@@ -269,6 +304,7 @@ class Store:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    @_synchronized
     def create_approval(
         self,
         action: str,
@@ -285,12 +321,14 @@ class Store:
         self._conn.commit()
         return self.get_approval(pid)
 
+    @_synchronized
     def get_approval(self, pid: str) -> dict[str, Any]:
         row = self._conn.execute("SELECT * FROM approvals WHERE id = ?", (pid,)).fetchone()
         if row is None:
             raise AgenticError("Demande de validation introuvable.", code="validation", status=404)
         return dict(row)
 
+    @_synchronized
     def list_approvals(self, status: str | None = None) -> list[dict[str, Any]]:
         if status:
             rows = self._conn.execute(
@@ -303,6 +341,7 @@ class Store:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    @_synchronized
     def decide_approval(self, pid: str, decision: str) -> dict[str, Any]:
         current = self.get_approval(pid)
         if current["status"] != "pending":

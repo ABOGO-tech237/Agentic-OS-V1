@@ -219,6 +219,51 @@ class ProfileAndStoreTests(unittest.TestCase):
         self.assertEqual(again.get_conversation(conv["id"])["title"], "Essai")
         again.close()
 
+    def test_store_concurrent_task_access(self) -> None:
+        errors: list[str] = []
+        stop = threading.Event()
+        created: list[str] = []
+
+        def writer() -> None:
+            try:
+                for index in range(60):
+                    task = self.db.enqueue_task("chat", {"n": index})
+                    created.append(task["id"])
+                    claimed = self.db.next_queued()
+                    if claimed is None or claimed["id"] != task["id"]:
+                        errors.append("claim")
+                        return
+                    self.db.finish_task(claimed["id"], {"ok": True}, None)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(str(exc))
+
+        def reader() -> None:
+            try:
+                while not stop.is_set():
+                    for item in self.db.list_tasks():
+                        loaded = self.db.get_task(item["id"])
+                        if loaded["id"] != item["id"]:
+                            errors.append("mismatch")
+                            return
+            except Exception as exc:  # noqa: BLE001
+                errors.append(str(exc))
+
+        readers = [threading.Thread(target=reader) for _ in range(4)]
+        worker = threading.Thread(target=writer)
+        for thread in readers:
+            thread.start()
+        worker.start()
+        worker.join(timeout=8)
+        stop.set()
+        for thread in readers:
+            thread.join(timeout=2)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(errors, [])
+        self.assertEqual(len(created), 60)
+        for tid in created:
+            done = self.db.get_task(tid)
+            self.assertEqual(done["status"], "done")
+
 
 class RouterTests(unittest.TestCase):
     def setUp(self) -> None:
