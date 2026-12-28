@@ -49,8 +49,8 @@ if [[ ! -f "$ROOTFS/usr/share/applications/agentic-chat.desktop" ]]; then
   log "lanceur desktop absent"
   exit 1
 fi
-if [[ ! -f "$ROOTFS/usr/share/icons/hicolor/scalable/apps/agentic-chat.svg" ]]; then
-  log "icône SVG Agentic Chat absente"
+if ! grep -qx 'Icon=agentic-os' "$ROOTFS/usr/share/applications/agentic-chat.desktop"; then
+  log "icône Agentic Chat (logo officiel agentic-os) absente du lanceur"
   exit 1
 fi
 if [[ ! -x "$ROOTFS/usr/libexec/agentic-chat/integrate-desktop" ]]; then

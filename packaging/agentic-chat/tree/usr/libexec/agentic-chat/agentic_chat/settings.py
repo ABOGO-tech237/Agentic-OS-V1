@@ -34,7 +34,7 @@ class SettingsWindow(Adw.PreferencesWindow):
     def _build(self) -> None:
         profile_group = Adw.PreferencesGroup(title="Profil d'exécution")
         profile_group.set_description(
-            "API libère la mémoire du modèle local. Local reste hors-ligne. Hybride combine les deux."
+            "API libère la mémoire du modèle local. Local reste hors ligne. Hybride combine les deux."
         )
         self.profile_row = Adw.ComboRow(title="Profil")
         model = Gtk.StringList()

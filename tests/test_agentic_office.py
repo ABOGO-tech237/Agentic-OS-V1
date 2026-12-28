@@ -23,7 +23,11 @@ PROFILE = (
     REPO
     / "packaging/agentic-office/tree/usr/share/agentic-office/registrymodifications.xcu"
 )
-XCD = REPO / "packaging/agentic-office/tree/etc/libreoffice/registry/zz-agentic-office.xcd"
+XCU = REPO / "packaging/agentic-office/tree/usr/lib/libreoffice/share/registry/data/zz-agentic-office.xcu"
+MIGRATE = (
+    REPO
+    / "packaging/agentic-office/tree/usr/libexec/agentic-office/migrate-lo-profile"
+)
 FONTS = REPO / "packaging/agentic-office/tree/etc/fonts/conf.d/56-agentic-office-metric.conf"
 EXT = REPO / "packaging/agentic-office/extension"
 sys.path.insert(0, str(CORE))
@@ -84,76 +88,65 @@ class OfficeTests(unittest.TestCase):
             "Calc MS Excel 2007 XML",
             "Impress MS PowerPoint 2007 XML",
             "colibre",
-            ">fr<",
             "ApplicationAppearance",
         ):
             self.assertIn(needle, text)
 
-    def test_merge_profile_keeps_existing_items(self) -> None:
-        merge = (
-            REPO
-            / "packaging/agentic-office/tree/usr/libexec/agentic-office/merge-lo-profile"
-        )
+    def _run_migration(self, tmp: str, profile_text: str) -> str:
+        import subprocess
+
+        config = Path(tmp) / "config"
+        target = config / "libreoffice/4/user/registrymodifications.xcu"
+        target.parent.mkdir(parents=True)
+        target.write_text(profile_text, encoding="utf-8")
+        env = dict(os.environ, XDG_CONFIG_HOME=str(config), AGENTIC_OFFICE_LAYER=str(XCU))
+        subprocess.check_call([sys.executable, str(MIGRATE)], env=env)
+        marker = config / "agentic-office/profile-migrated"
+        self.assertEqual(marker.read_text(encoding="utf-8").strip(), "braise-v2.5")
+        return target.read_text(encoding="utf-8")
+
+    HEADER = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<oor:items xmlns:oor="http://openoffice.org/2001/registry" '
+        'xmlns:xs="http://www.w3.org/2001/XMLSchema" '
+        'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">\n'
+    )
+
+    def test_migration_removes_conflicting_keys_only(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            target = Path(tmp) / "registrymodifications.xcu"
-            target.write_text(
-                '<?xml version="1.0" encoding="UTF-8"?>\n'
-                '<oor:items xmlns:oor="http://openoffice.org/2001/registry" '
-                'xmlns:xs="http://www.w3.org/2001/XMLSchema" '
-                'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">\n'
+            text = self._run_migration(
+                tmp,
+                self.HEADER
+                + '<item oor:path="/org.openoffice.Office.Common/Misc">'
+                '<prop oor:name="SymbolStyle" oor:op="fuse"><value>elementary</value></prop></item>\n'
                 '<item oor:path="/org.openoffice.Office.Common/Misc">'
-                '<prop oor:name="SymbolStyle" oor:op="fuse"><value>elementary</value></prop>'
-                "</item>\n"
+                '<prop oor:name="Persona" oor:op="fuse"><value>choix-personnel</value></prop></item>\n'
                 "</oor:items>\n",
-                encoding="utf-8",
             )
-            import subprocess
-
-            subprocess.check_call([sys.executable, str(merge), str(PROFILE), str(target)])
-            text = target.read_text(encoding="utf-8")
-            self.assertIn("notebookbar.ui", text)
-            self.assertIn("MS Word 2007 XML", text)
+            # La clé en conflit est retirée : la couche système colibre_dark reprend la main.
             self.assertNotIn("elementary", text)
+            # Une clé personnelle hors couche système est conservée.
+            self.assertIn("choix-personnel", text)
+            self.assertIn('xmlns:xs="http://www.w3.org/2001/XMLSchema"', text)
+            ET.fromstring(text)
 
-    def test_fill_missing_keeps_user_save_format(self) -> None:
-        merge = (
-            REPO
-            / "packaging/agentic-office/tree/usr/libexec/agentic-office/merge-lo-profile"
-        )
+    def test_migration_keeps_user_save_format(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            target = Path(tmp) / "registrymodifications.xcu"
-            target.write_text(
-                '<?xml version="1.0" encoding="UTF-8"?>\n'
-                '<oor:items xmlns:oor="http://openoffice.org/2001/registry" '
-                'xmlns:xs="http://www.w3.org/2001/XMLSchema" '
-                'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">\n'
-                '<item oor:path="/org.openoffice.Setup/Office/Factories/'
+            text = self._run_migration(
+                tmp,
+                self.HEADER
+                + '<item oor:path="/org.openoffice.Setup/Office/Factories/'
                 "org.openoffice.Setup:Factory['com.sun.star.text.TextDocument']\">"
                 '<prop oor:name="ooSetupFactoryDefaultFilter" oor:op="fuse">'
-                "<value>writer8</value></prop></item>\n"
-                "</oor:items>\n",
-                encoding="utf-8",
+                "<value>writer8</value></prop></item>\n</oor:items>\n",
             )
-            import subprocess
-
-            subprocess.check_call(
-                [
-                    sys.executable,
-                    str(merge),
-                    "--fill-missing",
-                    str(PROFILE),
-                    str(target),
-                ]
-            )
-            text = target.read_text(encoding="utf-8")
             self.assertIn("writer8", text)
-            self.assertNotIn("MS Word 2007 XML", text)
-            self.assertIn("Calc MS Excel 2007 XML", text)
-            self.assertIn("notebookbar.ui", text)
 
-    def test_system_xcd_and_fonts(self) -> None:
-        ET.parse(XCD)
-        xcd = XCD.read_text(encoding="utf-8")
+    def test_system_xcu_and_fonts(self) -> None:
+        ET.parse(XCU)
+        xcd = XCU.read_text(encoding="utf-8")
+        self.assertIn('oor:name="ooLocale"', xcd)
+        self.assertIn(">fr<", xcd)
         self.assertIn("notebookbar.ui", xcd)
         self.assertIn("MS Word 2007 XML", xcd)
         ET.parse(FONTS)
@@ -169,7 +162,15 @@ class OfficeTests(unittest.TestCase):
             text = desktop.read_text(encoding="utf-8")
             self.assertIn("Name[fr]=", text)
             self.assertIn("X-AgenticOS", text)
-            self.assertIn(f"Icon={name}", text)
+            self.assertIn(
+                {
+                    "agentic-docs": "Icon=libreoffice-writer",
+                    "agentic-sheets": "Icon=libreoffice-calc",
+                    "agentic-slides": "Icon=libreoffice-impress",
+                }[name],
+                text,
+            )
+            self.assertNotIn(f"Icon={name}", text)
 
     def test_extension_manifests(self) -> None:
         ET.parse(EXT / "description.xml")
@@ -182,11 +183,13 @@ class OfficeTests(unittest.TestCase):
         self.assertIn("org.agentic.office", desc)
         self.assertIn("Agentic IA", desc)
         addons = (EXT / "Addons.xcu").read_text(encoding="utf-8")
-        self.assertIn("Rédiger à partir d'une consigne", addons)
+        self.assertIn("Rédiger avec l'IA", addons)
         self.assertIn("Générer une formule", addons)
-        self.assertIn("Créer ou enrichir des diapositives", addons)
+        self.assertIn("Créer des diapositives", addons)
         self.assertIn("OfficeNotebookBar", addons)
-        self.assertEqual(addons.count("org.agentic.office:settings"), 6)
+        self.assertEqual(addons.count("org.agentic.office:settings"), 2)
+        self.assertNotIn("Réglages IA", addons)
+        self.assertNotIn("Réglages Agentic Chat", addons)
         sidebar = (EXT / "pythonpath/agentic_office/sidebar.py").read_text(encoding="utf-8")
         self.assertIn("TOOLPANEL", sidebar)
         self.assertIn("XUIElement", sidebar)
@@ -386,7 +389,7 @@ class MockHttpOfficeTests(unittest.TestCase):
 
 class PackageTests(unittest.TestCase):
     def test_built_oxt_if_present(self) -> None:
-        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.4.0_all.deb"
+        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.5.0_all.deb"
         if not oxt.is_file():
             self.skipTest("paquet non construit")
         # Contrôle effectué par le selftest shell ; ici on relit l'oxt du stage si besoin.
@@ -394,19 +397,32 @@ class PackageTests(unittest.TestCase):
 
 class SidebarAndBridgeTests(unittest.TestCase):
     def test_sidebar_buttons_are_filtered_by_application(self) -> None:
-        from agentic_office.sidebar import buttons_for
+        # sidebar.py importe unohelper (LibreOffice) : on lit BUTTONS sans charger le module.
+        import ast
 
-        writer = [label for _cmd, label in buttons_for("writer")]
-        calc = [label for _cmd, label in buttons_for("calc")]
-        impress = [label for _cmd, label in buttons_for("impress")]
-        self.assertIn("Corriger", writer)
-        self.assertNotIn("Formule", writer)
-        self.assertIn("Formule", calc)
-        self.assertNotIn("Corriger", calc)
-        self.assertIn("Diapositives", impress)
-        self.assertEqual(writer.count("Réglages"), 1)
-        self.assertEqual(calc.count("Réglages"), 1)
-        self.assertEqual(impress.count("Réglages"), 1)
+        source = (EXT / "pythonpath/agentic_office/sidebar.py").read_text(encoding="utf-8")
+        buttons = None
+        for node in ast.parse(source).body:
+            if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == "BUTTONS" for t in node.targets
+            ):
+                buttons = ast.literal_eval(node.value)
+        self.assertIsNotNone(buttons)
+
+        def buttons_for(kind: str):
+            return buttons.get(kind, buttons["writer"])
+
+        writer = [label for _cmd, label, _primary in buttons_for("writer")]
+        calc = [label for _cmd, label, _primary in buttons_for("calc")]
+        impress = [label for _cmd, label, _primary in buttons_for("impress")]
+        self.assertIn("Corriger l'orthographe", writer)
+        self.assertNotIn("Générer une formule", writer)
+        self.assertIn("Générer une formule", calc)
+        self.assertNotIn("Corriger l'orthographe", calc)
+        self.assertIn("Créer des diapositives", impress)
+        self.assertEqual(writer.count("Réglages"), 0)
+        self.assertEqual(calc.count("Réglages"), 0)
+        self.assertEqual(impress.count("Réglages"), 0)
 
     def test_bridge_reads_per_user_loopback_port(self) -> None:
         from agentic_office.bridge import loopback_port

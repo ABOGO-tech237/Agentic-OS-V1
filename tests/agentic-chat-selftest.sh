@@ -13,11 +13,21 @@ else
 fi
 bash "$ROOT/build/package-agentic-chat.sh" "$ROOT/out/debs-v22-selftest"
 test -f "$ROOT/out/debs-v22-selftest/agentic-chat_2.3.0_all.deb"
+chat_listing=$(dpkg-deb -c "$ROOT/out/debs-v22-selftest/agentic-chat_2.3.0_all.deb")
+if grep -q 'icons/hicolor/.*/agentic-chat\.\(svg\|png\)$' <<<"$chat_listing"; then
+  echo "l'ancienne icône agentic-chat sur tuile est encore dans le paquet" >&2
+  exit 1
+fi
 python3 "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/main.py" --version
 desktop="$ROOT/packaging/agentic-chat/tree/usr/share/applications/agentic-chat.desktop"
 grep -q 'Name=Agentic Chat' "$desktop"
 grep -q 'Assistant Agentic OS' "$desktop"
-grep -q 'Icon=agentic-chat' "$desktop"
+grep -q 'Icon=agentic-os' "$desktop"
+if grep -q 'Icon=agentic-chat' "$desktop"; then
+  echo "le lanceur Chat utilise encore l'ancienne icône sur tuile" >&2
+  exit 1
+fi
+grep -q 'migrate_profile_icons' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
 grep -q 'Super>space' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
 grep -q 'Primary><Alt>Escape' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
 grep -q -- '--autostart' "$ROOT/packaging/agentic-chat/tree/etc/xdg/autostart/agentic-chat-integrate.desktop"

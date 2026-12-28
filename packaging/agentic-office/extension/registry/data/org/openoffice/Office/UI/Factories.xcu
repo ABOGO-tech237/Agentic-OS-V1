@@ -4,14 +4,16 @@
   xmlns:xs="http://www.w3.org/2001/XMLSchema"
   oor:name="Factories"
   oor:package="org.openoffice.Office.UI">
-  <node oor:name="UIElementFactories">
-    <node oor:name="AgenticOfficePanelFactory" oor:op="replace">
-      <prop oor:name="Type"><value>toolpanel</value></prop>
-      <prop oor:name="Name"><value>AgenticOfficePanelFactory</value></prop>
-      <prop oor:name="Module"><value/></prop>
-      <prop oor:name="FactoryImplementation">
-        <value>org.agentic.office.PanelFactory</value>
-      </prop>
+  <node oor:name="Registered">
+    <node oor:name="UIElementFactories">
+      <node oor:name="AgenticOfficePanelFactory" oor:op="replace">
+        <prop oor:name="Type"><value>toolpanel</value></prop>
+        <prop oor:name="Name"><value>AgenticOfficePanelFactory</value></prop>
+        <prop oor:name="Module"><value/></prop>
+        <prop oor:name="FactoryImplementation">
+          <value>org.agentic.office.PanelFactory</value>
+        </prop>
+      </node>
     </node>
   </node>
 </oor:component-data>

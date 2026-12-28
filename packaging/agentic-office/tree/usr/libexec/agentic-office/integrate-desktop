@@ -23,11 +23,78 @@ seed_profile() {
     cp "$src" "$PROFILE_DST"
     return 0
   fi
-  # N'ajoute que les clés absentes : un format choisi ensuite par
-  # l'utilisateur reste en place.
-  if [[ -x /usr/libexec/agentic-office/merge-lo-profile ]]; then
-    /usr/libexec/agentic-office/merge-lo-profile --fill-missing "$src" "$PROFILE_DST" || true
+  # Migration unique : la couche système reprend la main sur l'apparence.
+  if [[ -x /usr/libexec/agentic-office/migrate-lo-profile ]]; then
+    /usr/libexec/agentic-office/migrate-lo-profile || true
   fi
+}
+
+# Migration unique des copies de lanceurs Office déjà posées (dock, bureau) :
+# seules les lignes Icon= et StartupWMClass= sont réécrites, le reste est conservé.
+LAUNCHER_MARKER="$MARKER_DIR/launchers-migrated"
+LAUNCHER_MARKER_VERSION="braise-v2.5"
+
+migrate_launcher_copy() {
+  local file=$1 icon=$2 wmclass=$3 old_icon=$4
+  [[ -f "$file" && ! -L "$file" ]] || return 0
+  grep -q '^\[Desktop Entry\]' "$file" || return 0
+  # L'icône n'est remplacée que si elle vaut encore l'ancienne icône sur tuile
+  # (nom, nom avec extension, ou chemin vers elle). Une icône choisie par
+  # l'utilisateur est conservée. StartupWMClass est aligné dans tous les cas.
+  local current base replace_icon=0
+  current=$(awk -F= '/^Icon=/ {print substr($0, 6); exit}' "$file")
+  base=${current##*/}
+  if [[ "$base" == "$old_icon" || "$base" == "$old_icon.png" || "$base" == "$old_icon.svg" ]]; then
+    replace_icon=1
+  fi
+  local tmp
+  tmp=$(mktemp "${file}.agentic-XXXXXX") || return 0
+  awk -v icon="$icon" -v wm="$wmclass" -v replace_icon="$replace_icon" '
+    BEGIN { seen_icon = 0; seen_wm = 0 }
+    /^Icon=/ && !seen_icon { if (replace_icon == 1) print "Icon=" icon; else print; seen_icon = 1; next }
+    /^Icon=/ { if (replace_icon == 1) next; print; next }
+    /^StartupWMClass=/ && !seen_wm { print "StartupWMClass=" wm; seen_wm = 1; next }
+    /^StartupWMClass=/ { next }
+    { print }
+    END {
+      if (!seen_icon && replace_icon == 1) print "Icon=" icon
+      if (!seen_wm) print "StartupWMClass=" wm
+    }
+  ' "$file" >"$tmp" || { rm -f "$tmp"; return 0; }
+  if cmp -s "$tmp" "$file"; then
+    rm -f "$tmp"
+    return 0
+  fi
+  chmod --reference="$file" "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$file"
+}
+
+migrate_launcher_copies() {
+  if [[ -f "$LAUNCHER_MARKER" ]] && [[ "$(cat "$LAUNCHER_MARKER" 2>/dev/null)" == "$LAUNCHER_MARKER_VERSION" ]]; then
+    return 0
+  fi
+  local data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
+  local desktop_dir=""
+  if command -v xdg-user-dir >/dev/null 2>&1; then
+    desktop_dir=$(xdg-user-dir DESKTOP 2>/dev/null || true)
+  fi
+  local -a dirs=("$PANEL_DIR" "$data_home/applications" "$HOME/Desktop" "$HOME/Bureau")
+  [[ -n "$desktop_dir" ]] && dirs+=("$desktop_dir")
+  local dir name file
+  local -a names=(agentic-docs agentic-sheets agentic-slides)
+  local -a icons=(libreoffice-writer libreoffice-calc libreoffice-impress)
+  local -a classes=(agentic-writer agentic-calc agentic-impress)
+  local i
+  for dir in "${dirs[@]}"; do
+    [[ -d "$dir" ]] || continue
+    for i in 0 1 2; do
+      name=${names[$i]}
+      while IFS= read -r -d '' file; do
+        migrate_launcher_copy "$file" "${icons[$i]}" "${classes[$i]}" "$name"
+      done < <(find "$dir" -type f -name "${name}.desktop" -print0 2>/dev/null)
+    done
+  done
+  printf '%s\n' "$LAUNCHER_MARKER_VERSION" >"$LAUNCHER_MARKER"
 }
 
 dock_panel() {
@@ -215,6 +282,7 @@ if [[ "${1:-}" == "--autostart" ]]; then
 fi
 
 seed_profile
+migrate_launcher_copies
 mkdir -p "$(dirname "$LOCK_FILE")"
 exec 9>"$LOCK_FILE"
 flock 9

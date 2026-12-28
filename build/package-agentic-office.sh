@@ -16,7 +16,7 @@ require_cmd dpkg-deb find md5sum awk python3
 src="$REPO_ROOT/packaging/agentic-office"
 name=agentic-office
 version=$(awk -F': ' '/^Version: / {print $2; exit}' "$src/debian/control")
-if [[ "$version" != "2.4.0" ]]; then
+if [[ "$version" != "2.5.0" ]]; then
   log "version inattendue pour agentic-office : $version"
   exit 1
 fi
@@ -59,7 +59,7 @@ chmod 755 \
   "$pkgroot/usr/bin/agentic-sheets" \
   "$pkgroot/usr/bin/agentic-slides" \
   "$pkgroot/usr/libexec/agentic-office/integrate-desktop" \
-  "$pkgroot/usr/libexec/agentic-office/merge-lo-profile" \
+  "$pkgroot/usr/libexec/agentic-office/migrate-lo-profile" \
   "$pkgroot/usr/libexec/agentic-office/seed-profile"
 (
   cd "$pkgroot"

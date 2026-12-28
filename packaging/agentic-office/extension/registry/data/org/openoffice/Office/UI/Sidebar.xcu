@@ -9,6 +9,7 @@
       <node oor:name="AgenticOfficeDeck" oor:op="replace">
         <prop oor:name="Title" oor:type="xs:string">
           <value xml:lang="fr">Agentic IA</value>
+          <value xml:lang="en-US">Agentic IA</value>
         </prop>
         <prop oor:name="Id" oor:type="xs:string">
           <value>AgenticOfficeDeck</value>
@@ -18,7 +19,9 @@
         </prop>
         <prop oor:name="ContextList">
           <value oor:separator=";">
-            any, any, visible ;
+            Writer, any, visible ;
+            Calc, any, visible ;
+            Impress, any, visible ;
           </value>
         </prop>
         <prop oor:name="OrderIndex" oor:type="xs:int">
@@ -30,6 +33,10 @@
       <node oor:name="AgenticOfficePanel" oor:op="replace">
         <prop oor:name="Title" oor:type="xs:string">
           <value xml:lang="fr">Agentic IA</value>
+          <value xml:lang="en-US">Agentic IA</value>
+        </prop>
+        <prop oor:name="TitleBarIsOptional" oor:type="xs:boolean">
+          <value>true</value>
         </prop>
         <prop oor:name="Id" oor:type="xs:string">
           <value>AgenticOfficePanel</value>
@@ -39,7 +46,9 @@
         </prop>
         <prop oor:name="ContextList">
           <value oor:separator=";">
-            any, any, visible ;
+            Writer, any, visible ;
+            Calc, any, visible ;
+            Impress, any, visible ;
           </value>
         </prop>
         <prop oor:name="ImplementationURL" oor:type="xs:string">

@@ -12,10 +12,8 @@ if [ "$1" = "configure" ]; then
   if command -v fc-cache >/dev/null 2>&1; then
     fc-cache -f >/dev/null 2>&1 || true
   fi
-  if [ -x /usr/libexec/agentic-office/merge-lo-profile ] \
-    && [ -f /usr/share/agentic-office/registrymodifications.xcu ]; then
-    /usr/libexec/agentic-office/merge-lo-profile \
-      /usr/share/agentic-office/registrymodifications.xcu \
+  if [ -f /usr/share/agentic-office/registrymodifications.xcu ]; then
+    install -D -m 0644 /usr/share/agentic-office/registrymodifications.xcu \
       /etc/skel/.config/libreoffice/4/user/registrymodifications.xcu
   fi
   if command -v unopkg >/dev/null 2>&1 && [ -f /usr/share/agentic-office/agentic-office.oxt ]; then

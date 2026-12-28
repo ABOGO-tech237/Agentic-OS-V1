@@ -64,8 +64,8 @@ if grep -q 'sleep 75' "$ROOTFS/usr/libexec/agentic-welcome/autostart"; then
   log "l'autostart welcome impose encore 75 s hors CI"
   exit 1
 fi
-if [[ ! -f "$ROOTFS/usr/share/icons/hicolor/scalable/apps/agentic-welcome.svg" ]]; then
-  log "icône SVG Agentic Welcome absente"
+if ! grep -qx 'Icon=preferences-desktop-user' "$ROOTFS/usr/share/applications/agentic-welcome.desktop"; then
+  log "icône Agentic Welcome (preferences-desktop-user) absente du lanceur"
   exit 1
 fi
 log "assistant V2-5 installé"
