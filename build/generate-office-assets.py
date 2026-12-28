@@ -101,7 +101,7 @@ META = """<?xml version="1.0" encoding="UTF-8"?>
 <office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
  xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" office:version="1.2">
   <office:meta>
-    <meta:generator>Agentic Office 2.4.1</meta:generator>
+    <meta:generator>Agentic Office 2.5.0</meta:generator>
     <meta:initial-creator>Agentic OS</meta:initial-creator>
   </office:meta>
 </office:document-meta>
@@ -271,18 +271,15 @@ def write_templates(dest: Path) -> None:
 
 
 def write_icons(hicolor: Path, extension_icons: Path) -> None:
-    mapping = {
-        "agentic-docs.png": mark_docs,
-        "agentic-sheets.png": mark_sheets,
-        "agentic-slides.png": mark_slides,
-    }
-    for size in (48, 128):
-        dest = hicolor / f"{size}x{size}/apps"
-        dest.mkdir(parents=True, exist_ok=True)
-        for name, marker in mapping.items():
-            (dest / name).write_bytes(png(size, size, marker))
-    extension_icons.mkdir(parents=True, exist_ok=True)
-    (extension_icons / "agentic-office.png").write_bytes(png(24, 24, mark_office))
+    """Ne génère plus les anciennes icônes dessinées (agentic-docs/sheets/slides).
+
+    Les lanceurs utilisent les icônes existantes Papirus libreoffice-writer/calc/impress.
+    L'icône de l'extension est le logo officiel fourni dans extension/icons/agentic-office.png ;
+    elle n'est plus écrasée ici.
+    """
+    icon = extension_icons / "agentic-office.png"
+    if not icon.is_file():
+        raise SystemExit(f"icône officielle absente : {icon}")
 
 
 def build_oxt(extension_src: Path, dest: Path) -> None:

@@ -14,6 +14,6 @@ if [ ! -f "$PROFILE_DST" ]; then
   cp "$src" "$PROFILE_DST"
   exit 0
 fi
-if [ -x /usr/libexec/agentic-office/merge-lo-profile ]; then
-  /usr/libexec/agentic-office/merge-lo-profile --fill-missing "$src" "$PROFILE_DST" || true
+if [ -x /usr/libexec/agentic-office/migrate-lo-profile ]; then
+  /usr/libexec/agentic-office/migrate-lo-profile || true
 fi

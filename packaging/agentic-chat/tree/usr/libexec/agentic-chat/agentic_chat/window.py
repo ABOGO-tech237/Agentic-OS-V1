@@ -41,7 +41,7 @@ class ChatWindow(Adw.ApplicationWindow):
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
         header.set_title_widget(Adw.WindowTitle(title="Agentic Chat", subtitle="Assistant Agentic OS"))
-        new_btn = Gtk.Button(label="Nouvelle")
+        new_btn = Gtk.Button(label="Nouvelle conversation")
         new_btn.connect("clicked", self._on_new)
         header.pack_start(new_btn)
         settings_btn = Gtk.Button(label="Réglages")
@@ -61,10 +61,6 @@ class ChatWindow(Adw.ApplicationWindow):
     def _build_sidebar(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         box.add_css_class("sidebar")
-        box.set_margin_top(8)
-        box.set_margin_bottom(8)
-        box.set_margin_start(8)
-        box.set_margin_end(8)
         title = Gtk.Label(label="Conversations", xalign=0)
         title.add_css_class("sidebar-title")
         box.append(title)
@@ -99,7 +95,7 @@ class ChatWindow(Adw.ApplicationWindow):
         box.append(self.error_banner)
 
         self.cu_banner = Gtk.Label(
-            label="Agent en contrôle de l'écran — Ctrl+Alt+Esc pour arrêter",
+            label="Agent en contrôle de l'écran — Ctrl+Alt+Échap pour arrêter",
             xalign=0,
         )
         self.cu_banner.add_css_class("cu-banner")
@@ -127,23 +123,37 @@ class ChatWindow(Adw.ApplicationWindow):
         composer.add_css_class("composer")
         self.attach_label = Gtk.Label(label="", xalign=0)
         self.attach_label.add_css_class("muted")
+        self.attach_label.set_visible(False)
         composer.append(self.attach_label)
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.input = Gtk.TextView()
         self.input.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
         self.input.set_size_request(-1, 72)
-        self.input.set_top_margin(8)
-        self.input.set_bottom_margin(8)
-        self.input.set_left_margin(8)
-        self.input.set_right_margin(8)
+        # Pas de marges internes : seul le padding CSS de 8 px place le texte,
+        # au même endroit que l'indication « Écrire un message… ».
+        self.input.update_property(
+            [Gtk.AccessibleProperty.LABEL],
+            ["Message"],
+        )
         input_scroll = Gtk.ScrolledWindow()
         input_scroll.set_child(self.input)
         input_scroll.set_hexpand(True)
         input_scroll.set_min_content_height(80)
-        hint = Gtk.Label(label="Message", xalign=0)
-        hint.add_css_class("muted")
-        composer.append(hint)
-        row.append(input_scroll)
+        input_hint = Gtk.Label(label="Écrire un message…", xalign=0)
+        input_hint.add_css_class("muted")
+        input_hint.set_halign(Gtk.Align.START)
+        input_hint.set_valign(Gtk.Align.START)
+        input_hint.set_margin_start(9)
+        input_hint.set_margin_top(9)
+        input_hint.set_can_target(False)
+        self.input.get_buffer().connect(
+            "changed", lambda buf: input_hint.set_visible(buf.get_char_count() == 0)
+        )
+        input_overlay = Gtk.Overlay()
+        input_overlay.set_child(input_scroll)
+        input_overlay.add_overlay(input_hint)
+        input_overlay.set_hexpand(True)
+        row.append(input_overlay)
         buttons = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         attach_btn = Gtk.Button(label="Joindre")
         attach_btn.connect("clicked", self._on_attach)
@@ -167,10 +177,11 @@ class ChatWindow(Adw.ApplicationWindow):
         self.autonomy_combo.set_selected(AUTONOMY_LEVELS.index("assiste"))
         self.autonomy_combo.connect("notify::selected", self._on_autonomy)
         act_btn = Gtk.Button(label="Agir sur l'écran")
-        act_btn.add_css_class("accent")
         act_btn.connect("clicked", self._on_computer_start)
-        stop_btn = Gtk.Button(label="Arrêter")
-        stop_btn.add_css_class("deny")
+        self.stop_btn = Gtk.Button(label="Arrêter")
+        self.stop_btn.add_css_class("deny")
+        self.stop_btn.set_sensitive(False)
+        stop_btn = self.stop_btn
         stop_btn.connect("clicked", self._on_computer_stop)
         cu_row.append(cu_label)
         cu_row.append(self.autonomy_combo)
@@ -210,7 +221,7 @@ class ChatWindow(Adw.ApplicationWindow):
             row = Gtk.ListBoxRow()
             row.conversation_id = conv["id"]  # type: ignore[attr-defined]
             label = Gtk.Label(label=str(conv.get("title") or "Conversation"), xalign=0)
-            label.add_css_class("conversation-row")
+            label.add_css_class("conversation-title")
             row.set_child(label)
             self.conv_list.append(row)
             if conv["id"] == self.conversations.current_id:
@@ -282,12 +293,16 @@ class ChatWindow(Adw.ApplicationWindow):
             self.journal_box.append(self._approval_card(approval))
         names = ", ".join(item.get("name") or "fichier" for item in self.conversations.attachments)
         self.attach_label.set_text(f"Pièces jointes : {names}" if names else "")
+        self.attach_label.set_visible(bool(names))
+        # Journal masqué tant qu'aucune action ni validation n'est en cours.
+        self.journal_box.set_visible(bool(self.conversations.actions or self.conversations.approvals))
         self._render_computer()
 
     def _render_computer(self) -> None:
         status = self.conversations.computer or {}
         active = bool(status.get("running") or status.get("indicator"))
         self.cu_banner.set_visible(active)
+        self.stop_btn.set_sensitive(active)
         if active:
             self.add_css_class("cu-active")
         else:

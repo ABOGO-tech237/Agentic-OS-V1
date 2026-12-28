@@ -16,7 +16,7 @@ require_cmd dpkg-deb find md5sum awk python3
 src="$REPO_ROOT/packaging/agentic-welcome"
 name=agentic-welcome
 version=$(awk -F': ' '/^Version: / {print $2; exit}' "$src/debian/control")
-if [[ "$version" != "2.5.1" ]]; then
+if [[ "$version" != "2.6.0" ]]; then
   log "version inattendue pour agentic-welcome : $version"
   exit 1
 fi
@@ -39,40 +39,10 @@ chmod 755 \
   "$pkgroot/usr/libexec/agentic-welcome/main.py" \
   "$pkgroot/usr/libexec/agentic-welcome/autostart"
 
-python3 - "$pkgroot/usr/share/icons/hicolor" <<'PY'
-import struct, sys, zlib
-from pathlib import Path
-
-def png(w, h, pixel):
-    raw = bytearray()
-    for y in range(h):
-        raw.append(0)
-        for x in range(w):
-            raw.extend(pixel(x, y, w, h))
-    def chunk(tag, data):
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
-    ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b"")
-
-def mark(x, y, w, h):
-    nx, ny = x / max(w - 1, 1), y / max(h - 1, 1)
-    r, g, b, a = 20, 20, 24, 255
-    dx, dy = nx - 0.50, ny - 0.50
-    d = (dx * dx + dy * dy) ** 0.5
-    if 0.22 < d < 0.30:
-        r, g, b = 255, 42, 53
-    if abs(nx - 0.50) < 0.04 and 0.28 < ny < 0.52:
-        r, g, b = 236, 236, 241
-    if abs(ny - 0.52) < 0.035 and 0.50 < nx < 0.68:
-        r, g, b = 236, 236, 241
-    return bytes((r, g, b, a))
-
-root = Path(sys.argv[1])
-for size in (48, 128):
-    dest = root / f"{size}x{size}/apps"
-    dest.mkdir(parents=True, exist_ok=True)
-    (dest / "agentic-welcome.png").write_bytes(png(size, size, mark))
-PY
+# L'ancienne icône sur tuile (agentic-welcome.png) n'est plus générée : les lanceurs
+# utilisent une icône existante sans tuile (voir les fichiers .desktop).
+# L'ancien SVG sur tuile livré dans l'arbre du paquet est aussi écarté du paquet.
+rm -f "$pkgroot/usr/share/icons/hicolor/scalable/apps/agentic-welcome.svg"
 
 (
   cd "$pkgroot"

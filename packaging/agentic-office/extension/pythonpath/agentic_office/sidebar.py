@@ -1,43 +1,55 @@
-# Panneau latéral Agentic IA. GNU GPL v3.
-"""Fabrique de panneau Sidebar pour Docs, Sheets et Slides."""
+# Panneau latéral Agentic IA — Design système Braise. GNU GPL v3.
+"""Fabrique de panneau Sidebar intégré pour Agentic Docs, Sheets et Slides."""
 
 from __future__ import annotations
 
 from typing import Any
 
 import unohelper  # type: ignore
-from com.sun.star.awt import XActionListener  # type: ignore
-from com.sun.star.lang import XServiceInfo  # type: ignore
-from com.sun.star.ui import XToolPanel, XUIElement, XUIElementFactory  # type: ignore
+from com.sun.star.awt import XActionListener, XWindowListener  # type: ignore
+from com.sun.star.lang import XComponent, XServiceInfo  # type: ignore
+from com.sun.star.ui import XSidebarPanel, XToolPanel, XUIElement, XUIElementFactory  # type: ignore
 from com.sun.star.ui.UIElementType import TOOLPANEL  # type: ignore
 
 FACTORY_IMPLE = "org.agentic.office.PanelFactory"
 FACTORY_SERVICE = "org.agentic.office.PanelFactory"
 
+# Palette Braise unifiée
+COLOR_PANEL_BG = 0x1C1C22
+COLOR_SURFACE = 0x2A2A33
+COLOR_FG = 0xECECF1
+COLOR_MUTED = 0x9A9AA3
+COLOR_ACCENT = 0xFF2A35
+COLOR_BORDER = 0x2A2A33
+COLOR_ON_ACCENT = 0x141418
+
+SUBTITLES = {
+    "writer": "Sélectionnez un passage ou\nplacez le curseur.",
+    "calc": "Sélectionnez une cellule ou une plage.",
+    "impress": "Structurez vos diapositives.",
+}
+
 BUTTONS = {
     "writer": (
-        ("docs.write", "Rédiger"),
-        ("docs.rewrite", "Reformuler"),
-        ("docs.summarize", "Résumer"),
-        ("docs.proofread", "Corriger"),
-        ("docs.structure", "Structurer"),
-        ("settings", "Réglages"),
+        ("docs.write", "Rédiger avec l'IA", True),
+        ("docs.rewrite", "Reformuler la sélection", False),
+        ("docs.summarize", "Résumer le texte", False),
+        ("docs.proofread", "Corriger l'orthographe", False),
+        ("docs.structure", "Structurer en sections", False),
     ),
     "calc": (
-        ("sheets.formula", "Formule"),
-        ("sheets.explain", "Expliquer"),
-        ("sheets.analyze", "Analyser"),
-        ("settings", "Réglages"),
+        ("sheets.formula", "Générer une formule", True),
+        ("sheets.explain", "Expliquer la sélection", False),
+        ("sheets.analyze", "Analyser les données", False),
     ),
     "impress": (
-        ("slides.outline", "Plan"),
-        ("slides.build", "Diapositives"),
-        ("settings", "Réglages"),
+        ("slides.outline", "Générer un plan", True),
+        ("slides.build", "Créer des diapositives", False),
     ),
 }
 
 
-def buttons_for(kind: str) -> tuple[tuple[str, str], ...]:
+def buttons_for(kind: str) -> tuple[tuple[str, str, bool], ...]:
     return BUTTONS.get(kind, BUTTONS["writer"])
 
 
@@ -97,9 +109,10 @@ class PanelFactory(unohelper.Base, XUIElementFactory, XServiceInfo):
         return AgenticUIElement(self.ctx, frame, parent, url)
 
 
-class AgenticToolPanel(unohelper.Base, XToolPanel):
-    def __init__(self, window: Any) -> None:
+class AgenticToolPanel(unohelper.Base, XToolPanel, XSidebarPanel):
+    def __init__(self, window: Any, min_height: int) -> None:
         self.Window = window
+        self._min_height = min_height
 
     def createAccessible(self, parent: Any) -> Any:  # noqa: N802
         return self.Window
@@ -108,17 +121,19 @@ class AgenticToolPanel(unohelper.Base, XToolPanel):
         from com.sun.star.ui import LayoutSize  # type: ignore
 
         size = LayoutSize()
-        size.Minimum = 220
-        size.Maximum = 480
-        size.Preferred = 320
+        size.Minimum = self._min_height
+        size.Maximum = 2000
+        size.Preferred = 1200
         return size
 
-    # LibreOffice appelle aussi les accesseurs XSidebarPanel par nom de méthode.
+    def getMinimalWidth(self) -> int:  # noqa: N802
+        return 260
+
     def getWindow(self) -> Any:  # noqa: N802
         return self.Window
 
 
-class AgenticUIElement(unohelper.Base, XUIElement):
+class AgenticUIElement(unohelper.Base, XUIElement, XComponent):
     def __init__(self, ctx: Any, frame: Any, parent: Any, url: str) -> None:
         self.ctx = ctx
         self.Frame = frame
@@ -127,6 +142,7 @@ class AgenticUIElement(unohelper.Base, XUIElement):
         self._parent = parent
         self._window = None
         self._panel = None
+        self._listeners: list[Any] = []
 
     def getFrame(self) -> Any:  # noqa: N802
         return self.Frame
@@ -139,14 +155,18 @@ class AgenticUIElement(unohelper.Base, XUIElement):
 
     def getRealInterface(self) -> Any:  # noqa: N802
         if self._panel is None:
-            try:
-                self._window = _build_window(self.ctx, self._parent, self.Frame)
-                self._panel = AgenticToolPanel(self._window)
-            except Exception:
-                raise
+            window, min_h = _build_window(self.ctx, self._parent, self.Frame)
+            self._window = window
+            self._panel = AgenticToolPanel(window, min_h)
         return self._panel
 
     def dispose(self) -> None:
+        for listener in list(self._listeners):
+            try:
+                listener.disposing(self)
+            except Exception:
+                pass
+        self._listeners.clear()
         window = self._window
         self._window = None
         self._panel = None
@@ -157,40 +177,166 @@ class AgenticUIElement(unohelper.Base, XUIElement):
                 pass
 
     def addEventListener(self, listener: Any) -> None:  # noqa: N802
-        return
+        if listener not in self._listeners:
+            self._listeners.append(listener)
 
     def removeEventListener(self, listener: Any) -> None:  # noqa: N802
+        if listener in self._listeners:
+            self._listeners.remove(listener)
+
+
+def _set_prop(obj: Any, name: str, value: Any) -> None:
+    try:
+        obj.setPropertyValue(name, value)
+    except Exception:
+        pass
+
+
+def _add_control(
+    smgr: Any,
+    ctx: Any,
+    container: Any,
+    name: str,
+    ctrl_service: str,
+    model_service: str,
+    props: dict[str, Any],
+    rect: tuple[int, int, int, int],
+) -> Any:
+    from com.sun.star.awt.PosSize import POSSIZE  # type: ignore
+
+    ctrl = smgr.createInstanceWithContext(ctrl_service, ctx)
+    model = smgr.createInstanceWithContext(model_service, ctx)
+    for k, v in props.items():
+        _set_prop(model, k, v)
+    ctrl.setModel(model)
+    container.addControl(name, ctrl)
+    x, y, w, h = rect
+    ctrl.setPosSize(x, y, w, h, POSSIZE)
+    ctrl.setVisible(True)
+    return ctrl
+
+
+class _ResizeFill(unohelper.Base, XWindowListener):
+    def __init__(self, container: Any, controls: list[tuple[Any, int, int, int]]) -> None:
+        self._container = container
+        self._controls = controls
+
+    def windowResized(self, event: Any) -> None:  # noqa: N802
+        from com.sun.star.awt.PosSize import POSSIZE  # type: ignore
+
+        pad_x = 14
+        w = max(180, int(event.Width) - pad_x * 2)
+        for ctrl, y, h, _ in self._controls:
+            try:
+                ctrl.setPosSize(pad_x, y, w, h, POSSIZE)
+            except Exception:
+                pass
+
+    def windowMoved(self, event: Any) -> None:  # noqa: N802
+        return
+
+    def windowShown(self, event: Any) -> None:  # noqa: N802
+        return
+
+    def windowHidden(self, event: Any) -> None:  # noqa: N802
+        return
+
+    def disposing(self, event: Any) -> None:
         return
 
 
-def _build_window(ctx: Any, parent: Any, frame: Any) -> Any:
+def _build_window(ctx: Any, parent: Any, frame: Any) -> tuple[Any, int]:
     from com.sun.star.awt.PosSize import POSSIZE  # type: ignore
 
     kind = _document_kind(frame)
-    buttons = buttons_for(kind)
+    subtitle = SUBTITLES.get(kind, SUBTITLES["writer"])
+    actions = buttons_for(kind)
+
+    pad_x = 14
+    btn_w = 232
+    btn_h = 34
+    gap = 8
+
+    y_sub = 12
+    # Docs : sous-titre sur deux lignes. Sheets et Slides : une ligne, boutons remontés de 16 px.
+    y_actions = 56 if kind == "writer" else 40
+    # Docs : sous-titre sur deux lignes (38). Sheets et Slides : une ligne (22), sinon le sous-titre
+    # descend jusqu'à 50 et rogne le haut du bouton principal qui commence à 40.
+    h_sub = 38 if kind == "writer" else 22
+    # Séparateur de 1 px, 12 px sous le dernier bouton et 12 px au-dessus de « Réglages Agentic ».
+    y_sep = y_actions + len(actions) * (btn_h + gap) - gap + 12
+    y_settings = y_sep + 1 + 12
+    min_h = y_settings + btn_h + 20
+
     smgr = ctx.ServiceManager
-    dialog = smgr.createInstanceWithContext("com.sun.star.awt.UnoControlDialog", ctx)
-    model = smgr.createInstanceWithContext("com.sun.star.awt.UnoControlDialogModel", ctx)
-    dialog.setModel(model)
-    model.setPropertyValue("Width", 140)
-    model.setPropertyValue("Height", 40 + len(buttons) * 22)
-    title = model.createInstance("com.sun.star.awt.UnoControlFixedTextModel")
-    title.setPropertyValue("Label", "Agentic IA")
-    model.insertByName("title", title)
-    for command, label in buttons:
-        button = model.createInstance("com.sun.star.awt.UnoControlButtonModel")
-        button.setPropertyValue("Label", label)
-        model.insertByName(command.replace(".", "_"), button)
+    container = smgr.createInstanceWithContext("com.sun.star.awt.UnoControlContainer", ctx)
+    cmodel = smgr.createInstanceWithContext("com.sun.star.awt.UnoControlContainerModel", ctx)
+    _set_prop(cmodel, "BackgroundColor", COLOR_PANEL_BG)
+    container.setModel(cmodel)
+
     toolkit = smgr.createInstanceWithContext("com.sun.star.awt.Toolkit", ctx)
-    dialog.createPeer(toolkit, parent)
-    dialog.getControl("title").setPosSize(8, 6, 124, 14, POSSIZE)
-    for index, (command, _label) in enumerate(buttons):
-        control = dialog.getControl(command.replace(".", "_"))
-        control.setPosSize(8, 26 + index * 22, 124, 18, POSSIZE)
-        control.addActionListener(_Click(ctx, command))
-        control.setVisible(True)
-    dialog.setVisible(True)
-    return dialog
+    container.createPeer(toolkit, parent)
+    container.setPosSize(0, 0, pad_x * 2 + btn_w, 1200, POSSIZE)
+
+    tracked: list[tuple[Any, int, int, int]] = []
+
+    c_sub = _add_control(
+        smgr, ctx, container, "subtitle",
+        "com.sun.star.awt.UnoControlFixedText",
+        "com.sun.star.awt.UnoControlFixedTextModel",
+        {"Label": subtitle, "MultiLine": True, "TextColor": COLOR_MUTED, "BackgroundColor": COLOR_PANEL_BG, "FontHeight": 9.0, "Border": 0},
+        (pad_x, y_sub, btn_w, h_sub),
+    )
+    tracked.append((c_sub, y_sub, h_sub, 0))
+
+    for idx, (command, label, is_primary) in enumerate(actions):
+        y = y_actions + idx * (btn_h + gap)
+        props: dict[str, Any] = {
+            "Label": label,
+            "FocusOnClick": False,
+            "PushButtonType": 0,
+        }
+        if is_primary:
+            # Bouton principal Braise : fond d'accent, texte sombre gras, sans bordure dessinée.
+            props["BackgroundColor"] = COLOR_ACCENT
+            props["TextColor"] = COLOR_ON_ACCENT
+            props["FontWeight"] = 150.0
+        # Boutons secondaires : rendu GTK natif Agentic-Braise (ni fond ni couleur de texte forcés).
+        ctrl = _add_control(
+            smgr, ctx, container, command.replace(".", "_"),
+            "com.sun.star.awt.UnoControlButton",
+            "com.sun.star.awt.UnoControlButtonModel",
+            props,
+            (pad_x, y, btn_w, btn_h),
+        )
+        ctrl.addActionListener(_Click(ctx, command))
+        tracked.append((ctrl, y, btn_h, 0))
+
+    c_sep = _add_control(
+        smgr, ctx, container, "sep",
+        "com.sun.star.awt.UnoControlFixedText",
+        "com.sun.star.awt.UnoControlFixedTextModel",
+        {"Label": "", "BackgroundColor": COLOR_BORDER, "Border": 0},
+        (pad_x, y_sep, btn_w, 1),
+    )
+    tracked.append((c_sep, y_sep, 1, 0))
+
+    ctrl_cfg = _add_control(
+        smgr, ctx, container, "settings",
+        "com.sun.star.awt.UnoControlButton",
+        "com.sun.star.awt.UnoControlButtonModel",
+        {
+            "Label": "Réglages Agentic",
+            "FocusOnClick": False,
+        },
+        (pad_x, y_settings, btn_w, btn_h),
+    )
+    ctrl_cfg.addActionListener(_Click(ctx, "settings"))
+    tracked.append((ctrl_cfg, y_settings, btn_h, 0))
+
+    container.addWindowListener(_ResizeFill(container, tracked))
+    container.setVisible(True)
+    return container, min_h
 
 
 class _Click(unohelper.Base, XActionListener):

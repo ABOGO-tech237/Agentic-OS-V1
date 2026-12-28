@@ -36,7 +36,7 @@ if ! chroot "$ROOTFS" test -x /usr/bin/agentic-welcome; then
 fi
 ver_out=$(chroot "$ROOTFS" /usr/bin/agentic-welcome --version)
 printf '%s\n' "$ver_out"
-if [[ "$ver_out" != "agentic-welcome 2.5.1" ]]; then
+if [[ "$ver_out" != "agentic-welcome 2.6.0" ]]; then
   log "version agentic-welcome inattendue : $ver_out"
   exit 1
 fi
@@ -64,8 +64,8 @@ if grep -q 'sleep 75' "$ROOTFS/usr/libexec/agentic-welcome/autostart"; then
   log "l'autostart welcome impose encore 75 s hors CI"
   exit 1
 fi
-if [[ ! -f "$ROOTFS/usr/share/icons/hicolor/scalable/apps/agentic-welcome.svg" ]]; then
-  log "icône SVG Agentic Welcome absente"
+if ! grep -qx 'Icon=preferences-desktop-user' "$ROOTFS/usr/share/applications/agentic-welcome.desktop"; then
+  log "icône Agentic Welcome (preferences-desktop-user) absente du lanceur"
   exit 1
 fi
 log "assistant V2-5 installé"

@@ -18,8 +18,8 @@ run_gui python3 "$ROOT/tests/test_agentic_computer.py"
 unset AGENTICD_COMPUTER
 
 bash "$ROOT/build/package-agentic-office.sh" "$ROOT/out/debs-v24-selftest"
-test -f "$ROOT/out/debs-v24-selftest/agentic-office_2.4.1_all.deb"
-listing=$(dpkg-deb -c "$ROOT/out/debs-v24-selftest/agentic-office_2.4.1_all.deb")
+test -f "$ROOT/out/debs-v24-selftest/agentic-office_2.5.0_all.deb"
+listing=$(dpkg-deb -c "$ROOT/out/debs-v24-selftest/agentic-office_2.5.0_all.deb")
 grep -q 'usr/share/agentic-office/agentic-office.oxt$' <<<"$listing"
 grep -q 'usr/share/applications/agentic-docs.desktop$' <<<"$listing"
 grep -q 'panel-2' "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
@@ -44,7 +44,7 @@ grep -q 'suivi-budget.ots$' <<<"$listing"
 grep -q 'presentation-sobre.otp$' <<<"$listing"
 
 stage=$(mktemp -d)
-dpkg-deb -x "$ROOT/out/debs-v24-selftest/agentic-office_2.4.1_all.deb" "$stage"
+dpkg-deb -x "$ROOT/out/debs-v24-selftest/agentic-office_2.5.0_all.deb" "$stage"
 python3 - "$stage/usr/share/agentic-office/agentic-office.oxt" <<'PY'
 import sys, zipfile
 from xml.etree import ElementTree as ET
@@ -70,20 +70,39 @@ with zipfile.ZipFile(path) as archive:
 print("oxt ok")
 PY
 xmllint --noout "$ROOT/packaging/agentic-office/tree/usr/share/agentic-office/registrymodifications.xcu"
-python3 "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/merge-lo-profile" \
-  "$ROOT/packaging/agentic-office/tree/usr/share/agentic-office/registrymodifications.xcu" \
-  "$stage/merged-profile.xcu"
-grep -q 'notebookbar.ui' "$stage/merged-profile.xcu"
+mig_cfg="$stage/migrate-config"
+mkdir -p "$mig_cfg/libreoffice/4/user"
+cat >"$mig_cfg/libreoffice/4/user/registrymodifications.xcu" <<'XCU'
+<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="SymbolStyle" oor:op="fuse"><value>elementary</value></prop></item>
+</oor:items>
+XCU
+XDG_CONFIG_HOME="$mig_cfg" AGENTIC_OFFICE_LAYER="$ROOT/packaging/agentic-office/tree/usr/lib/libreoffice/share/registry/data/zz-agentic-office.xcu" \
+  python3 "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/migrate-lo-profile"
+if grep -q 'elementary' "$mig_cfg/libreoffice/4/user/registrymodifications.xcu"; then
+  echo "migrate-lo-profile laisse une clé en conflit" >&2
+  exit 1
+fi
+grep -q 'xmlns:xs' "$mig_cfg/libreoffice/4/user/registrymodifications.xcu"
+test -x "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/migrate-lo-profile"
 xmllint --noout "$ROOT/packaging/agentic-office/tree/etc/fonts/conf.d/56-agentic-office-metric.conf"
 test ! -e "$ROOT/packaging/agentic-office/tree/etc/libreoffice/registry/zz-agentic-office.xcd"
+xmllint --noout "$ROOT/packaging/agentic-office/tree/usr/lib/libreoffice/share/registry/data/zz-agentic-office.xcu"
 grep -q 'OfficeNotebookBar' "$ROOT/packaging/agentic-office/extension/Addons.xcu"
 grep -q 'Registered' "$ROOT/packaging/agentic-office/extension/registry/data/org/openoffice/Office/UI/Factories.xcu"
-if grep -q 'NotebookBarItems\\|ToolBarItems' "$ROOT/packaging/agentic-office/extension/Addons.xcu"; then
+grep -q 'migrate-lo-profile' "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
+grep -q 'migrate_launcher_copies' "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
+if grep -q 'NotebookBarItems\|ToolBarItems' "$ROOT/packaging/agentic-office/extension/Addons.xcu"; then
   echo "Addons.xcu contient encore un nœud intermédiaire" >&2
   exit 1
 fi
 if grep -q 'seed-profile' "$ROOT/packaging/agentic-office/tree/usr/bin/agentic-docs"; then
   echo "agentic-docs réécrit encore le profil à chaque lancement" >&2
+  exit 1
+fi
+if grep -q 'agentic-docs.svg\|agentic-sheets.svg\|agentic-slides.svg' <<<"$listing"; then
+  echo "les anciennes icônes Office sont encore dans le paquet" >&2
   exit 1
 fi
 

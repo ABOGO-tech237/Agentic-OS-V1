@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+# Migration unique du profil LibreOffice vers la couche système Agentic Braise. GNU GPL v3.
+"""Retire une seule fois les clés en conflit du profil utilisateur afin que
+/usr/lib/libreoffice/share/registry/data/zz-agentic-office.xcu reprenne la main.
+Ne modifie rien si LibreOffice tourne déjà. Préserve xmlns:xs et écrit de façon atomique.
+"""
+
+from __future__ import annotations
+
+import os
+import pathlib
+import tempfile
+import xml.etree.ElementTree as ET
+
+OOR_NS = "http://openoffice.org/2001/registry"
+XS_NS = "http://www.w3.org/2001/XMLSchema"
+XSI_NS = "http://www.w3.org/2001/XMLSchema-instance"
+
+MARKER_VERSION = "braise-v2.5"
+
+SYSTEM_LAYER = pathlib.Path(
+    os.environ.get(
+        "AGENTIC_OFFICE_LAYER",
+        "/usr/lib/libreoffice/share/registry/data/zz-agentic-office.xcu",
+    )
+)
+
+# Choix personnels que la migration laisse en place
+PRESERVED = {"ooLocale", "ooSetupSystemLocale", "ooSetupFactoryDefaultFilter", "WarnAlienFormat"}
+
+
+def _key(item: ET.Element) -> tuple[str, str]:
+    prop = item.find("prop")
+    name = prop.attrib.get(f"{{{OOR_NS}}}name", "") if prop is not None else ""
+    return item.attrib.get(f"{{{OOR_NS}}}path", ""), name
+
+
+def _conflicting_keys() -> set[tuple[str, str]]:
+    keys = {_key(item) for item in ET.parse(SYSTEM_LAYER).getroot()}
+    return {key for key in keys if key[1] and key[1] not in PRESERVED}
+
+
+def _libreoffice_running(profile_root: pathlib.Path) -> bool:
+    return (profile_root / ".lock").exists()
+
+
+def _migrate_file(reg_file: pathlib.Path, conflicts: set[tuple[str, str]]) -> bool:
+    ET.register_namespace("oor", OOR_NS)
+    ET.register_namespace("xs", XS_NS)
+    ET.register_namespace("xsi", XSI_NS)
+
+    tree = ET.parse(reg_file)
+    root = tree.getroot()
+
+    changed = False
+    for item in list(root):
+        if _key(item) in conflicts:
+            root.remove(item)
+            changed = True
+
+    if not changed:
+        return False
+
+    xml = ET.tostring(root, encoding="unicode")
+    # Garantit les déclarations xmlns:xs et xmlns:xsi même si ElementTree les omet
+    for prefix, uri in (("xs", XS_NS), ("xsi", XSI_NS)):
+        if f"xmlns:{prefix}=" not in xml.split(">", 1)[0]:
+            xml = xml.replace("<oor:items", f'<oor:items xmlns:{prefix}="{uri}"', 1)
+    xml_bytes = ('<?xml version="1.0" encoding="UTF-8"?>\n' + xml + "\n").encode("utf-8")
+    fd, tmp_path = tempfile.mkstemp(dir=str(reg_file.parent), prefix=".regmod-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(xml_bytes)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp_path, reg_file.stat().st_mode & 0o777)
+        os.replace(tmp_path, reg_file)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+    return True
+
+
+def main() -> int:
+    config_home = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", pathlib.Path.home() / ".config"))
+    marker_dir = config_home / "agentic-office"
+    marker = marker_dir / "profile-migrated"
+
+    if marker.exists() and marker.read_text(encoding="utf-8").strip() == MARKER_VERSION:
+        return 0
+
+    profile_root = config_home / "libreoffice" / "4"
+    reg_file = profile_root / "user" / "registrymodifications.xcu"
+
+    if _libreoffice_running(profile_root):
+        # Ne jamais toucher un profil ouvert : on réessaiera au prochain démarrage
+        return 0
+
+    if not SYSTEM_LAYER.exists():
+        return 0
+
+    if reg_file.exists():
+        _migrate_file(reg_file, _conflicting_keys())
+
+    marker_dir.mkdir(parents=True, exist_ok=True)
+    marker.write_text(f"{MARKER_VERSION}\n", encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

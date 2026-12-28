@@ -27,6 +27,7 @@ chroot "$ROOTFS" /bin/bash -s <<'EOS'
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 LC_ALL=C.UTF-8
 apt-get install -y --no-install-recommends \
+  libreoffice-gtk3 \
   libreoffice-writer \
   libreoffice-calc \
   libreoffice-impress \
@@ -69,8 +70,8 @@ if [[ ! -f "$ROOTFS/usr/share/applications/agentic-docs.desktop" ]]; then
   log "lanceur Agentic Docs absent"
   exit 1
 fi
-if [[ ! -x "$ROOTFS/usr/libexec/agentic-office/merge-lo-profile" ]]; then
-  log "merge-lo-profile absent"
+if [[ ! -x "$ROOTFS/usr/libexec/agentic-office/migrate-lo-profile" ]]; then
+  log "migrate-lo-profile absent"
   exit 1
 fi
 if [[ ! -f "$ROOTFS/usr/share/agentic-office/registrymodifications.xcu" ]]; then

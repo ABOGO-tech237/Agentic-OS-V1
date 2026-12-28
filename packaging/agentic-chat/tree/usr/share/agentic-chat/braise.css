@@ -1,47 +1,84 @@
-/* Thème Braise d'Agentic Chat. GNU GPL v3. */
+/* Thème Braise unifié d'Agentic Chat. GNU GPL v3. */
 @define-color braise_bg #141418;
 @define-color braise_panel #1C1C22;
-@define-color braise_fg #ececf1;
-@define-color braise_muted #9a9aa3;
+@define-color braise_surface #2A2A33;
+@define-color braise_fg #ECECF1;
+@define-color braise_muted #9A9AA3;
 @define-color braise_accent #FF2A35;
-@define-color braise_border #2a2a32;
+@define-color braise_accent_hover #FF4550;
+@define-color braise_on_accent #141418;
+@define-color braise_border #2A2A33;
 
 window,
 .background {
   background-color: #141418;
-  color: #ececf1;
+  color: #ECECF1;
 }
 
 headerbar,
 .top-bar {
   background-color: #1C1C22;
-  color: #ececf1;
-  border-bottom: 1px solid #2a2a32;
+  color: #ECECF1;
+  border-bottom: 1px solid #2A2A33;
 }
 
+/* Barre latérale pleine hauteur : le retrait est un padding, plus une marge
+   qui laissait un cadre #141418 de 8 px autour du panneau. */
 .sidebar {
   background-color: #1C1C22;
-  color: #ececf1;
+  color: #ECECF1;
+  padding: 12px;
+  border-right: 1px solid #2A2A33;
 }
 
 .sidebar-title {
   font-weight: 700;
-  padding: 8px 4px;
+  padding: 4px 4px 8px 4px;
 }
 
-.conversation-row {
-  padding: 8px 10px;
+.sidebar scrolledwindow,
+.sidebar list,
+.sidebar list > row {
+  background-color: transparent;
+}
+
+.sidebar list {
+  padding: 0;
+}
+
+/* La ligne (row) porte l'arrondi, le survol et la sélection. */
+.sidebar list row {
   border-radius: 8px;
+  padding: 8px 10px;
+  margin: 2px 0;
+  color: #ECECF1;
+  outline: none;
+  box-shadow: none;
+  transition: background-color 120ms ease;
 }
 
-.conversation-row:hover {
-  background-color: #26262e;
+.sidebar list row:hover {
+  background-color: #24242C;
 }
 
-list row:selected,
-.conversation-row:selected {
-  background-color: #3a1518;
-  color: #ececf1;
+/* Sélection neutre unifiée (jamais de sélection rouge, pas de liseré) */
+.sidebar list row:selected,
+.sidebar list row:selected:hover,
+list row:selected {
+  background-color: #2A2A33;
+  color: #ECECF1;
+  outline: none;
+  box-shadow: none;
+}
+
+.sidebar list row:selected .conversation-title {
+  font-weight: 600;
+}
+
+.conversation-title {
+  padding: 0;
+  margin: 0;
+  background-color: transparent;
 }
 
 .thread {
@@ -56,17 +93,17 @@ list row:selected,
 }
 
 .bubble-user {
-  background-color: #2a2a32;
+  background-color: #2A2A33;
 }
 
 .bubble-assistant {
   background-color: #1C1C22;
-  border: 1px solid #2a2a32;
+  border: 1px solid #2A2A33;
 }
 
 .code-block {
   background-color: #101014;
-  border: 1px solid #2a2a32;
+  border: 1px solid #2A2A33;
   border-radius: 8px;
   padding: 8px;
   font-family: monospace;
@@ -74,10 +111,10 @@ list row:selected,
 
 .journal {
   background-color: #1C1C22;
-  border: 1px solid #2a2a32;
+  border: 1px solid #2A2A33;
   border-radius: 8px;
   padding: 8px;
-  color: #9a9aa3;
+  color: #9A9AA3;
 }
 
 .approval-card {
@@ -87,35 +124,53 @@ list row:selected,
   padding: 10px;
 }
 
+/* Boutons principaux : texte sombre #141418 sur #FF2A35, survol #FF4550 */
 button.accent,
 button.suggested-action {
   background-color: #FF2A35;
-  color: #ffffff;
+  color: #141418;
+  font-weight: 700;
   border: none;
+  border-radius: 8px;
+}
+
+button.accent:hover,
+button.suggested-action:hover {
+  background-color: #FF4550;
+  color: #141418;
 }
 
 button.deny {
-  background-color: #2a2a32;
-  color: #ececf1;
+  background-color: #2A2A33;
+  color: #ECECF1;
+  border: 1px solid #3A3A46;
+  border-radius: 8px;
+}
+
+button.deny:disabled {
+  background-color: #1C1C22;
+  color: #6A6A73;
+  border-color: #2A2A33;
 }
 
 entry,
 textview,
 textview text {
   background-color: #1C1C22;
-  color: #ececf1;
+  color: #ECECF1;
 }
 
 .error-banner {
-  background-color: #3a1518;
-  color: #ffd6d8;
+  background-color: #2A1619;
+  color: #FFD6D8;
+  border: 1px solid #FF2A35;
   padding: 8px 10px;
   border-radius: 8px;
 }
 
 .cu-banner {
   background-color: #1C1C22;
-  color: #ececf1;
+  color: #ECECF1;
   border: 2px solid #FF2A35;
   padding: 8px 10px;
   margin: 8px 16px 0 16px;
@@ -128,20 +183,27 @@ window.cu-active {
 }
 
 .muted {
-  color: #9a9aa3;
+  color: #9A9AA3;
 }
 
 .composer {
   background-color: #1C1C22;
-  border-top: 1px solid #2a2a32;
+  border-top: 1px solid #2A2A33;
+  padding: 12px 16px;
+}
+
+/* Une seule bordure sur le conteneur de saisie (corrige la double bordure) */
+.composer textview {
+  background-color: #141418;
+  color: #ECECF1;
+  border: 1px solid #2A2A33;
+  border-radius: 8px;
   padding: 8px;
 }
 
-.composer textview,
 .composer textview text {
-  background-color: #141418;
-  color: #ececf1;
-  border: 1px solid #2a2a32;
-  border-radius: 8px;
-  padding: 8px;
+  background-color: transparent;
+  color: #ECECF1;
+  border: none;
+  padding: 0;
 }

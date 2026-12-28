@@ -1,3 +1,9 @@
+agentic-core (2.3.2) resolute; urgency=medium
+
+  * Fenêtre de validation Computer Use aux couleurs Braise.
+
+ -- Agentic OS <agentic-os@localhost>  Mon, 28 Dec 2026 01:20:00 +0000
+
 agentic-core (2.3.1) resolute; urgency=medium
 
   * Clients limités au socket Unix, jeton loopback renouvelé,

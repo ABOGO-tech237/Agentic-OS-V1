@@ -16,7 +16,7 @@ require_cmd dpkg-deb find md5sum awk python3
 src="$REPO_ROOT/packaging/agentic-chat"
 name=agentic-chat
 version=$(awk -F': ' '/^Version: / {print $2; exit}' "$src/debian/control")
-if [[ "$version" != "2.3.1" ]]; then
+if [[ "$version" != "2.4.0" ]]; then
   log "version inattendue pour agentic-chat : $version"
   exit 1
 fi
@@ -39,39 +39,10 @@ chmod 755 \
   "$pkgroot/usr/libexec/agentic-chat/main.py" \
   "$pkgroot/usr/libexec/agentic-chat/integrate-desktop"
 
-# PNG hicolor généré à la construction : les binaires restent hors git.
-python3 - "$pkgroot/usr/share/icons/hicolor" <<'PY'
-import struct, sys, zlib
-from pathlib import Path
-
-def png(w, h, pixel):
-    raw = bytearray()
-    for y in range(h):
-        raw.append(0)
-        for x in range(w):
-            raw.extend(pixel(x, y, w, h))
-    def chunk(tag, data):
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
-    ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b"")
-
-def mark(x, y, w, h):
-    nx, ny = x / max(w - 1, 1), y / max(h - 1, 1)
-    r, g, b, a = 20, 20, 24, 255
-    # Deux anneaux pour le signe ∞, accent Braise.
-    for cx in (0.36, 0.64):
-        dx, dy = nx - cx, ny - 0.50
-        d = (dx * dx + dy * dy) ** 0.5
-        if 0.13 < d < 0.20:
-            r, g, b = 255, 42, 53
-    return bytes((r, g, b, a))
-
-root = Path(sys.argv[1])
-for size in (48, 128):
-    dest = root / f"{size}x{size}/apps"
-    dest.mkdir(parents=True, exist_ok=True)
-    (dest / "agentic-chat.png").write_bytes(png(size, size, mark))
-PY
+# L'ancienne icône sur tuile (agentic-chat.png) n'est plus générée : les lanceurs
+# utilisent une icône existante sans tuile (voir les fichiers .desktop).
+# L'ancien SVG sur tuile livré dans l'arbre du paquet est aussi écarté du paquet.
+rm -f "$pkgroot/usr/share/icons/hicolor/scalable/apps/agentic-chat.svg"
 
 (
   cd "$pkgroot"

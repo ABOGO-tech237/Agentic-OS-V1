@@ -12,14 +12,15 @@ else
   python3 "$ROOT/tests/test_agentic_welcome.py"
 fi
 bash "$ROOT/build/package-agentic-welcome.sh" "$ROOT/out/debs-v25-selftest"
-test -f "$ROOT/out/debs-v25-selftest/agentic-welcome_2.5.1_all.deb"
-listing=$(dpkg-deb -c "$ROOT/out/debs-v25-selftest/agentic-welcome_2.5.1_all.deb")
+test -f "$ROOT/out/debs-v25-selftest/agentic-welcome_2.6.0_all.deb"
+listing=$(dpkg-deb -c "$ROOT/out/debs-v25-selftest/agentic-welcome_2.6.0_all.deb")
 grep -q 'usr/bin/agentic-welcome$' <<<"$listing"
 grep -q 'usr/share/applications/agentic-welcome.desktop$' <<<"$listing"
 grep -q 'etc/xdg/autostart/agentic-welcome.desktop$' <<<"$listing"
-python3 "$ROOT/packaging/agentic-welcome/tree/usr/libexec/agentic-welcome/main.py" --version | grep -q 'agentic-welcome 2.5.1'
+python3 "$ROOT/packaging/agentic-welcome/tree/usr/libexec/agentic-welcome/main.py" --version | grep -q 'agentic-welcome 2.6.0'
 desktop="$ROOT/packaging/agentic-welcome/tree/usr/share/applications/agentic-welcome.desktop"
 grep -q 'Name=Assistant de premier démarrage' "$desktop"
+grep -q 'Icon=preferences-desktop-user' "$desktop"
 grep -q '/usr/libexec/agentic-welcome/autostart' "$ROOT/packaging/agentic-welcome/tree/etc/xdg/autostart/agentic-welcome.desktop"
 grep -q 'hold-autostart' "$ROOT/packaging/agentic-welcome/tree/usr/libexec/agentic-welcome/autostart"
 if grep -q 'sleep 75' "$ROOT/packaging/agentic-welcome/tree/usr/libexec/agentic-welcome/autostart"; then
@@ -28,4 +29,8 @@ if grep -q 'sleep 75' "$ROOT/packaging/agentic-welcome/tree/usr/libexec/agentic-
 fi
 grep -q 'xfce4-panel' "$ROOT/packaging/agentic-welcome/tree/usr/libexec/agentic-welcome/autostart"
 grep -q 'onboarding-done' "$ROOT/packaging/agentic-welcome/tree/usr/libexec/agentic-welcome/agentic_welcome/onboarding.py"
+if grep -q 'icons/hicolor/.*/agentic-welcome\.\(svg\|png\)$' <<<"$listing"; then
+  echo "l'ancienne icône agentic-welcome sur tuile est encore dans le paquet" >&2
+  exit 1
+fi
 echo "agentic-welcome-selftest ok"

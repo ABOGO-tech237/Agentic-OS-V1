@@ -16,7 +16,7 @@ require_cmd dpkg-deb find md5sum awk python3
 src="$REPO_ROOT/packaging/agentic-office"
 name=agentic-office
 version=$(awk -F': ' '/^Version: / {print $2; exit}' "$src/debian/control")
-if [[ "$version" != "2.4.1" ]]; then
+if [[ "$version" != "2.5.0" ]]; then
   log "version inattendue pour agentic-office : $version"
   exit 1
 fi
@@ -59,8 +59,16 @@ chmod 755 \
   "$pkgroot/usr/bin/agentic-sheets" \
   "$pkgroot/usr/bin/agentic-slides" \
   "$pkgroot/usr/libexec/agentic-office/integrate-desktop" \
+  "$pkgroot/usr/libexec/agentic-office/migrate-lo-profile" \
   "$pkgroot/usr/libexec/agentic-office/merge-lo-profile" \
   "$pkgroot/usr/libexec/agentic-office/seed-profile"
+# Les anciens SVG sur tuile restent dans le dépôt, hors du paquet.
+rm -f "$pkgroot/usr/share/icons/hicolor/scalable/apps/agentic-docs.svg" \
+  "$pkgroot/usr/share/icons/hicolor/scalable/apps/agentic-sheets.svg" \
+  "$pkgroot/usr/share/icons/hicolor/scalable/apps/agentic-slides.svg" \
+  "$pkgroot/usr/share/icons/hicolor/48x48/apps/agentic-docs.png" \
+  "$pkgroot/usr/share/icons/hicolor/48x48/apps/agentic-sheets.png" \
+  "$pkgroot/usr/share/icons/hicolor/48x48/apps/agentic-slides.png"
 (
   cd "$pkgroot"
   find . -type f ! -path './DEBIAN/*' -print0 \

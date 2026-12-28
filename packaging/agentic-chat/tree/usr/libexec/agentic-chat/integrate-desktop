@@ -214,6 +214,74 @@ pin_dock() {
   append_plugin_id "$panel_name" "$next_id"
 }
 
+# Migration unique des copies de lanceurs déjà présentes dans le profil
+# (dock, bureau, applications utilisateur). L'ancienne icône sur tuile
+# « agentic-chat » disparaît du système : ces copies passent à Icon=agentic-os
+# (logo officiel sans tuile). Les copies de l'assistant d'accueil passent à
+# Icon=preferences-desktop-user. Une icône personnalisée par l'utilisateur
+# n'est jamais modifiée. Le marqueur évite de rejouer la migration.
+ICON_MIGRATION_MARKER="$MARKER_DIR/icons-migrated-r13"
+
+desktop_dirs() {
+  local dir
+  printf '%s\n' "$HOME/Desktop" "$HOME/Bureau"
+  if command -v xdg-user-dir >/dev/null 2>&1; then
+    dir=$(xdg-user-dir DESKTOP 2>/dev/null || true)
+    [[ -n "$dir" && "$dir" != "$HOME" ]] && printf '%s\n' "$dir"
+  fi
+}
+
+migrate_one_launcher() {
+  local file=$1 old_icon=$2 new_icon=$3 wmclass=$4
+  local tmp current
+  [[ -f "$file" && ! -L "$file" ]] || return 0
+  grep -q '^\[Desktop Entry\]' "$file" || return 0
+  current=$(awk -F= '/^Icon=/ {print substr($0, 6); exit}' "$file")
+  # Accepte aussi un chemin absolu vers l'ancienne icône (…/agentic-chat.png).
+  current=${current##*/}
+  tmp=$(mktemp "${file}.agentic-XXXXXX") || return 0
+  if [[ "$current" == "$old_icon" || "$current" == "${old_icon}.png" || "$current" == "${old_icon}.svg" ]]; then
+    awk -v icon="$new_icon" '
+      BEGIN { done = 0 }
+      /^Icon=/ && !done { print "Icon=" icon; done = 1; next }
+      { print }
+    ' "$file" >"$tmp"
+  else
+    cat "$file" >"$tmp"
+  fi
+  if [[ -n "$wmclass" ]] && ! grep -q '^StartupWMClass=' "$tmp"; then
+    printf 'StartupWMClass=%s\n' "$wmclass" >>"$tmp"
+  fi
+  if cmp -s "$file" "$tmp"; then
+    rm -f "$tmp"
+    return 0
+  fi
+  chmod --reference="$file" "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$file"
+}
+
+migrate_profile_icons() {
+  local dir file
+  [[ -f "$ICON_MIGRATION_MARKER" ]] && return 0
+  if [[ -d "$PANEL_DIR" ]]; then
+    for dir in "$PANEL_DIR"/launcher-*; do
+      [[ -d "$dir" ]] || continue
+      migrate_one_launcher "$dir/agentic-chat.desktop" agentic-chat agentic-os org.agentic.Chat
+      migrate_one_launcher "$dir/agentic-welcome.desktop" agentic-welcome preferences-desktop-user org.agentic.Welcome
+    done
+  fi
+  while IFS= read -r dir; do
+    [[ -d "$dir" ]] || continue
+    migrate_one_launcher "$dir/agentic-chat.desktop" agentic-chat agentic-os org.agentic.Chat
+    migrate_one_launcher "$dir/agentic-welcome.desktop" agentic-welcome preferences-desktop-user org.agentic.Welcome
+  done < <(desktop_dirs | awk '!seen[$0]++')
+  dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+  migrate_one_launcher "$dir/agentic-chat.desktop" agentic-chat agentic-os org.agentic.Chat
+  migrate_one_launcher "$dir/agentic-welcome.desktop" agentic-welcome preferences-desktop-user org.agentic.Welcome
+  mkdir -p "$MARKER_DIR"
+  printf 'ok\n' >"$ICON_MIGRATION_MARKER"
+}
+
 if [[ "${1:-}" == "--force" ]]; then
   rm -f "$MARKER"
 fi
@@ -248,6 +316,7 @@ if [[ "${1:-}" == "--autostart" ]]; then
 fi
 
 apply_shortcut
+migrate_profile_icons
 mkdir -p "$(dirname "$LOCK_FILE")"
 exec 9>"$LOCK_FILE"
 flock 9

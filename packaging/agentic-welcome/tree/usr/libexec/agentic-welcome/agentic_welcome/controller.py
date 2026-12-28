@@ -11,13 +11,13 @@ from .onboarding import is_done, mark_done
 PROFILES = ("api", "local", "hybrid")
 PROFILE_LABELS = {
     "api": "Clé API externe",
-    "local": "Modèle local hors-ligne",
-    "hybrid": "Mode Hybride",
+    "local": "Modèle local hors ligne",
+    "hybrid": "Mode hybride",
 }
 PROFILE_HELP = {
-    "api": "Recommandé pour la fluidité et les modèles frontier. Le modèle local est arrêté, environ 3,6 Go de RAM sont rendus.",
-    "local": "Garde Qwen3 intégré, sans compte ni connexion internet.",
-    "hybrid": "L'API traite les tâches exigeantes et la vision. Le modèle local prend le relais hors-ligne.",
+    "api": "Pour la fluidité et les modèles de pointe. Le modèle local est arrêté.",
+    "local": "Garde Qwen3 intégré, sans compte ni connexion Internet.",
+    "hybrid": "L'API traite les tâches exigeantes et la vision. Le modèle local prend le relais hors ligne.",
 }
 PROVIDERS = (
     ("openai", "OpenAI"),
@@ -25,7 +25,7 @@ PROVIDERS = (
     ("xai", "xAI / Grok"),
     ("openrouter", "OpenRouter"),
     ("mistral", "Mistral"),
-    ("openai_compat", "Endpoint compatible OpenAI"),
+    ("openai_compat", "Service compatible OpenAI"),
 )
 PROVIDER_MODELS = {
     "openai": "gpt-4o-mini",
@@ -62,6 +62,13 @@ class WelcomeController:
         self.finished = False
         self.secret_present = False
 
+    def provider_label(self) -> str:
+        """Nom affiché du fournisseur (jamais son identifiant interne)."""
+        for provider_id, label in PROVIDERS:
+            if provider_id == self.provider:
+                return label
+        return self.provider
+
     def needs_api(self) -> bool:
         return self.profile in {"api", "hybrid"}
 
@@ -87,7 +94,7 @@ class WelcomeController:
         text = (url or "").strip()
         if text and not text.startswith("http://") and not text.startswith("https://"):
             raise WelcomeError(
-                "L'endpoint doit commencer par http:// ou https://.",
+                "L'adresse du service compatible OpenAI doit commencer par http:// ou https://.",
                 code="config",
             )
         self.endpoint = text.rstrip("/")
@@ -102,7 +109,7 @@ class WelcomeController:
         if "key" in result or secret in dumped:
             raise WelcomeError("Le coffre-fort a renvoyé une donnée sensible.", code="coffre")
         self.secret_present = bool(result.get("present"))
-        self.status = f"Clé enregistrée pour {self.provider}."
+        self.status = f"Clé enregistrée pour {self.provider_label()}."
         return result
 
     def test_connection(self) -> dict[str, Any]:
@@ -115,7 +122,7 @@ class WelcomeController:
         _ = dumped
         if not result.get("reachable") and not result.get("verified"):
             raise WelcomeError("La connexion au fournisseur a échoué.", code="reseau")
-        self.status = f"Connexion réussie avec {self.provider}."
+        self.status = f"Connexion réussie avec {self.provider_label()}."
         return result
 
     def apply(self) -> dict[str, Any]:
@@ -123,7 +130,7 @@ class WelcomeController:
             if self.provider == "openai_compat":
                 if not self.endpoint:
                     raise WelcomeError(
-                        "Indiquez l'URL de l'endpoint compatible OpenAI.",
+                        "Indiquez l'adresse du service compatible OpenAI.",
                         code="config",
                     )
                 self.client.set_provider(

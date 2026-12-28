@@ -5,12 +5,13 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+from pathlib import Path
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
 from .controller import (
     PROFILE_HELP,
@@ -20,6 +21,87 @@ from .controller import (
     WelcomeController,
 )
 from .errors import WelcomeError
+
+PAGES = ("accueil", "profil", "api", "fin")
+# Le PNG (rendu du SVG officiel, fond transparent) passe avant le SVG : GTK4
+# ne lit le SVG que si le chargeur gdk-pixbuf librsvg est installé.
+_LOGO_DIRS = (
+    Path("/usr/share/agentic-welcome"),
+    Path(__file__).resolve().parents[3] / "share/agentic-welcome",
+)
+LOGO_CANDIDATES = tuple(d / "agentic-os-symbole.png" for d in _LOGO_DIRS) + tuple(
+    d / "agentic-os-symbole.svg" for d in _LOGO_DIRS
+) + (Path("/usr/share/icons/Agentic-Braise/scalable/apps/agentic-os.svg"),)
+
+
+class _LogoFrame(Gtk.Widget):
+    """Contraint un Gtk.Picture à la taille d'affichage.
+
+    Un Gtk.Picture prend la taille naturelle de sa texture : un PNG 2x
+    (224 px) s'afficherait donc deux fois trop grand. Ce cadre mesure
+    112 px de large et alloue le Picture à cette taille ; le Picture,
+    rétrécissable et en CONTAIN, réduit alors le PNG en gardant ses
+    proportions, et le 2x reste net en HiDPI.
+    """
+
+    def __init__(self, child: Gtk.Widget, width: int, height: int) -> None:
+        super().__init__()
+        self._child: Gtk.Widget | None = child
+        self._w = width
+        self._h = height
+        child.set_parent(self)
+
+    def do_measure(self, orientation: Gtk.Orientation, for_size: int):  # noqa: N802
+        size = self._w if orientation == Gtk.Orientation.HORIZONTAL else self._h
+        return (size, size, -1, -1)
+
+    def do_size_allocate(self, width: int, height: int, baseline: int) -> None:  # noqa: N802
+        if self._child is not None:
+            self._child.allocate(width, height, -1, None)
+
+    def do_dispose(self) -> None:  # noqa: N802
+        if self._child is not None:
+            self._child.unparent()
+            self._child = None
+        Gtk.Widget.do_dispose(self)
+
+
+def _logo() -> Gtk.Widget | None:
+    """Logo officiel ∞ sans tuile, chargé depuis le fichier SVG."""
+    for candidate in LOGO_CANDIDATES:
+        if candidate.is_file():
+            try:
+                texture = Gdk.Texture.new_from_filename(str(candidate))
+            except GLib.Error:
+                continue
+            picture = Gtk.Picture.new_for_paintable(texture)
+            picture.set_content_fit(Gtk.ContentFit.CONTAIN)
+            picture.set_can_shrink(True)
+            # Taille d'affichage fixe, aux proportions du PNG recadré sur le tracé.
+            width = 112
+            height = max(1, round(width * texture.get_height() / max(texture.get_width(), 1)))
+            picture.set_size_request(width, height)
+            picture.set_halign(Gtk.Align.START)
+            picture.set_valign(Gtk.Align.START)
+            picture.set_hexpand(False)
+            picture.set_vexpand(False)
+            picture.add_css_class("welcome-logo")
+            picture.set_can_target(False)
+            frame = _LogoFrame(picture, width, height)
+            frame.set_halign(Gtk.Align.START)
+            frame.set_valign(Gtk.Align.START)
+            frame.set_hexpand(False)
+            frame.set_vexpand(False)
+            return frame
+    return None
+
+
+def _badge(text: str) -> Gtk.Label:
+    badge = Gtk.Label(label=text)
+    badge.add_css_class("badge")
+    badge.set_halign(Gtk.Align.START)
+    badge.set_valign(Gtk.Align.CENTER)
+    return badge
 
 
 def _label(text: str, css: str | None = None) -> Gtk.Label:
@@ -48,6 +130,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
 
         self.stack = Gtk.Stack()
         self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.stack.set_vexpand(True)
         self.stack.add_named(self._page_accueil(), "accueil")
         self.stack.add_named(self._page_profil(), "profil")
         self.stack.add_named(self._page_api(), "api")
@@ -57,11 +140,33 @@ class WelcomeWindow(Adw.ApplicationWindow):
         self.status.set_margin_start(24)
         self.status.set_margin_end(24)
         self.status.set_margin_bottom(8)
+        self.status.set_visible(False)
+
+        self.steps = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.steps.add_css_class("step-indicator")
+        self.steps.set_margin_start(24)
+        self.steps.set_margin_end(24)
+        self.steps.set_margin_top(24)
+        self.step_dots: list[Gtk.Widget] = []
+        for _ in PAGES:
+            # Gtk.Box plutôt que Gtk.Label : hauteur fixe de 8 px, centrée verticalement.
+            dot = Gtk.Box()
+            dot.add_css_class("step-dot")
+            dot.set_size_request(8, 8)
+            dot.set_valign(Gtk.Align.CENTER)
+            dot.set_vexpand(False)
+            self.steps.append(dot)
+            self.step_dots.append(dot)
+        self.step_label = Gtk.Label(label="", xalign=0)
+        self.step_label.add_css_class("muted")
+        self.step_label.set_margin_start(4)
+        self.steps.append(self.step_label)
 
         nav = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         nav.set_margin_start(24)
         nav.set_margin_end(24)
-        nav.set_margin_bottom(18)
+        nav.set_margin_top(4)
+        nav.set_margin_bottom(24)
         self.back_btn = Gtk.Button(label="Retour")
         self.back_btn.connect("clicked", self._on_back)
         self.next_btn = Gtk.Button(label="Continuer")
@@ -74,19 +179,24 @@ class WelcomeWindow(Adw.ApplicationWindow):
         nav.append(self.next_btn)
 
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        body.append(self.steps)
         body.append(self.stack)
         body.append(self.status)
         body.append(nav)
         toolbar.set_content(body)
         self.set_content(toolbar)
+        self._sync_steps()
         self._sync_nav()
 
     def _page_accueil(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-        box.set_margin_top(28)
+        box.set_margin_top(24)
         box.set_margin_bottom(12)
-        box.set_margin_start(28)
-        box.set_margin_end(28)
+        box.set_margin_start(24)
+        box.set_margin_end(24)
+        logo = _logo()
+        if logo is not None:
+            box.append(logo)
         box.append(_label("Bienvenue dans Agentic OS", "welcome-title"))
         box.append(
             _label(
@@ -97,7 +207,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
         )
         box.append(
             _label(
-                "Trois profils sont proposés : une clé API externe, le modèle local hors-ligne, "
+                "Trois profils sont proposés : une clé API externe, le modèle local hors ligne, "
                 "ou un mode hybride qui combine les deux.",
                 "muted",
             )
@@ -107,8 +217,8 @@ class WelcomeWindow(Adw.ApplicationWindow):
     def _page_profil(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         box.set_margin_top(20)
-        box.set_margin_start(28)
-        box.set_margin_end(28)
+        box.set_margin_start(24)
+        box.set_margin_end(24)
         box.append(_label("Choisissez le profil d'exécution", "welcome-title"))
         for name in PROFILES:
             card = Gtk.Button()
@@ -116,10 +226,13 @@ class WelcomeWindow(Adw.ApplicationWindow):
             if name == "api":
                 card.add_css_class("recommended")
             inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-            title = PROFILE_LABELS[name]
+            head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            title = _label(PROFILE_LABELS[name])
+            title.add_css_class("card-title")
+            head.append(title)
             if name == "api":
-                title = f"{title}  ·  recommandé"
-            inner.append(_label(title, "badge" if name == "api" else None))
+                head.append(_badge("Recommandé"))
+            inner.append(head)
             inner.append(_label(PROFILE_HELP[name], "muted"))
             card.set_child(inner)
             card.connect("clicked", self._on_profile, name)
@@ -131,8 +244,8 @@ class WelcomeWindow(Adw.ApplicationWindow):
     def _page_api(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         box.set_margin_top(20)
-        box.set_margin_start(28)
-        box.set_margin_end(28)
+        box.set_margin_start(24)
+        box.set_margin_end(24)
         box.append(_label("Fournisseur et clé API", "welcome-title"))
         box.append(
             _label(
@@ -142,35 +255,34 @@ class WelcomeWindow(Adw.ApplicationWindow):
         )
         self.provider_row = Gtk.DropDown.new_from_strings([label for _id, label in PROVIDERS])
         self.provider_row.connect("notify::selected", self._on_provider)
-        box.append(_label("Fournisseur"))
-        box.append(self.provider_row)
+        provider_group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        provider_group.append(_label("Fournisseur"))
+        provider_group.append(self.provider_row)
+        box.append(provider_group)
 
         self.endpoint_entry = Gtk.Entry()
         self.endpoint_entry.set_placeholder_text("https://exemple.fr/v1")
-        self.endpoint_entry.set_visible(False)
-        box.append(_label("URL de l'endpoint compatible OpenAI"))
-        box.append(self.endpoint_entry)
-        self.endpoint_caption = box.get_last_child()
-        # Le libellé précédent est l'avant-dernier enfant.
-        children = []
-        child = box.get_first_child()
-        while child is not None:
-            children.append(child)
-            child = child.get_next_sibling()
-        self.endpoint_label = children[-2]
-        self.endpoint_label.set_visible(False)
+        self.endpoint_entry.set_visible(True)
+        endpoint_group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.endpoint_label = _label("Adresse du service compatible OpenAI")
+        endpoint_group.append(self.endpoint_label)
+        endpoint_group.append(self.endpoint_entry)
+        endpoint_group.set_visible(False)
+        self.endpoint_group = endpoint_group
+        box.append(endpoint_group)
 
         self.key_entry = Gtk.PasswordEntry()
         self.key_entry.set_show_peek_icon(True)
         self.key_entry.set_property("placeholder-text", "Collez la clé API")
-        box.append(_label("Clé API"))
-        box.append(self.key_entry)
+        key_group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        key_group.append(_label("Clé API"))
+        key_group.append(self.key_entry)
+        box.append(key_group)
 
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         save = Gtk.Button(label="Enregistrer la clé")
         save.connect("clicked", self._on_save_key)
         test = Gtk.Button(label="Tester la connexion")
-        test.add_css_class("suggested-action")
         test.connect("clicked", self._on_test)
         actions.append(save)
         actions.append(test)
@@ -180,24 +292,27 @@ class WelcomeWindow(Adw.ApplicationWindow):
     def _page_fin(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         box.set_margin_top(20)
-        box.set_margin_start(28)
-        box.set_margin_end(28)
+        box.set_margin_start(24)
+        box.set_margin_end(24)
         box.append(_label("Agentic OS est prêt", "welcome-title"))
         self.summary = _label("", "welcome-lead")
         box.append(self.summary)
         points = (
             ("Super+Espace", "Ouvre ou masque Agentic Chat."),
-            ("Ctrl+Alt+Esc", "Arrêt d'urgence du Computer Use."),
+            ("Ctrl+Alt+Échap", "Arrêt d'urgence du contrôle de l'écran."),
             ("Agentic Docs / Sheets / Slides", "Suite bureautique dans le menu Agentic OS."),
         )
         for title, detail in points:
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
             card.add_css_class("entry-point")
-            card.append(_label(title, "badge"))
+            head = _label(title)
+            head.add_css_class("card-title")
+            head.set_halign(Gtk.Align.START)
+            card.append(head)
             card.append(_label(detail, "muted"))
             box.append(card)
         open_chat = Gtk.Button(label="Ouvrir Agentic Chat")
-        open_chat.add_css_class("suggested-action")
+        open_chat.set_halign(Gtk.Align.START)
         open_chat.connect("clicked", self._on_open_chat)
         box.append(open_chat)
         return box
@@ -205,10 +320,28 @@ class WelcomeWindow(Adw.ApplicationWindow):
     def show_page(self, name: str) -> None:
         self.page = name
         self.stack.set_visible_child_name(name)
+        self._sync_steps()
         if name == "fin":
             profile = PROFILE_LABELS.get(self.controller.profile, self.controller.profile)
             self.summary.set_text(f"Profil retenu : {profile}.")
         self._sync_nav()
+
+    def _sync_steps(self) -> None:
+        pages = list(PAGES)
+        if not self.controller.needs_api() and "api" in pages:
+            pages.remove("api")
+        index = pages.index(self.page) if self.page in pages else 0
+        for i, dot in enumerate(self.step_dots):
+            dot.set_visible(i < len(pages))
+            if i == index:
+                dot.add_css_class("current")
+            else:
+                dot.remove_css_class("current")
+            if i < index:
+                dot.add_css_class("done")
+            else:
+                dot.remove_css_class("done")
+        self.step_label.set_text(f"Étape {index + 1} sur {len(pages)}")
 
     def _sync_nav(self) -> None:
         self.back_btn.set_visible(self.page != "accueil")
@@ -228,6 +361,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
 
     def _set_status(self, text: str, error: bool = False) -> None:
         self.status.set_text(text)
+        self.status.set_visible(bool(text))
         if error:
             self.status.add_css_class("error-banner")
             self.status.remove_css_class("ok-banner")
@@ -240,7 +374,8 @@ class WelcomeWindow(Adw.ApplicationWindow):
         try:
             self.controller.choose_profile(name)
             self._refresh_profile_cards()
-            self._set_status(PROFILE_HELP[name])
+            self._sync_steps()
+            self._set_status("")
         except WelcomeError as exc:
             self._set_status(exc.message, error=True)
 
@@ -254,9 +389,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
         except WelcomeError as exc:
             self._set_status(exc.message, error=True)
             return
-        custom = provider == "openai_compat"
-        self.endpoint_entry.set_visible(custom)
-        self.endpoint_label.set_visible(custom)
+        self.endpoint_group.set_visible(provider == "openai_compat")
 
     def _on_save_key(self, _btn: Gtk.Button) -> None:
         try:
@@ -300,7 +433,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
                     return
                 self.controller.apply()
                 self.show_page("fin")
-                self._set_status(self.controller.status)
+                self._set_status("")
                 return
             if self.page == "api":
                 if self.controller.provider == "openai_compat":
@@ -310,7 +443,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
                     self.key_entry.set_text("")
                 self.controller.apply()
                 self.show_page("fin")
-                self._set_status(self.controller.status)
+                self._set_status("")
                 return
             if self.page == "fin":
                 self.controller.finish()
