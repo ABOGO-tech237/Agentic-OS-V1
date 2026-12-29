@@ -36,3 +36,40 @@ def mark_done(profile: str) -> Path:
 
 def should_autostart() -> bool:
     return not is_done()
+
+
+def modal_dialog_open() -> bool:
+    """Vrai si une boîte de dialogue ou une fenêtre modale est visible."""
+    import shutil
+    import subprocess
+
+    if not shutil.which("xprop"):
+        return False
+    try:
+        root = subprocess.run(
+            ["xprop", "-root", "_NET_CLIENT_LIST"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    ids = []
+    if "#" in (root.stdout or ""):
+        ids = [part.strip() for part in root.stdout.split("#", 1)[1].split(",") if part.strip()]
+    for wid in ids:
+        try:
+            info = subprocess.run(
+                ["xprop", "-id", wid, "_NET_WM_WINDOW_TYPE", "_NET_WM_STATE"],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        text = info.stdout or ""
+        if "_NET_WM_WINDOW_TYPE_DIALOG" in text or "_NET_WM_STATE_MODAL" in text:
+            return True
+    return False

@@ -53,7 +53,6 @@ export PATH="$WORKDIR/bin:$PATH"
 export AGENTIC_PANEL_LOG="$WORKDIR/panel.log"
 : >"$AGENTIC_PANEL_LOG"
 
-# xfconf 4.20 écrit les tableaux sur une ligne. Le module doit les décoder.
 python3 - "$ROOT" <<'PY'
 import importlib.machinery
 import importlib.util
@@ -87,6 +86,7 @@ done
 CHAT="$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
 OFFICE="$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
 PANEL="$XDG_CONFIG_HOME/xfce4/panel"
+EMPEROR_DESKTOP="$ROOT/packaging/emperor-ia/tree/usr/share/applications/emperor-ia.desktop"
 
 write_ids() {
   local prop=$1
@@ -100,8 +100,25 @@ write_ids() {
     || xfconf-query -c xfce4-panel -p "$prop" -a "${args[@]}"
 }
 
+read_xfconf() {
+  python3 - "$ROOT" "$1" <<'PY'
+import importlib.machinery
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+path = Path(sys.argv[1]) / "packaging/agentic-core/tree/usr/libexec/agentic-os/agentic-dock"
+loader = importlib.machinery.SourceFileLoader("agentic_dock", str(path))
+spec = importlib.util.spec_from_loader(loader.name, loader)
+mod = importlib.util.module_from_spec(spec)
+loader.exec_module(mod)
+out = subprocess.check_output(["xfconf-query", "-c", "xfce4-panel", "-p", sys.argv[2]], text=True)
+print(" ".join(mod.parse_xfconf_values(out)))
+PY
+}
+
 read_ids() {
-  xfconf-query -c xfce4-panel -p "$1" | awk '/^[0-9]+$/ {print $1}' | tr '\n' ' ' | sed 's/[[:space:]]*$//'
+  read_xfconf "$1"
 }
 
 desktop() {
@@ -131,6 +148,16 @@ seed_base() {
   xfconf-query -c xfce4-panel -p /panels -n -a -t int -s 1 -t int -s 2 >/dev/null 2>&1 || true
 }
 
+seed_legacy() {
+  local id=$1
+  xfconf-query -c xfce4-panel -p "/plugins/plugin-${id}" -n -t string -s launcher >/dev/null 2>&1 || true
+  mkdir -p "$PANEL/launcher-${id}"
+  rm -f "$PANEL/launcher-${id}/"*.desktop
+  cp "$EMPEROR_DESKTOP" "$PANEL/launcher-${id}/emperor-ia.desktop"
+  xfconf-query -c xfce4-panel -p "/plugins/plugin-${id}/items" -n -t string -a -s emperor-ia.desktop >/dev/null 2>&1 \
+    || xfconf-query -c xfce4-panel -p "/plugins/plugin-${id}/items" -a -t string -s emperor-ia.desktop
+}
+
 seed_launcher() {
   local id=$1 file=$2
   xfconf-query -c xfce4-panel -p "/plugins/plugin-${id}" -n -t string -s launcher >/dev/null 2>&1 || true
@@ -139,20 +166,6 @@ seed_launcher() {
   cp "$AGENTIC_APPLICATIONS_DIR/${file}" "$PANEL/launcher-${id}/${file}"
   xfconf-query -c xfce4-panel -p "/plugins/plugin-${id}/items" -n -t string -a -s "$file" >/dev/null 2>&1 \
     || xfconf-query -c xfce4-panel -p "/plugins/plugin-${id}/items" -a -t string -s "$file"
-}
-
-seed_legacy() {
-  local id=$1
-  xfconf-query -c xfce4-panel -p "/plugins/plugin-${id}" -n -t string -s launcher >/dev/null 2>&1 || true
-  mkdir -p "$PANEL/launcher-${id}"
-  cat >"$PANEL/launcher-${id}/17983779121.desktop" <<'EOF'
-[Desktop Entry]
-Type=Application
-Name=Assistant Agentic
-Exec=emperor-ia
-X-XFCE-Source=file:///usr/share/applications/emperor-ia.desktop
-EOF
-  xfconf-query -c xfce4-panel -p "/plugins/plugin-${id}/items" -n -t string -a -s 17983779121.desktop >/dev/null 2>&1 || true
 }
 
 seed_user() {
@@ -176,12 +189,6 @@ reset_profile() {
   : >"$AGENTIC_PANEL_LOG"
 }
 
-mark_integrated() {
-  mkdir -p "$XDG_CONFIG_HOME/agentic-chat" "$XDG_CONFIG_HOME/agentic-office"
-  printf 'ok\n' >"$XDG_CONFIG_HOME/agentic-chat/desktop-integrated"
-  printf 'ok\n' >"$XDG_CONFIG_HOME/agentic-office/desktop-integrated"
-}
-
 snapshot_users() {
   python3 - "$PANEL" "$WORKDIR/user-snap.txt" <<'PY'
 import hashlib, sys
@@ -190,7 +197,11 @@ panel = Path(sys.argv[1])
 lines = []
 for desktop in sorted(panel.glob("launcher-*/*.desktop")):
     text = desktop.read_text(encoding="utf-8", errors="replace")
-    if "Exec=agentic-" in text or desktop.name == "17983779121.desktop" or desktop.name.startswith("agentic-"):
+    if (
+        "Exec=agentic-" in text
+        or desktop.name.startswith("agentic-")
+        or desktop.name in {"17983779121.desktop", "emperor-ia.desktop"}
+    ):
         continue
     digest = hashlib.sha256(desktop.read_bytes()).hexdigest()
     lines.append(f"{desktop} {digest}")
@@ -215,6 +226,22 @@ for line in snap.read_text(encoding="utf-8").splitlines():
 PY
 }
 
+assert_absent() {
+  local case_name=$1
+  shift
+  local got
+  got=$(read_ids /panels/panel-2/plugin-ids)
+  local needle
+  for needle in "$@"; do
+    case " $got " in
+      *" $needle "*)
+        echo "$case_name : un élément retiré est revenu ($needle) dans $got" >&2
+        exit 1
+        ;;
+    esac
+  done
+}
+
 assert_order() {
   local case_name=$1 expected=$2
   local got
@@ -225,6 +252,30 @@ assert_order() {
   fi
   assert_users
   echo "ok $case_name : $got"
+}
+
+assert_one_chat() {
+  python3 - "$PANEL" "$(read_ids /panels/panel-2/plugin-ids)" <<'PY'
+import sys
+from pathlib import Path
+panel = Path(sys.argv[1])
+ids = sys.argv[2].split()
+chats = []
+legacy = []
+for plugin_id in ids:
+    items = []
+    directory = panel / f"launcher-{plugin_id}"
+    # Les éléments affichés priment sur les fichiers restés sur le disque.
+    chats_here = (directory / "agentic-chat.desktop").is_file()
+    if chats_here:
+        chats.append(plugin_id)
+    if (directory / "emperor-ia.desktop").is_file() and not chats_here:
+        legacy.append(plugin_id)
+if len(chats) != 1:
+    raise SystemExit(f"Chat attendu une fois, obtenu {chats} dans {ids}")
+if legacy:
+    raise SystemExit(f"ancien assistant encore affiché : {legacy} dans {ids}")
+PY
 }
 
 reloads() {
@@ -240,12 +291,51 @@ desktop agentic-sheets.desktop agentic-sheets
 desktop agentic-slides.desktop agentic-slides
 seed_base
 
+# Capture réelle de xfconf-query -lv, une fois le dock v0.3.0 en place.
+reset_profile
+xfconf-query -c xfce4-panel -lv >"$WORKDIR/xfconf-lv.txt"
+python3 - "$ROOT" "$WORKDIR/xfconf-lv.txt" <<'PY'
+import importlib.machinery
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+path = Path(sys.argv[1]) / "packaging/agentic-core/tree/usr/libexec/agentic-os/agentic-dock"
+loader = importlib.machinery.SourceFileLoader("agentic_dock", str(path))
+spec = importlib.util.spec_from_loader(loader.name, loader)
+mod = importlib.util.module_from_spec(spec)
+loader.exec_module(mod)
+raw = Path(sys.argv[2]).read_text(encoding="utf-8")
+if not raw.strip():
+    raise SystemExit("xfconf-query -lv n'a rien renvoyé")
+if "/panels/panel-2/plugin-ids" not in raw:
+    raise SystemExit("la capture -lv ne contient pas plugin-ids de panel-2")
+# Décoder la capture réelle comme le fait Panel.reload : les tableaux
+# xfconf 4.18 sortent en <<UNSUPPORTED>>, ceux de 4.20 sur une ligne [11,12].
+plugin_line = next(line for line in raw.splitlines() if line.startswith("/panels/panel-2/plugin-ids"))
+rest = plugin_line.split(" ", 1)[-1].strip() if " " in plugin_line else ""
+if rest.startswith("["):
+    parsed = mod.parse_xfconf_values(rest)
+elif rest == "<<UNSUPPORTED>>" or not rest:
+    prop = subprocess.check_output(
+        ["xfconf-query", "-c", "xfce4-panel", "-p", "/panels/panel-2/plugin-ids"],
+        text=True,
+    )
+    parsed = mod.parse_xfconf_values(prop)
+else:
+    parsed = mod.parse_xfconf_values(rest)
+if parsed != ["11", "12", "13", "14", "15", "16", "17"]:
+    raise SystemExit(f"capture -lv mal décodée : {parsed}")
+print("ok capture réelle xfconf-query -lv")
+PY
+
 # 1. Installation neuve, Chat puis Office.
 reset_profile
 snapshot_users
 run_chat
 run_office
 assert_order "neuf chat puis office" "11 12 13 14 15 18 19 20 16 17"
+assert_one_chat
 test "$(reloads)" -ge 1
 
 # 2. Installation neuve, Office puis Chat.
@@ -254,6 +344,7 @@ snapshot_users
 run_office
 run_chat
 assert_order "neuf office puis chat" "11 12 13 14 15 18 19 20 16 17"
+assert_one_chat
 
 # 3. Installation neuve, les deux en parallèle.
 reset_profile
@@ -265,101 +356,124 @@ office_pid=$!
 wait "$chat_pid"
 wait "$office_pid"
 assert_order "neuf parallèle" "11 12 13 14 15 18 19 20 16 17"
+assert_one_chat
 
-# 4. Profil v1 : ancien ∞ exact, pas encore de marqueur.
+# 4. v0.3.0 intact.
 reset_profile
 snapshot_users
 run_chat
 run_office
-assert_order "v1" "11 12 13 14 15 18 19 20 16 17"
+assert_order "v0.3.0 intact" "11 12 13 14 15 18 19 20 16 17"
+assert_one_chat
+test -f "$PANEL/launcher-17/emperor-ia.desktop"
+test -f "$PANEL/launcher-17/agentic-chat.desktop"
 
-# 5. bdeb10f complet : 17 ancien ∞, 18 Chat, Office déjà là. L'ordre existant reste.
+# 5. v0.3.0, ancien assistant retiré : Chat ne revient pas.
 reset_profile
-seed_launcher 18 agentic-chat.desktop
-seed_launcher 19 agentic-docs.desktop
-seed_launcher 20 agentic-sheets.desktop
-seed_launcher 21 agentic-slides.desktop
-write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16 17 18 19 20 21
-mark_integrated
-snapshot_users
-run_chat
-run_office
-assert_order "bdeb10f" "11 12 13 14 15 19 20 21 16 18"
-test -f "$PANEL/launcher-17/17983779121.desktop"
-
-# 6. testv2 : panel-2 ne liste que 21, les dossiers orphelins restent et ne sont pas rattachés.
-reset_profile
-seed_launcher 18 agentic-docs.desktop
-seed_launcher 19 agentic-sheets.desktop
-seed_launcher 20 agentic-chat.desktop
-seed_launcher 21 agentic-slides.desktop
-write_ids /panels/panel-2/plugin-ids 21
-mark_integrated
-snapshot_users
-run_chat
-run_office
-# Dock tronqué : Office et séparateur absents, rien n'est enregistré comme retiré.
-# Réparation : Docs, Sheets, Slides, séparateur, Chat. Slides déjà présent reste 21.
-assert_order "testv2" "11 12 13 14 15 22 23 21 16 24"
-test -d "$PANEL/launcher-18"
-test -d "$PANEL/launcher-20"
-
-# 7. 3eafe31 contaminé : panel-2 = 2 3 13 14.
-reset_profile
-write_ids /panels/panel-2/plugin-ids 2 3 13 14
-mark_integrated
+write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16
 snapshot_users
 run_chat
 run_office
 got=$(read_ids /panels/panel-2/plugin-ids)
-case " $got " in
-  *" 2 "*|*" 3 "*)
-    echo "3eafe31 garde un greffon de panel-1 : $got" >&2
-    exit 1
-    ;;
-esac
-assert_order "3eafe31" "11 12 13 14 15 18 19 20 16 21"
+assert_absent "v0.3.0 sans assistant" 17
+python3 - "$got" "$PANEL" <<'PY'
+import sys
+from pathlib import Path
+ids = sys.argv[1].split()
+panel = Path(sys.argv[2])
+for plugin_id in ids:
+    directory = panel / f"launcher-{plugin_id}"
+    if (directory / "agentic-chat.desktop").is_file():
+        raise SystemExit(f"Chat est revenu alors que l'assistant v0.3.0 était retiré : {ids}")
+PY
+assert_users
+echo "ok v0.3.0 sans assistant : $got"
 
-# Scénario D : Chat en 13, lanceur ordinaire en 14, greffons étrangers 2 et 3.
-# Après réparation : 14, Docs, Sheets, Slides, Chat en dernier.
+# 6. v0.3.0, séparateur retiré : il ne revient pas.
 reset_profile
-rm -rf "$PANEL"/launcher-11 "$PANEL"/launcher-12 "$PANEL"/launcher-15 "$PANEL"/launcher-16
-for id in 11 12 15 16; do
-  xfconf-query -c xfce4-panel -p "/plugins/plugin-${id}" -r -R >/dev/null 2>&1 || true
-done
+write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 17
+snapshot_users
+run_chat
+run_office
+assert_absent "v0.3.0 sans séparateur" 16
+assert_order "v0.3.0 sans séparateur" "11 12 13 14 15 18 19 20 17"
+assert_one_chat
+
+# 7. v0.3.0, terminal retiré : il ne revient pas.
+reset_profile
+write_ids /panels/panel-2/plugin-ids 12 13 14 15 16 17
+snapshot_users
+run_chat
+run_office
+assert_absent "v0.3.0 sans terminal" 11
+assert_order "v0.3.0 sans terminal" "12 13 14 15 18 19 20 16 17"
+test -f "$PANEL/launcher-11/base-11.desktop"
+
+# 8. v0.3.0 avec lanceur personnel 30.
+reset_profile
+seed_user 30 perso.desktop mon-outil
+write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16 17 30
+snapshot_users
+run_chat
+run_office
+assert_order "v0.3.0 lanceur perso" "11 12 13 14 15 18 19 20 16 17 30"
+test -f "$PANEL/launcher-30/perso.desktop"
+
+# 9. Lanceur groupé emperor-ia + Firefox.
+reset_profile
 rm -f "$PANEL/launcher-17/"*.desktop
-mkdir -p "$PANEL/launcher-17"
-seed_launcher 13 agentic-chat.desktop
-seed_user 14 base-14.desktop base-14
-write_ids /panels/panel-2/plugin-ids 2 3 14 13
-mark_integrated
-snapshot_users
-run_chat
-run_office
-assert_order "scénario D" "14 18 19 20 13"
-test -f "$PANEL/launcher-13/agentic-chat.desktop"
-test -f "$PANEL/launcher-14/base-14.desktop"
-# Remettre les lanceurs de base pour les cas suivants.
-rm -rf "$PANEL/launcher-13" "$PANEL/launcher-14"
-seed_base
+cp "$EMPEROR_DESKTOP" "$PANEL/launcher-17/emperor-ia.desktop"
+printf '[Desktop Entry]\nType=Application\nName=Firefox\nExec=firefox\n' >"$PANEL/launcher-17/firefox.desktop"
+xfconf-query -c xfce4-panel -p /plugins/plugin-17/items -a -t string -s emperor-ia.desktop -t string -s firefox.desktop
 write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16 17
-
-# 8. b4567bb : deux Chat et séparateur perdu, trace 18 20 21 17 19.
-reset_profile
-seed_launcher 18 agentic-docs.desktop
-seed_launcher 20 agentic-sheets.desktop
-seed_launcher 21 agentic-slides.desktop
-seed_launcher 17 agentic-chat.desktop
-seed_launcher 19 agentic-chat.desktop
-write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 18 20 21 17 19
-mark_integrated
 snapshot_users
 run_chat
 run_office
-assert_order "b4567bb" "11 12 13 14 15 18 20 21 16 17"
-test -f "$PANEL/launcher-19/agentic-chat.desktop"
+items=$(read_xfconf /plugins/plugin-17/items)
+case " $items " in
+  *" firefox.desktop "*) ;;
+  *) echo "le lanceur groupé a perdu Firefox : $items" >&2; exit 1 ;;
+esac
+case " $items " in
+  *" agentic-chat.desktop "*) ;;
+  *) echo "le lanceur groupé n'a pas converti l'assistant : $items" >&2; exit 1 ;;
+esac
+test -f "$PANEL/launcher-17/firefox.desktop"
+assert_users
+echo "ok lanceur groupé : $items"
 
-# 9. Terminal 11 et Slides retirés, dossier Slides conservé.
+# 10. Exec emperor-ia chat, sans nom de fichier historique.
+reset_profile
+rm -f "$PANEL/launcher-17/"*.desktop
+printf '[Desktop Entry]\nType=Application\nName=Assistant\nExec=xfce4-terminal -e "emperor-ia chat"\n' \
+  >"$PANEL/launcher-17/assistant-local.desktop"
+xfconf-query -c xfce4-panel -p /plugins/plugin-17/items -a -t string -s assistant-local.desktop
+write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16 17
+snapshot_users
+run_chat
+run_office
+assert_order "exec emperor-ia chat" "11 12 13 14 15 18 19 20 16 17"
+test -f "$PANEL/launcher-17/agentic-chat.desktop"
+test -f "$PANEL/launcher-17/assistant-local.desktop"
+
+# 11. Chat déjà présent à la place de l'ancien assistant.
+reset_profile
+seed_launcher 17 agentic-chat.desktop
+write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16 17
+snapshot_users
+run_chat
+run_office
+assert_order "chat déjà présent" "11 12 13 14 15 18 19 20 16 17"
+assert_one_chat
+
+# 12. Office installé après Chat.
+reset_profile
+snapshot_users
+run_chat
+run_office
+assert_order "office après chat" "11 12 13 14 15 18 19 20 16 17"
+
+# 13. Retrait post-v2 de Slides.
 reset_profile
 run_chat
 run_office
@@ -376,27 +490,58 @@ PY
 ids=$(read_ids /panels/panel-2/plugin-ids)
 kept=()
 for id in $ids; do
-  [[ "$id" == "11" || "$id" == "$slides" ]] && continue
+  [[ "$id" == "$slides" ]] && continue
   kept+=("$id")
 done
 write_ids /panels/panel-2/plugin-ids "${kept[@]}"
-test -d "$PANEL/launcher-${slides}"
-: >"$AGENTIC_PANEL_LOG"
 snapshot_users
 run_chat
 run_office
-got=$(read_ids /panels/panel-2/plugin-ids)
-case " $got " in
-  *" 11 "*|*" $slides "*)
-    echo "un lanceur retiré est revenu : $got" >&2
-    exit 1
-    ;;
-esac
-test -d "$PANEL/launcher-${slides}"
+assert_absent "slides retiré" "$slides"
 assert_users
-echo "ok terminal et slides retirés : $got"
+echo "ok slides retiré : $(read_ids /panels/panel-2/plugin-ids)"
 
-# 10. Chat retiré, dossier conservé.
+# 14. Retrait post-v2 de tout Office.
+reset_profile
+run_chat
+run_office
+ids=$(read_ids /panels/panel-2/plugin-ids)
+kept=()
+office_ids=()
+for id in $ids; do
+  if [[ -f "$PANEL/launcher-${id}/agentic-docs.desktop" || -f "$PANEL/launcher-${id}/agentic-sheets.desktop" || -f "$PANEL/launcher-${id}/agentic-slides.desktop" ]]; then
+    office_ids+=("$id")
+    continue
+  fi
+  kept+=("$id")
+done
+write_ids /panels/panel-2/plugin-ids "${kept[@]}"
+snapshot_users
+run_chat
+run_office
+assert_absent "office retiré" "${office_ids[@]}"
+assert_users
+echo "ok office retiré : $(read_ids /panels/panel-2/plugin-ids)"
+
+# 15. Retrait post-v2 du séparateur.
+reset_profile
+run_chat
+run_office
+ids=$(read_ids /panels/panel-2/plugin-ids)
+kept=()
+for id in $ids; do
+  [[ "$id" == "16" ]] && continue
+  kept+=("$id")
+done
+write_ids /panels/panel-2/plugin-ids "${kept[@]}"
+snapshot_users
+run_chat
+run_office
+assert_absent "séparateur retiré" 16
+assert_users
+echo "ok séparateur retiré après v2 : $(read_ids /panels/panel-2/plugin-ids)"
+
+# 16. Retrait post-v2 du Chat.
 reset_profile
 run_chat
 run_office
@@ -411,98 +556,12 @@ test -d "$PANEL/launcher-17"
 snapshot_users
 run_chat
 run_office
-got=$(read_ids /panels/panel-2/plugin-ids)
-case " $got " in
-  *" 17 "*)
-    echo "Chat retiré a été rattaché : $got" >&2
-    exit 1
-    ;;
-esac
+assert_absent "chat retiré" 17
 test -f "$PANEL/launcher-17/agentic-chat.desktop"
-echo "ok chat retiré : $got"
+assert_users
+echo "ok chat retiré : $(read_ids /panels/panel-2/plugin-ids)"
 
-# 11. Slides retiré et dossier supprimé.
-reset_profile
-run_chat
-run_office
-slides=$(python3 - "$PANEL" <<'PY'
-import sys
-from pathlib import Path
-panel = Path(sys.argv[1])
-for directory in sorted(panel.glob("launcher-*")):
-    if (directory / "agentic-slides.desktop").is_file():
-        print(directory.name.split("-", 1)[1])
-        break
-PY
-)
-rm -rf "$PANEL/launcher-${slides}"
-ids=$(read_ids /panels/panel-2/plugin-ids)
-kept=()
-for id in $ids; do
-  [[ "$id" == "$slides" ]] && continue
-  kept+=("$id")
-done
-write_ids /panels/panel-2/plugin-ids "${kept[@]}"
-snapshot_users
-run_chat
-run_office
-got=$(read_ids /panels/panel-2/plugin-ids)
-case " $got " in
-  *" $slides "*)
-    echo "Slides supprimé a été réépinglé : $got" >&2
-    exit 1
-    ;;
-esac
-echo "ok slides supprimé : $got"
-
-# 12. Lanceurs personnels sur 17 à 20.
-reset_profile
-rm -rf "$PANEL/launcher-17"
-seed_user 17 gimp.desktop gimp
-seed_user 18 firefox.desktop firefox
-seed_user 19 writer.desktop libreoffice-writer
-seed_user 20 perso-unique.desktop /usr/bin/perso-unique
-write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 17 18 19 20 16
-snapshot_users
-run_chat
-run_office
-assert_order "lanceurs perso 17-20" "11 12 13 14 15 17 18 19 20 21 22 23 16 24"
-test -f "$PANEL/launcher-20/perso-unique.desktop"
-
-# 13. Lanceur personnel vide 30.
-reset_profile
-run_chat
-run_office
-xfconf-query -c xfce4-panel -p /plugins/plugin-30 -n -t string -s launcher
-mkdir -p "$PANEL/launcher-30"
-ids=$(read_ids /panels/panel-2/plugin-ids)
-write_ids /panels/panel-2/plugin-ids $ids 30
-snapshot_users
-run_chat
-run_office
-got=$(read_ids /panels/panel-2/plugin-ids)
-case " $got " in
-  *" 30 "*) ;;
-  *)
-    echo "le lanceur vide 30 a été retiré : $got" >&2
-    exit 1
-    ;;
-esac
-test -d "$PANEL/launcher-30"
-echo "ok lanceur vide 30 : $got"
-
-# 14. Lanceur personnel emperor-ia.
-reset_profile
-rm -f "$PANEL/launcher-17/"*.desktop
-seed_user 17 mon-emperor.desktop emperor-ia
-write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16 17
-snapshot_users
-run_chat
-run_office
-assert_order "emperor-ia personnel" "11 12 13 14 15 18 19 20 16 17 21"
-grep -q '^Exec=emperor-ia$' "$PANEL/launcher-17/mon-emperor.desktop"
-
-# 15. Chat placé en premier : l'ordre personnalisé reste.
+# 17. Ordre personnel conservé : Chat en premier.
 reset_profile
 run_chat
 run_office
@@ -524,156 +583,38 @@ if [[ "$(reloads)" -ne 0 ]]; then
   exit 1
 fi
 
-# 16. Firefox entre le séparateur et le Chat.
+# 18. Office placé après le séparateur : l'ordre personnel reste.
 reset_profile
 run_chat
 run_office
-seed_user 30 firefox.desktop firefox
+write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16 18 19 20 17
+: >"$AGENTIC_PANEL_LOG"
+snapshot_users
+run_chat
+run_office
+assert_order "office après séparateur" "11 12 13 14 15 16 18 19 20 17"
+test -f "$XDG_CONFIG_HOME/agentic-os/dock-state"
+
+# 19. Second Chat épinglé volontairement : il reste.
+reset_profile
+run_chat
+run_office
+seed_launcher 30 agentic-chat.desktop
 ids=$(read_ids /panels/panel-2/plugin-ids)
-kept=()
-for id in $ids; do
-  if [[ "$id" == "17" ]]; then
-    kept+=(30 17)
-  else
-    kept+=("$id")
-  fi
-done
-write_ids /panels/panel-2/plugin-ids "${kept[@]}"
+write_ids /panels/panel-2/plugin-ids $ids 30
 snapshot_users
 run_chat
 run_office
 got=$(read_ids /panels/panel-2/plugin-ids)
 case " $got " in
-  *" 16 30 17 "*) ;;
-  *)
-    echo "Firefox n'est plus entre le séparateur et le Chat : $got" >&2
-    exit 1
-    ;;
+  *" 30 "*) ;;
+  *) echo "le second Chat volontaire a disparu : $got" >&2; exit 1 ;;
 esac
-test -f "$PANEL/launcher-30/firefox.desktop"
-echo "ok firefox entre séparateur et chat : $got"
+echo "ok second chat volontaire : $got"
 
-# 17. Office seul, sans lanceur Chat installé.
+# 20. launchers-removed : Chat, Sheets et séparateur restent absents.
 reset_profile
-rm -f "$AGENTIC_APPLICATIONS_DIR/agentic-chat.desktop"
-snapshot_users
-run_office
-got=$(read_ids /panels/panel-2/plugin-ids)
-case " $got " in
-  *" 16 17 "*) ;;
-  *)
-    echo "office seul a modifié la fin du dock : $got" >&2
-    exit 1
-    ;;
-esac
-test -f "$PANEL/launcher-17/17983779121.desktop"
-python3 - "$got" "$PANEL" <<'PY'
-import sys
-from pathlib import Path
-ids = sys.argv[1].split()
-panel = Path(sys.argv[2])
-found = set()
-for plugin_id in ids:
-    directory = panel / f"launcher-{plugin_id}"
-    if (directory / "agentic-docs.desktop").is_file():
-        found.add("docs")
-    if (directory / "agentic-sheets.desktop").is_file():
-        found.add("sheets")
-    if (directory / "agentic-slides.desktop").is_file():
-        found.add("slides")
-    if (directory / "agentic-chat.desktop").is_file():
-        raise SystemExit("Chat ajouté alors que le lanceur est absent")
-if found != {"docs", "sheets", "slides"}:
-    raise SystemExit(f"Office incomplet : {found} dans {ids}")
-PY
-echo "ok office seul : $got"
-desktop agentic-chat.desktop agentic-chat
-
-# M2. Lanceur personnel seul en 18 : Docs n'est pas marqué vu, et revient.
-reset_profile
-run_chat
-run_office
-rm -f "$PANEL/launcher-18/"*.desktop
-seed_user 18 perso-18.desktop /usr/bin/perso-18
-rm -rf "$XDG_CONFIG_HOME/agentic-os"
-mark_integrated
-snapshot_users
-run_chat
-run_office
-test -f "$PANEL/launcher-18/perso-18.desktop"
-python3 - "$PANEL" <<'PY'
-import sys
-from pathlib import Path
-panel = Path(sys.argv[1])
-if not any(path.name == "agentic-docs.desktop" for path in panel.glob("launcher-*/agentic-docs.desktop")):
-    raise SystemExit("Docs absent alors que le slot 18 est un lanceur personnel")
-PY
-echo "ok perso seul en 18"
-
-# M2. Lanceur personnel seul en 20 : Sheets revient.
-reset_profile
-run_chat
-run_office
-rm -f "$PANEL/launcher-20/"*.desktop
-seed_user 20 perso-20.desktop /usr/bin/perso-20
-rm -rf "$XDG_CONFIG_HOME/agentic-os"
-mark_integrated
-snapshot_users
-run_chat
-run_office
-test -f "$PANEL/launcher-20/perso-20.desktop"
-python3 - "$PANEL" <<'PY'
-import sys
-from pathlib import Path
-panel = Path(sys.argv[1])
-if not any(path.name == "agentic-sheets.desktop" for path in panel.glob("launcher-*/agentic-sheets.desktop")):
-    raise SystemExit("Sheets absent alors que le slot 20 est un lanceur personnel")
-PY
-echo "ok perso seul en 20"
-
-# M3. Dock tronqué à 21, Chat enregistré comme retiré : Office et séparateur reviennent, pas le Chat.
-reset_profile
-seed_launcher 21 agentic-slides.desktop
-write_ids /panels/panel-2/plugin-ids 21
-mark_integrated
-mkdir -p "$XDG_CONFIG_HOME/agentic-os"
-printf '%s\n' '{"proposed":["agentic-chat.desktop"],"removed":["agentic-chat.desktop"],"owned":[]}' \
-  >"$XDG_CONFIG_HOME/agentic-os/dock-state"
-snapshot_users
-run_chat
-run_office
-got=$(read_ids /panels/panel-2/plugin-ids)
-case " $got " in
-  *" 16 "*) ;;
-  *)
-    echo "dock tronqué non réparé, séparateur absent : $got" >&2
-    exit 1
-    ;;
-esac
-python3 - "$got" "$PANEL" <<'PY'
-import sys
-from pathlib import Path
-ids = sys.argv[1].split()
-panel = Path(sys.argv[2])
-found = set()
-for plugin_id in ids:
-    directory = panel / f"launcher-{plugin_id}"
-    for name in ("agentic-docs.desktop", "agentic-sheets.desktop", "agentic-slides.desktop"):
-        if (directory / name).is_file():
-            found.add(name)
-    if (directory / "agentic-chat.desktop").is_file():
-        raise SystemExit(f"Chat retiré a été réajouté : {ids}")
-missing = {"agentic-docs.desktop", "agentic-sheets.desktop", "agentic-slides.desktop"} - found
-if missing:
-    raise SystemExit(f"Office manquant après réparation : {missing} dans {ids}")
-PY
-echo "ok dock tronqué chat retiré : $got"
-
-# M3. Ancien launchers-removed : Chat, Sheets et séparateur retirés restent absents.
-reset_profile
-seed_launcher 21 agentic-slides.desktop
-write_ids /panels/panel-2/plugin-ids 21
-mark_integrated
+write_ids /panels/panel-2/plugin-ids 11 12 13 14 15
 mkdir -p "$XDG_CONFIG_HOME/agentic-chat" "$XDG_CONFIG_HOME/agentic-office"
 printf '%s\n' 'agentic-chat.desktop' >"$XDG_CONFIG_HOME/agentic-chat/launchers-removed"
 printf '%s\n' 'agentic-sheets.desktop' 'separator' >"$XDG_CONFIG_HOME/agentic-office/launchers-removed"
@@ -695,54 +636,10 @@ for plugin_id in ids:
 if "16" in ids:
     raise SystemExit(f"séparateur retiré a été remis : {ids}")
 PY
+assert_users
 echo "ok launchers-removed : $got"
 
-# emperor-ia.desktop livré : converti en Chat, sans second lanceur.
-reset_profile
-rm -f "$PANEL/launcher-17/"*.desktop
-mkdir -p "$PANEL/launcher-17"
-cp "$ROOT/packaging/emperor-ia/tree/usr/share/applications/emperor-ia.desktop" \
-  "$PANEL/launcher-17/emperor-ia.desktop"
-grep -q '^Exec=xfce4-terminal ' "$PANEL/launcher-17/emperor-ia.desktop"
-xfconf-query -c xfce4-panel -p /plugins/plugin-17/items -n -t string -a -s emperor-ia.desktop >/dev/null 2>&1 \
-  || xfconf-query -c xfce4-panel -p /plugins/plugin-17/items -a -t string -s emperor-ia.desktop
-write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16 17
-snapshot_users
-run_chat
-run_office
-got=$(read_ids /panels/panel-2/plugin-ids)
-python3 - "$got" "$PANEL" <<'PY'
-import sys
-from pathlib import Path
-ids = sys.argv[1].split()
-panel = Path(sys.argv[2])
-chats = []
-for plugin_id in ids:
-    directory = panel / f"launcher-{plugin_id}"
-    if (directory / "agentic-chat.desktop").is_file() or (directory / "emperor-ia.desktop").is_file():
-        chats.append(plugin_id)
-if len(chats) != 1:
-    raise SystemExit(f"Chat attendu une fois, obtenu {chats} dans {ids}")
-if ids[-1] != chats[0]:
-    raise SystemExit(f"Chat n'est pas en dernier : {ids}")
-PY
-test -f "$PANEL/launcher-17/emperor-ia.desktop"
-test -f "$PANEL/launcher-17/agentic-chat.desktop"
-assert_order "emperor-ia livré" "11 12 13 14 15 18 19 20 16 17"
-if [[ "$(reloads)" -lt 1 ]]; then
-  echo "le panneau n'a pas été rechargé après l'installation neuve" >&2
-  exit 1
-fi
-for id in 22 23 24 25; do
-  case " $got " in
-    *" $id "*)
-      echo "installation neuve a créé le greffon $id : $got" >&2
-      exit 1
-      ;;
-  esac
-done
-
-# panel-2 absent : rien n'est créé.
+# 21. panel-2 absent : rien n'est créé.
 reset_profile
 xfconf-query -c xfce4-panel -p /panels/panel-2/plugin-ids -r >/dev/null 2>&1 || true
 before_plugins=$(xfconf-query -c xfce4-panel -l | sort)
@@ -755,7 +652,7 @@ fi
 echo "ok panel-2 absent"
 write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16 17
 
-# Trois sessions : aucun doublon.
+# 22. Trois sessions : aucun doublon.
 reset_profile
 run_chat
 run_office
@@ -776,7 +673,7 @@ if dups:
 PY
 echo "ok trois sessions sans doublon"
 
-# 18. Second passage : aucun changement, aucun rechargement.
+# 23. Second passage : aucun changement, aucun rechargement.
 reset_profile
 run_chat
 run_office

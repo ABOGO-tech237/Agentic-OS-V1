@@ -440,6 +440,20 @@ def run_command(
                     # ne sont rétablis que sur le fil principal.
                     _release_busy(busy_token)
                     _PENDING_MAIN.append(restore)
+                    if not notified:
+                        def retry_restore() -> None:
+                            import time
+
+                            for _ in range(25):
+                                if _invoke_main(ctx, flush_pending_main):
+                                    return
+                                time.sleep(0.2)
+
+                        threading.Thread(
+                            target=retry_restore,
+                            name="agentic-office-restore",
+                            daemon=True,
+                        ).start()
 
         threading.Thread(target=worker, name="agentic-office-ia", daemon=True).start()
         held = False

@@ -27,11 +27,18 @@ class Router:
 
     def _guard_external(self, profile: str, provider: str, payload: dict[str, Any], tried_local: bool) -> None:
         attachments = payload.get("attachments") or []
+        history_has_file = False
+        for message in payload.get("messages") or []:
+            content = message.get("content") if isinstance(message, dict) else ""
+            text = content if isinstance(content, str) else str(content)
+            if "--- " in text or "[Capture d'écran jointe" in text:
+                history_has_file = True
+                break
         if (
             profile == "hybrid"
             and tried_local
             and provider != "local"
-            and attachments
+            and (attachments or history_has_file)
             and not payload.get("allow_external_fallback")
         ):
             raise AgenticError(

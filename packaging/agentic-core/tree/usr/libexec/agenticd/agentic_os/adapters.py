@@ -172,7 +172,8 @@ class ChatCompletionsAdapter(Adapter):
             if piece:
                 yielded = True
                 yield str(piece)
-        if not yielded:
+        should_stop = payload.get("_should_stop")
+        if not yielded and not (callable(should_stop) and should_stop()):
             result = self.complete(provider, spec, payload, store)
             text = str(result.get("content") or "")
             if text:
@@ -380,7 +381,8 @@ class LocalLlamaAdapter(Adapter):
             if piece:
                 yielded = True
                 yield str(piece)
-        if not yielded:
+        should_stop = payload.get("_should_stop")
+        if not yielded and not (callable(should_stop) and should_stop()):
             result = self.complete(provider, spec, payload, store)
             text = str(result.get("content") or "")
             if text:

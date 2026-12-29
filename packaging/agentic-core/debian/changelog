@@ -1,3 +1,21 @@
+agentic-core (2.3.11) resolute; urgency=medium
+
+  * Le dock n'offre un lanceur Agentic que s'il ne l'a jamais été.
+    L'ancien assistant est converti sur place, un lanceur groupé garde
+    ses autres éléments, et l'ordre existant n'est pas réécrit.
+    Un séparateur ou un lanceur de base retiré n'est pas recréé.
+  * Limites connues : les états de développement jamais publiés
+    (b497682, bdeb10f, b4567bb, 8acf226, d76ed84, 012ca45, 3f92ef2)
+    ne sont plus réparés. Cela couvre M1 (séparateur b4567bb),
+    M6 (Sheets retiré sans enregistrement sur bdeb10f ou b4567bb)
+    et d76ed84 (séparateur absent non restauré).
+  * Arrêter coupe le socket capturé à la connexion. Les identifiants
+    d'annulation sont oubliés à la fin de l'envoi. Un hôte de
+    fournisseur hors boucle locale exige https, refuse les redirections,
+    et ne réutilise pas la clé si l'hôte a changé sans confirmation.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 22:40:00 +0000
+
 agentic-core (2.3.10) resolute; urgency=medium
 
   * Le dock lit les tableaux xfconf 4.20, convertit emperor-ia.desktop

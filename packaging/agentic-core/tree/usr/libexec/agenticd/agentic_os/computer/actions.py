@@ -206,11 +206,31 @@ class X11Actor:
             raise AgenticError("Indiquez la fenêtre à activer.", code="action")
         if title.startswith("-") or "\n" in title or "\x00" in title:
             raise AgenticError("Titre de fenêtre refusé.", code="action")
+        resolved = self._resolve_window_id(title)
+        if not resolved:
+            raise AgenticError("La fenêtre demandée est introuvable.", code="action")
         if shutil.which("wmctrl") and os.environ.get("AGENTICD_COMPUTER") != "mock":
-            proc = self.runner.run(["wmctrl", "-F", "-a", title])
+            proc = self.runner.run(["wmctrl", "-i", "-a", resolved])
             if proc.returncode == 0:
-                return {"ok": True, "type": "focus_window", "title": title}
-        raise AgenticError("La fenêtre demandée est introuvable.", code="action")
+                return {"ok": True, "type": "focus_window", "window_id": resolved, "title": title}
+        self._xdotool(["windowactivate", resolved])
+        return {"ok": True, "type": "focus_window", "window_id": resolved, "title": title}
+
+    def _resolve_window_id(self, title: str) -> str:
+        if not shutil.which("wmctrl"):
+            return ""
+        proc = self.runner.run(["wmctrl", "-l"])
+        matches: list[str] = []
+        wanted = " ".join(title.split()).casefold()
+        for line in (proc.stdout or "").splitlines():
+            parts = line.split(None, 3)
+            if len(parts) < 4:
+                continue
+            if " ".join(parts[3].split()).casefold() == wanted:
+                matches.append(parts[0])
+        if len(matches) != 1:
+            return ""
+        return matches[0]
 
     def _clipboard_read(self) -> dict[str, Any]:
         _need("xclip")

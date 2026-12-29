@@ -23,6 +23,7 @@ from .controller import (
     WelcomeController,
 )
 from .errors import WelcomeError
+from .onboarding import modal_dialog_open
 
 PAGES = ("accueil", "profil", "api", "fin")
 # Le PNG (rendu du SVG officiel, fond transparent) passe avant le SVG : GTK4
@@ -415,6 +416,9 @@ class WelcomeWindow(Adw.ApplicationWindow):
             self._set_status(exc.message, error=True)
 
     def _center_on_primary(self, *_args: object) -> None:
+        # Un recentrage ne doit pas relever l'accueil au-dessus d'une modale.
+        if modal_dialog_open():
+            return
         try:
             display = Gdk.Display.get_default()
             if display is None:

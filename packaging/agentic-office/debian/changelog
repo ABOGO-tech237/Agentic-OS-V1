@@ -1,3 +1,12 @@
+agentic-office (2.5.10) resolute; urgency=medium
+
+  * Si notify-send échoue, le panneau est rétabli dès que le fil
+    principal peut reprendre la main.
+  * agentic-office-apparmor.service ne précède plus display-manager.
+    Il tourne en parallèle, après apparmor.service.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 22:40:00 +0000
+
 agentic-office (2.5.9) resolute; urgency=medium
 
   * Après un double échec AsyncCallback, l'alerte part par notify-send

@@ -45,20 +45,56 @@ def _magic(header: bytes) -> str:
         return "image/gif"
     if header.startswith(b"RIFF") and header[8:12] == b"WEBP":
         return "image/webp"
-    if header.startswith(b"BM"):
-        return "image/bmp"
+    if len(header) >= 14 and header.startswith(b"BM"):
+        declared = int.from_bytes(header[2:6], "little")
+        reserved = header[6:10]
+        offset = int.from_bytes(header[10:14], "little")
+        if declared >= 14 and reserved == b"\x00\x00\x00\x00" and offset >= 14:
+            return "image/bmp"
     if header.startswith(b"%PDF"):
         return "application/pdf"
     return ""
 
 
+def _office_text(path: Path) -> str:
+    import zipfile
+    from xml.etree import ElementTree
+
+    member = "content.xml" if path.suffix.lower() == ".odt" else "word/document.xml"
+    try:
+        with zipfile.ZipFile(path) as archive:
+            raw = archive.read(member)
+    except (OSError, KeyError, zipfile.BadZipFile) as exc:
+        raise ChatError(
+            f"Le document {path.name} n'est pas lisible en texte. "
+            "Joignez un fichier texte, Markdown ou une capture.",
+            code="piece",
+        ) from exc
+    try:
+        root = ElementTree.fromstring(raw)
+    except ElementTree.ParseError as exc:
+        raise ChatError(
+            f"Le document {path.name} n'est pas lisible en texte.",
+            code="piece",
+        ) from exc
+    parts = [node.text.strip() for node in root.iter() if node.text and node.text.strip()]
+    if not parts:
+        raise ChatError(f"Le document {path.name} ne contient pas de texte.", code="piece")
+    return "\n".join(parts)
+
+
 def classify(path: Path, header: bytes | None = None) -> str:
+    suffix = path.suffix.lower()
+    # Un suffixe texte passe avant la signature : « BM… » dans un .txt reste du texte.
+    if suffix in TEXT_SUFFIXES and (header is None or b"\x00" not in (header or b"")):
+        return "text"
     kind = _magic(header or b"")
     if kind.startswith("image/"):
         return "image"
     if kind == "application/pdf":
         return "document"
-    suffix = path.suffix.lower()
+    if (header or b"").startswith(b"PK") and suffix in {".odt", ".docx"}:
+        return "document"
     if header is None:
         if suffix in IMAGE_SUFFIXES:
             return "image"
@@ -66,6 +102,8 @@ def classify(path: Path, header: bytes | None = None) -> str:
             return "text"
         if suffix in {".pdf", ".odt", ".docx"}:
             return "document"
+    if suffix in {".odt", ".docx"}:
+        return "document"
     if suffix in TEXT_SUFFIXES and (header is None or b"\x00" not in header):
         return "text"
     return "inconnu"
@@ -98,7 +136,9 @@ def load_attachment(path: Path) -> dict[str, Any]:
                 f"Le fichier {path.name} est trop volumineux.",
                 code="piece",
             )
-        if kind == "document" and mime != "application/pdf" and path.suffix.lower() != ".pdf":
+        if kind == "document" and path.suffix.lower() in {".odt", ".docx"}:
+            text = _office_text(path)
+        elif kind == "document" and mime != "application/pdf" and path.suffix.lower() != ".pdf":
             raw = path.read_bytes()
             try:
                 text = raw.decode("utf-8")

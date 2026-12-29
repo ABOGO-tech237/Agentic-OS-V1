@@ -134,6 +134,10 @@ class ControllerTests(unittest.TestCase):
         self.assertTrue(is_done())
         self.assertFalse(should_autostart())
         self.assertIn("profile=local", marker_path().read_text(encoding="utf-8"))
+        marker_path().unlink()
+        self.assertTrue(should_autostart())
+        self.ctl.finish()
+        self.assertFalse(should_autostart())
 
         self.ctl.choose_profile("hybrid")
         self.ctl.save_key(SECRET)

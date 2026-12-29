@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import sys
 import tempfile
 import threading
@@ -204,6 +205,22 @@ class MarkdownAndAttachTests(unittest.TestCase):
             self.assertEqual(item["kind"], "text")
             self.assertIn("bonjour", item["text"])
 
+    def test_odt_and_docx_are_read(self) -> None:
+        import zipfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            odt = Path(tmp) / "note.odt"
+            with zipfile.ZipFile(odt, "w") as archive:
+                archive.writestr("content.xml", "<doc><p>bonjour odt</p></doc>")
+            item = load_attachment(odt)
+            self.assertEqual(item["kind"], "text")
+            self.assertIn("bonjour odt", item["text"])
+            docx = Path(tmp) / "note.docx"
+            with zipfile.ZipFile(docx, "w") as archive:
+                archive.writestr("word/document.xml", "<doc><p>bonjour docx</p></doc>")
+            item = load_attachment(docx)
+            self.assertIn("bonjour docx", item["text"])
+
     def test_rejects_binary(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "blob.bin"
@@ -214,9 +231,12 @@ class MarkdownAndAttachTests(unittest.TestCase):
     def test_png_named_txt_is_an_image_and_size_is_checked_first(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "note.txt"
-            path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
+            path.write_bytes(b"BMW document texte\n")
             item = load_attachment(path)
-            self.assertEqual(item["kind"], "image")
+            self.assertEqual(item["kind"], "text")
+            image = Path(tmp) / "note.png"
+            image.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
+            self.assertEqual(load_attachment(image)["kind"], "image")
             huge = Path(tmp) / "huge.dat"
             with huge.open("wb") as handle:
                 handle.write(b"\x89PNG\r\n\x1a\n")
@@ -265,6 +285,50 @@ class ControllerTests(unittest.TestCase):
         ]
         self.assertEqual(users.count("second"), 1)
         self.assertNotIn("Pièce jointe", " ".join(str(item) for item in users))
+
+    def test_cancel_before_first_token_closes_socket(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sock_path = str(Path(tmp) / "silent.sock")
+            server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            server.bind(sock_path)
+            server.listen(1)
+            accepted: list[socket.socket] = []
+
+            def serve() -> None:
+                conn, _addr = server.accept()
+                accepted.append(conn)
+                try:
+                    conn.recv(65536)
+                    time.sleep(8)
+                except OSError:
+                    pass
+
+            thread = threading.Thread(target=serve, daemon=True)
+            thread.start()
+            client = DaemonClient(sock=Path(sock_path), token_file=Path(tmp) / "token")
+            errors: list[str] = []
+
+            def consume() -> None:
+                try:
+                    for _event in client.stream_chat({"prompt": "bonjour", "request_id": "r1"}):
+                        pass
+                except ChatError as exc:
+                    errors.append(exc.code)
+
+            worker = threading.Thread(target=consume)
+            worker.start()
+            deadline = time.time() + 2
+            while time.time() < deadline and client._stream_sock is None:
+                time.sleep(0.01)
+            started = time.time()
+            client.cancel_stream()
+            worker.join(timeout=2)
+            self.assertFalse(worker.is_alive())
+            self.assertLess(time.time() - started, 1.5)
+            self.assertEqual(errors, ["annule"])
+            server.close()
+            for conn in accepted:
+                conn.close()
 
     def test_cancel_ignores_late_stream_and_skips_fallback(self) -> None:
         class Slow(FakeClient):

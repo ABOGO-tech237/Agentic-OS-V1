@@ -84,23 +84,34 @@ class DaemonClient:
         self.host = host
         self.port = int(port or loopback_port())
         self._stream_conn: http.client.HTTPConnection | None = None
+        self._stream_sock: socket.socket | None = None
         # Le modèle local dispose de 300 s. Le client attend 360 s
         # d'inactivité, pour couvrir le chargement et le premier jeton.
         self.chat_timeout = 360.0
         self._cancelled = False
 
+    def reset_cancel(self) -> None:
+        self._cancelled = False
+
     def cancel_stream(self) -> None:
         self._cancelled = True
+        # Après getresponse(), http.client met conn.sock à None. Le socket
+        # capturé à la connexion reste le seul moyen de couper l'attente.
+        sock = self._stream_sock
         conn = self._stream_conn
+        self._stream_sock = None
         self._stream_conn = None
-        if conn is None:
-            return
-        sock = getattr(conn, "sock", None)
         if sock is not None:
             try:
                 sock.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
+            try:
+                sock.close()
+            except OSError:
+                pass
+        if conn is None:
+            return
         try:
             conn.close()
         except OSError:
@@ -158,10 +169,12 @@ class DaemonClient:
 
     def stream_chat(self, body: dict[str, Any]) -> Iterator[dict[str, Any]]:
         payload = json.dumps({**body, "stream": True}).encode("utf-8")
-        self._cancelled = False
         try:
             conn, headers = self._connect(timeout=self.chat_timeout)
             self._stream_conn = conn
+            self._stream_sock = conn.sock
+            if self._cancelled:
+                raise ChatError("Envoi arrêté.", code="annule")
             headers["Accept"] = "text/event-stream"
             conn.request("POST", "/v1/chat", body=payload, headers=headers)
             response = conn.getresponse()
@@ -180,6 +193,8 @@ class DaemonClient:
                 if self._cancelled:
                     raise ChatError("Envoi arrêté.", code="annule")
                 line = response.readline()
+                if self._cancelled:
+                    raise ChatError("Envoi arrêté.", code="annule")
                 if not line:
                     break
                 text = line.decode("utf-8", errors="replace").strip()
@@ -211,6 +226,7 @@ class DaemonClient:
             ) from exc
         finally:
             self._stream_conn = None
+            self._stream_sock = None
 
     def health(self) -> dict[str, Any]:
         return self.request("GET", "/health")

@@ -63,6 +63,7 @@ class CaptureJob:
                     "La capture d'écran a dépassé le délai. Réessayez.",
                     code="capture",
                 )
+            previous_umask = os.umask(0o077)
             try:
                 proc = subprocess.Popen(
                     cmd,
@@ -76,6 +77,8 @@ class CaptureJob:
             except OSError as exc:
                 last_error = str(exc)
                 continue
+            finally:
+                os.umask(previous_umask)
             with self._lock:
                 self._proc = proc
             try:

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Any, Protocol
 
 from .attachments import load_attachment
@@ -186,10 +187,13 @@ class ConversationController:
         request_id = getattr(self, "_request_id", "")
         cancel_chat = getattr(self.client, "cancel_chat", None)
         if request_id and callable(cancel_chat):
-            try:
-                cancel_chat(request_id)
-            except ChatError:
-                pass
+            def notify() -> None:
+                try:
+                    cancel_chat(request_id)
+                except ChatError:
+                    pass
+
+            threading.Thread(target=notify, name="agentic-chat-cancel", daemon=True).start()
 
     def send(
         self,
@@ -207,6 +211,9 @@ class ConversationController:
             self.create(title)
         self.streaming = True
         self.cancelled = False
+        reset = getattr(self.client, "reset_cancel", None)
+        if callable(reset):
+            reset()
         self.send_token += 1
         token = self.send_token
         self.error = ""
@@ -263,6 +270,8 @@ class ConversationController:
             if self.cancelled or token != self.send_token:
                 raise ChatError("Envoi arrêté.", code="annule")
             if not streamed:
+                if self.cancelled or token != self.send_token:
+                    raise ChatError("Envoi arrêté.", code="annule")
                 data = self.client.request("POST", "/v1/chat", body)
                 if self.cancelled or token != self.send_token:
                     raise ChatError("Envoi arrêté.", code="annule")

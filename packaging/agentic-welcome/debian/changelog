@@ -1,3 +1,10 @@
+agentic-welcome (2.6.6) resolute; urgency=medium
+
+  * L'autostart s'arrête dès que onboarding-done existe. L'accueil
+    n'est pas présenté au-dessus d'une boîte de dialogue déjà ouverte.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 22:50:00 +0000
+
 agentic-welcome (2.6.5) resolute; urgency=medium
 
   * Tester la connexion utilise la clé saisie, sans ouvrir le trousseau.

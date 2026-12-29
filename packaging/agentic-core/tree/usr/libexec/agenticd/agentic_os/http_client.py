@@ -19,6 +19,15 @@ from .errors import (
     unavailable_error,
 )
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+        raise AgenticError(
+            "Le fournisseur a renvoyé une redirection, refusée.",
+            code="reseau",
+            status=502,
+        )
+
+
 _STREAMS: dict[str, Any] = {}
 _STREAMS_LOCK = threading.Lock()
 
@@ -58,8 +67,9 @@ def request_json(
     if data is not None:
         req_headers.setdefault("Content-Type", "application/json")
     request = urllib.request.Request(url, data=data, headers=req_headers, method=method)
+    opener = urllib.request.build_opener(_NoRedirect)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with opener.open(request, timeout=timeout) as response:
             raw = response.read().decode("utf-8") or "{}"
             parsed = json.loads(raw)
             if not isinstance(parsed, dict):
@@ -114,7 +124,7 @@ def request_sse(
     request = urllib.request.Request(url, data=data, headers=req_headers, method="POST")
     response = None
     try:
-        response = urllib.request.urlopen(request, timeout=timeout)
+        response = urllib.request.build_opener(_NoRedirect).open(request, timeout=timeout)
         if request_id:
             with _STREAMS_LOCK:
                 _STREAMS[request_id] = response

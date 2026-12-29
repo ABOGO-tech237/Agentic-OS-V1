@@ -14,7 +14,7 @@ from gi.repository import Adw, Gio  # noqa: E402
 from . import APP_ID, VERSION
 from .client import DaemonClient
 from .controller import WelcomeController
-from .onboarding import should_autostart
+from .onboarding import modal_dialog_open, should_autostart
 from .theme import apply_braise
 from .window import WelcomeWindow
 
@@ -24,6 +24,7 @@ class WelcomeApplication(Adw.Application):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         self.window: WelcomeWindow | None = None
         self.controller = WelcomeController(DaemonClient())
+        self._autostart = False
         self.add_main_option(
             "autostart",
             ord("a"),
@@ -39,16 +40,25 @@ class WelcomeApplication(Adw.Application):
         apply_braise()
 
     def do_activate(self) -> None:  # noqa: N802
+        if self._autostart and not should_autostart():
+            return
         if self.window is None:
             self.window = WelcomeWindow(self, self.controller)
+        # present() passe au premier plan. Une boîte modale déjà ouverte
+        # doit rester devant : on affiche alors sans voler le focus.
+        if self._autostart and modal_dialog_open():
+            self.window.set_visible(True)
+            return
         self.window.present()
 
     def do_command_line(self, command_line: Gio.ApplicationCommandLine) -> int:  # noqa: N802
         options = command_line.get_options_dict()
+        arguments = list(command_line.get_arguments())
         if options.contains("version"):
             command_line.print_literal(f"agentic-welcome {VERSION}\n")
             return 0
-        if options.contains("autostart") and not should_autostart():
+        self._autostart = options.contains("autostart") or "--autostart" in arguments
+        if self._autostart and not should_autostart():
             return 0
         self.activate()
         return 0

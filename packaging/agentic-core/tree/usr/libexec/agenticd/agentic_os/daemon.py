@@ -34,6 +34,22 @@ from .store import Store
 SO_PEERCRED = getattr(socket, "SO_PEERCRED", 17)
 
 
+def _url_host(url: str) -> str:
+    from urllib.parse import urlparse
+
+    return (urlparse(url).hostname or "").lower()
+
+
+def _allowed_base_url(url: str) -> bool:
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme == "https" and host:
+        return True
+    return parsed.scheme == "http" and host in {"127.0.0.1", "localhost", "::1"}
+
+
 def ensure_token(path: Path, rotate: bool = False) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.is_file() and not rotate:
@@ -89,6 +105,8 @@ class App:
             default_autonomy=str(computer_cfg.get("default_autonomy") or DEFAULT_AUTONOMY),
         )
         self._cancelled: set[str] = set()
+        self._persisted_requests: set[str] = set()
+        self._key_hosts: dict[str, str] = {}
         self._lock = threading.Lock()
         self._worker_stop = threading.Event()
         self._worker = threading.Thread(target=self._work_loop, name="agenticd-tasks", daemon=True)
@@ -164,7 +182,7 @@ class App:
         if method == "POST" and route == "/v1/chat/cancel":
             request_id = str(body.get("request_id") or "")
             if request_id:
-                self._cancelled.add(request_id)
+                self._remember_cancel(request_id)
                 close_stream(request_id)
             return 200, {"ok": True, "cancelled": bool(request_id)}
         if method == "GET" and route == "/v1/catalog":
@@ -323,12 +341,20 @@ class App:
         if model:
             overlay_spec["model"] = model
         if base_url:
-            if not base_url.startswith("http://") and not base_url.startswith("https://"):
+            if not _allowed_base_url(base_url):
                 raise AgenticError(
-                    "L'URL du fournisseur doit commencer par http:// ou https://.",
+                    "L'URL du fournisseur doit être en https, sauf pour la boucle locale.",
                     code="config",
                 )
             overlay_spec["base_url"] = base_url.rstrip("/")
+            previous = str(self.config["providers"][provider].get("base_url") or "")
+            if _url_host(previous) and _url_host(previous) != _url_host(base_url):
+                if not body.get("confirm_host_change"):
+                    raise AgenticError(
+                        "L'hôte du fournisseur a changé. Confirmez avant de réutiliser la clé.",
+                        code="hote",
+                    )
+                self._key_hosts[provider] = _url_host(base_url)
         if not overlay_spec:
             raise AgenticError(
                 "Indiquez un modèle ou une URL de fournisseur.",
@@ -356,6 +382,13 @@ class App:
                 "reachable": True,
             }
         key = ephemeral or None
+        host = _url_host(str(spec.get("base_url") or ""))
+        stored_host = self._key_hosts.get(provider, "")
+        if not key and stored_host and host and stored_host != host:
+            raise AgenticError(
+                "L'hôte du fournisseur a changé. La clé du trousseau n'est pas réutilisée sans confirmation.",
+                code="hote",
+            )
         if not key and (adapter != "local_llama" or str(spec.get("auth") or "required") != "optional"):
             try:
                 key = self.secrets.get_key(provider)
@@ -476,9 +509,15 @@ class App:
             return [{"type": "text", "text": joined}, *images]
         return joined
 
-    def _persist_user(self, cid: str | None, user_text: str) -> None:
-        if cid and user_text:
-            self.db.add_message(cid, "user", user_text)
+    def _persist_user(self, cid: str | None, user_text: str, request_id: str = "") -> None:
+        if not cid or not user_text:
+            return
+        if request_id and request_id in self._persisted_requests:
+            return
+        self.db.add_message(cid, "user", user_text)
+        if request_id:
+            self._persisted_requests.add(request_id)
+            self._trim_request_ids()
 
     def _persist_assistant(self, cid: str | None, reply: dict[str, Any]) -> None:
         if cid:
@@ -489,7 +528,7 @@ class App:
         self._persist_assistant(cid, reply)
 
     def _image_refusal(self, body: dict[str, Any]) -> str:
-        if self.profiles.profile not in {"local", "hybrid"}:
+        if self.profiles.profile != "local":
             return ""
         for item in body.get("attachments") or []:
             if not isinstance(item, dict):
@@ -506,11 +545,12 @@ class App:
     def _chat(self, body: dict[str, Any]) -> dict[str, Any]:
         role, payload, cid, user_text = self.prepare_chat(body)
         persist_user = user_text if (body.get("prompt") or body.get("attachments")) else ""
-        self._persist_user(cid, persist_user)
+        self._persist_user(cid, persist_user, str(body.get("request_id") or ""))
         refusal = self._image_refusal(body)
         if refusal:
             reply = {"content": refusal, "role": role, "profile": self.profiles.profile}
             self._persist_assistant(cid, reply)
+            self._forget_request(str(body.get("request_id") or ""))
             return redact_obj(reply)
         action = self.db.add_action(
             "chat",
@@ -524,18 +564,21 @@ class App:
             self.db.finish_action(action["id"], "done", str(reply.get("provider") or ""))
         except AgenticError as exc:
             self.db.finish_action(action["id"], "error", exc.message)
+            self._forget_request(str(body.get("request_id") or ""))
             raise
         self._persist_assistant(cid, reply)
+        self._forget_request(str(body.get("request_id") or ""))
         return redact_obj(reply)
 
     def stream_chat(self, body: dict[str, Any]):
         role, payload, cid, user_text = self.prepare_chat(body)
         persist_user = user_text if (body.get("prompt") or body.get("attachments")) else ""
-        self._persist_user(cid, persist_user)
+        self._persist_user(cid, persist_user, str(body.get("request_id") or ""))
         refusal = self._image_refusal(body)
         if refusal:
             reply = {"content": refusal, "role": role, "profile": self.profiles.profile}
             self._persist_assistant(cid, reply)
+            self._forget_request(str(body.get("request_id") or ""))
             yield {"type": "done", "reply": redact_obj(reply)}
             return
         action = self.db.add_action(
@@ -591,6 +634,24 @@ class App:
         finally:
             if not finished:
                 self.db.finish_action(action["id"], "cancelled", "Envoi interrompu.")
+            self._forget_request(request_id)
+
+    def _remember_cancel(self, request_id: str) -> None:
+        self._cancelled.add(request_id)
+        self._trim_request_ids()
+
+    def _forget_request(self, request_id: str) -> None:
+        if not request_id:
+            return
+        self._cancelled.discard(request_id)
+        self._persisted_requests.discard(request_id)
+
+    def _trim_request_ids(self) -> None:
+        for bucket in (self._cancelled, self._persisted_requests):
+            if len(bucket) > 256:
+                extra = list(bucket)[:-128]
+                for item in extra:
+                    bucket.discard(item)
 
     def _secrets(self, method: str, route: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         parts = route.split("/")
@@ -599,6 +660,8 @@ class App:
         if method == "PUT" and not action:
             key = str(body.get("key") or "")
             self.secrets.set_key(provider, key)
+            spec = self.config["providers"].get(provider) or {}
+            self._key_hosts[provider] = _url_host(str(spec.get("base_url") or ""))
             return 200, {"ok": True, **status_payload(self.secrets, provider)}
         if method == "DELETE" and not action:
             deleted = self.secrets.delete_key(provider)
@@ -694,7 +757,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, OSError):
             if request_id:
-                self.server.app._cancelled.add(request_id)
+                self.server.app._remember_cancel(request_id)
                 close_stream(request_id)
         finally:
             close = getattr(events, "close", None)

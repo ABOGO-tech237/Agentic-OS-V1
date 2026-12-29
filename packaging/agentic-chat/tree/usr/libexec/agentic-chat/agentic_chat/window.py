@@ -564,12 +564,11 @@ class ChatWindow(Adw.ApplicationWindow):
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_send_stop(self, *_args: object) -> None:
-        self._send_token += 1
         self.conversations.cancel_send()
-        self._busy = False
         self._pending = None
-        self.send_btn.set_sensitive(True)
         self.send_stop.set_sensitive(False)
+        # Envoyer reste inactif tant que l'envoi précédent n'est pas vraiment fini.
+        self.send_btn.set_sensitive(False)
         self.show_error("Envoi arrêté.")
         if self.conversations.current_id:
             try:
@@ -635,8 +634,11 @@ class ChatWindow(Adw.ApplicationWindow):
         try:
             import subprocess
 
+            wid = self._chat_window_id()
+            if not wid:
+                return None
             proc = subprocess.run(
-                ["xdotool", "getactivewindow", "getwindowgeometry", "--shell"],
+                ["xdotool", "getwindowgeometry", "--shell", wid],
                 check=False,
                 capture_output=True,
                 text=True,
@@ -657,6 +659,25 @@ class ChatWindow(Adw.ApplicationWindow):
             return None
         return (values["X"], values["Y"], values["WIDTH"], values["HEIGHT"])
 
+    def _chat_window_id(self) -> str:
+        saved = getattr(self, "_chat_xid", "")
+        if saved:
+            return saved
+        try:
+            import subprocess
+
+            proc = subprocess.run(
+                ["xdotool", "getactivewindow"],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=1,
+            )
+            self._chat_xid = (proc.stdout or "").strip()
+        except (OSError, subprocess.TimeoutExpired):
+            self._chat_xid = ""
+        return self._chat_xid
+
     def _restore_geometry(self) -> None:
         geometry = self._saved_geometry
         self._saved_geometry = None
@@ -672,14 +693,7 @@ class ChatWindow(Adw.ApplicationWindow):
             try:
                 import subprocess
 
-                proc = subprocess.run(
-                    ["xdotool", "getactivewindow"],
-                    check=False,
-                    capture_output=True,
-                    text=True,
-                    timeout=1,
-                )
-                wid = (proc.stdout or "").strip()
+                wid = self._chat_window_id()
                 if wid:
                     subprocess.run(
                         ["xdotool", "windowmove", wid, str(x), str(y), "windowsize", wid, str(width), str(height)],
@@ -752,16 +766,19 @@ class ChatWindow(Adw.ApplicationWindow):
             return
         folder = Path(runtime) / "agentic-chat" / f"captures-{os.getpid()}"
         previous_umask = os.umask(0o077)
-        folder.parent.mkdir(mode=0o700, exist_ok=True)
-        if folder.parent.is_symlink() or folder.is_symlink():
-            self.show_error("La capture d'écran a échoué. Le dossier de capture est refusé.")
-            return
-        folder.mkdir(mode=0o700, exist_ok=True)
-        os.chmod(folder, 0o700)
-        self._capture_dir = folder
-        self._cleanup_old_captures(folder)
-        dest = folder / f"capture-{os.getpid()}-{time.time_ns()}.png"
         try:
+            folder.parent.mkdir(mode=0o700, exist_ok=True)
+            if folder.parent.is_symlink() or folder.is_symlink():
+                self.show_error("La capture d'écran a échoué. Le dossier de capture est refusé.")
+                return
+            if folder.parent.stat().st_uid != os.getuid():
+                self.show_error("La capture d'écran a échoué. Le dossier de capture est refusé.")
+                return
+            folder.mkdir(mode=0o700, exist_ok=True)
+            os.chmod(folder, 0o700)
+            self._capture_dir = folder
+            self._cleanup_old_captures(folder)
+            dest = folder / f"capture-{os.getpid()}-{time.time_ns()}.png"
             fd = os.open(dest, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
             os.close(fd)
         finally:
@@ -771,6 +788,8 @@ class ChatWindow(Adw.ApplicationWindow):
         self._capture = job
         self.shot_btn.set_label("Annuler")
         self.show_error("Capture de tout l'écran en cours.")
+        self._chat_xid = ""
+        self._chat_window_id()
         self._saved_geometry = self._window_geometry()
         self.hide()
 
@@ -793,20 +812,22 @@ class ChatWindow(Adw.ApplicationWindow):
         self.shot_btn.set_label("Capture")
         self.present()
         self._restore_geometry()
-        if error:
-            self.show_error(error)
-            return False
-        if path is None:
-            self.show_error("La capture d'écran a échoué.")
-            return False
         try:
-            self.conversations.attach_path(path)
-            self.show_error("")
-        except ChatError as exc:
-            self.show_error(exc.message)
-        self._drop_capture()
-        self._render_journal()
-        return False
+            if error:
+                self.show_error(error)
+                return False
+            if path is None:
+                self.show_error("La capture d'écran a échoué.")
+                return False
+            try:
+                self.conversations.attach_path(path)
+                self.show_error("")
+            except ChatError as exc:
+                self.show_error(exc.message)
+            self._render_journal()
+            return False
+        finally:
+            self._drop_capture()
 
     def _cleanup_old_captures(self, folder: Path) -> None:
         parent = folder.parent
