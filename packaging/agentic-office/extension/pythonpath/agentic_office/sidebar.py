@@ -244,6 +244,11 @@ class _ResizeFill(unohelper.Base, XWindowListener):
 
         flush_pending_main()
 
+    def focusGained(self, event: Any) -> None:  # noqa: N802
+        from .runtime import flush_pending_main
+
+        flush_pending_main()
+
     def windowHidden(self, event: Any) -> None:  # noqa: N802
         return
 

@@ -465,15 +465,42 @@ class App:
             return [{"type": "text", "text": joined}, *images]
         return joined
 
-    def _persist_chat(self, cid: str | None, user_text: str, reply: dict[str, Any]) -> None:
-        if not cid:
-            return
-        if user_text:
+    def _persist_user(self, cid: str | None, user_text: str) -> None:
+        if cid and user_text:
             self.db.add_message(cid, "user", user_text)
-        self.db.add_message(cid, "assistant", str(reply.get("content") or ""))
+
+    def _persist_assistant(self, cid: str | None, reply: dict[str, Any]) -> None:
+        if cid:
+            self.db.add_message(cid, "assistant", str(reply.get("content") or ""))
+
+    def _persist_chat(self, cid: str | None, user_text: str, reply: dict[str, Any]) -> None:
+        self._persist_user(cid, user_text)
+        self._persist_assistant(cid, reply)
+
+    def _image_refusal(self, body: dict[str, Any]) -> str:
+        if self.profiles.profile not in {"local", "hybrid"}:
+            return ""
+        for item in body.get("attachments") or []:
+            if not isinstance(item, dict):
+                continue
+            mime = str(item.get("mime") or "")
+            if mime.startswith("image/") or item.get("image_b64"):
+                return (
+                    "Le modèle local ne lit pas les images. "
+                    "La capture n'a pas été transmise. "
+                    "Décrivez-la, ou passez au profil API."
+                )
+        return ""
 
     def _chat(self, body: dict[str, Any]) -> dict[str, Any]:
         role, payload, cid, user_text = self.prepare_chat(body)
+        persist_user = user_text if (body.get("prompt") or body.get("attachments")) else ""
+        self._persist_user(cid, persist_user)
+        refusal = self._image_refusal(body)
+        if refusal:
+            reply = {"content": refusal, "role": role, "profile": self.profiles.profile}
+            self._persist_assistant(cid, reply)
+            return redact_obj(reply)
         action = self.db.add_action(
             "chat",
             "Génération de la réponse",
@@ -487,12 +514,19 @@ class App:
         except AgenticError as exc:
             self.db.finish_action(action["id"], "error", exc.message)
             raise
-        persist_user = user_text if (body.get("prompt") or body.get("attachments")) else ""
-        self._persist_chat(cid, persist_user, reply)
+        self._persist_assistant(cid, reply)
         return redact_obj(reply)
 
     def stream_chat(self, body: dict[str, Any]):
         role, payload, cid, user_text = self.prepare_chat(body)
+        persist_user = user_text if (body.get("prompt") or body.get("attachments")) else ""
+        self._persist_user(cid, persist_user)
+        refusal = self._image_refusal(body)
+        if refusal:
+            reply = {"content": refusal, "role": role, "profile": self.profiles.profile}
+            self._persist_assistant(cid, reply)
+            yield {"type": "done", "reply": redact_obj(reply)}
+            return
         action = self.db.add_action(
             "chat",
             "Génération en flux",
@@ -522,8 +556,7 @@ class App:
             elif not reply.get("content"):
                 reply["content"] = "".join(collected)
             self.db.finish_action(action["id"], "done", str(reply.get("provider") or ""))
-            persist_user = user_text if (body.get("prompt") or body.get("attachments")) else ""
-            self._persist_chat(cid, persist_user, reply)
+            self._persist_assistant(cid, reply)
             yield {"type": "done", "reply": redact_obj(reply)}
         except AgenticError as exc:
             self.db.finish_action(action["id"], "error", exc.message)

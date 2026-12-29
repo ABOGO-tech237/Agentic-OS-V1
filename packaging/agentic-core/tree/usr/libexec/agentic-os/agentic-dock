@@ -1,0 +1,570 @@
+#!/usr/bin/python3
+# Dock Agentic OS : un seul passage pour Chat et Office. GNU GPL v3.
+"""Ajoute les lanceurs Agentic jamais proposés, sans toucher au reste du dock."""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+OFFICE = (
+    "agentic-docs.desktop",
+    "agentic-sheets.desktop",
+    "agentic-slides.desktop",
+)
+CHAT = "agentic-chat.desktop"
+AGENTIC = OFFICE + (CHAT,)
+LEGACY_FILE = "17983779121.desktop"
+EXEC_NAMES = {
+    "agentic-docs": "agentic-docs.desktop",
+    "agentic-sheets": "agentic-sheets.desktop",
+    "agentic-slides": "agentic-slides.desktop",
+    "agentic-chat": "agentic-chat.desktop",
+}
+
+
+def config_home() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+
+
+def panel_dir() -> Path:
+    return config_home() / "xfce4" / "panel"
+
+
+def state_path() -> Path:
+    return config_home() / "agentic-os" / "dock-state"
+
+
+def applications_dir() -> Path:
+    return Path(os.environ.get("AGENTIC_APPLICATIONS_DIR") or "/usr/share/applications")
+
+
+def log(message: str) -> None:
+    sys.stderr.write(f"agentic-dock: {message}\n")
+
+
+def xfconf(args: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["xfconf-query", "-c", "xfce4-panel", *args],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+
+class Panel:
+    def __init__(self) -> None:
+        self.props: dict[str, list[str]] = {}
+        self.reload()
+
+    def reload(self) -> None:
+        self.props = {}
+        proc = xfconf(["-l", "-v"])
+        if proc.returncode != 0:
+            return
+        current = ""
+        for raw in proc.stdout.splitlines():
+            if raw.startswith("/"):
+                key, _, rest = raw.partition(" ")
+                current = key.strip()
+                value = rest.strip()
+                self.props[current] = [value] if value else []
+            elif current and raw.strip():
+                self.props.setdefault(current, []).append(raw.strip())
+
+    def values(self, prop: str) -> list[str]:
+        if prop in self.props and self.props[prop] and "<<UNSUPPORTED>>" not in self.props[prop]:
+            cleaned = []
+            for item in self.props[prop]:
+                if item.startswith("Value is"):
+                    continue
+                cleaned.append(item)
+            if cleaned:
+                return cleaned
+        proc = xfconf(["-p", prop])
+        if proc.returncode != 0:
+            return []
+        found: list[str] = []
+        for line in proc.stdout.splitlines():
+            text = line.strip()
+            if not text or text.startswith("Value") or set(text) <= {"<", ">"}:
+                continue
+            found.append(text)
+        return found
+
+    def plugin_type(self, plugin_id: str) -> str:
+        values = self.values(f"/plugins/plugin-{plugin_id}")
+        return values[0] if values else ""
+
+    def plugin_ids(self, panel: str) -> list[str]:
+        ids: list[str] = []
+        for item in self.values(f"/panels/{panel}/plugin-ids"):
+            if item.isdigit():
+                ids.append(item)
+        return ids
+
+    def write_ids(self, panel: str, ids: list[str]) -> bool:
+        if not ids:
+            return False
+        args = ["-p", f"/panels/{panel}/plugin-ids", "-n", "-a"]
+        for plugin_id in ids:
+            args.extend(["-t", "int", "-s", plugin_id])
+        proc = xfconf(args)
+        if proc.returncode != 0:
+            # La propriété existe déjà : -n peut échouer, on réécrit.
+            args = ["-p", f"/panels/{panel}/plugin-ids", "-a"]
+            for plugin_id in ids:
+                args.extend(["-t", "int", "-s", plugin_id])
+            proc = xfconf(args)
+        self.reload()
+        return proc.returncode == 0 and self.plugin_ids(panel) == ids
+
+    def set_items(self, plugin_id: str, name: str) -> bool:
+        proc = xfconf(["-p", f"/plugins/plugin-{plugin_id}/items", "-n", "-a", "-t", "string", "-s", name])
+        if proc.returncode != 0:
+            proc = xfconf(["-p", f"/plugins/plugin-{plugin_id}/items", "-a", "-t", "string", "-s", name])
+        self.reload()
+        return proc.returncode == 0
+
+    def ensure_launcher(self, plugin_id: str) -> bool:
+        if self.plugin_type(plugin_id) == "launcher":
+            return True
+        proc = xfconf(["-p", f"/plugins/plugin-{plugin_id}", "-n", "-t", "string", "-s", "launcher"])
+        self.reload()
+        return proc.returncode == 0
+
+
+def desktop_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def exec_name(text: str) -> str:
+    for line in text.splitlines():
+        if line.startswith("Exec="):
+            command = line.split("=", 1)[1].strip().split()[0]
+            return Path(command).name
+    return ""
+
+
+def source_name(text: str) -> str:
+    for line in text.splitlines():
+        if line.startswith("X-XFCE-Source="):
+            return Path(line.split("=", 1)[1].strip()).name
+    return ""
+
+
+def proven_kind(plugin_id: str, panel: Panel) -> str:
+    """Retourne docs/sheets/slides/chat/legacy seulement si le lanceur est prouvé Agentic."""
+    directory = panel_dir() / f"launcher-{plugin_id}"
+    items = panel.values(f"/plugins/plugin-{plugin_id}/items")
+    files: list[Path] = []
+    if directory.is_dir():
+        files.extend(sorted(directory.glob("*.desktop")))
+    names = {path.name for path in files}
+    names.update(items)
+    if LEGACY_FILE in names:
+        return "legacy"
+    for path in files:
+        text = desktop_text(path)
+        if path.name == LEGACY_FILE:
+            return "legacy"
+        kind = EXEC_NAMES.get(exec_name(text))
+        if kind:
+            return kind.removeprefix("agentic-").removesuffix(".desktop")
+        source = source_name(text)
+        if source in AGENTIC:
+            return source.removeprefix("agentic-").removesuffix(".desktop")
+        if path.name in AGENTIC:
+            return path.name.removeprefix("agentic-").removesuffix(".desktop")
+    for item in items:
+        if item in AGENTIC:
+            return item.removeprefix("agentic-").removesuffix(".desktop")
+    return ""
+
+
+def launcher_empty(plugin_id: str) -> bool:
+    directory = panel_dir() / f"launcher-{plugin_id}"
+    if not directory.is_dir():
+        return True
+    return not any(directory.glob("*.desktop"))
+
+
+def next_plugin_id(panel: Panel) -> str:
+    used = set()
+    for key in panel.props:
+        if key.startswith("/plugins/plugin-"):
+            tail = key.split("/plugins/plugin-", 1)[1].split("/", 1)[0]
+            if tail.isdigit():
+                used.add(int(tail))
+    if panel_dir().is_dir():
+        for directory in panel_dir().glob("launcher-*"):
+            tail = directory.name.split("-", 1)[1]
+            if tail.isdigit():
+                used.add(int(tail))
+    candidate = 17
+    while candidate in used:
+        candidate += 1
+    return str(candidate)
+
+
+def installed(name: str) -> bool:
+    return (applications_dir() / name).is_file()
+
+
+def load_state() -> dict | None:
+    path = state_path()
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    return data
+
+
+def save_state(state: dict) -> None:
+    path = state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+
+
+def old_marker_present() -> bool:
+    home = config_home()
+    markers = (
+        home / "agentic-chat" / "desktop-integrated",
+        home / "agentic-chat" / "desktop-integrated-v2",
+        home / "agentic-office" / "desktop-integrated",
+        home / "agentic-office" / "desktop-integrated-v2",
+    )
+    return any(path.is_file() for path in markers)
+
+
+def acquire_lock() -> int | None:
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or ""
+    if not runtime or not Path(runtime).is_dir():
+        log("XDG_RUNTIME_DIR absent, dock inchangé")
+        return None
+    path = Path(runtime) / f"agentic-dock-{os.getuid()}.lock"
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    except OSError as exc:
+        log(f"verrou refusé ({exc})")
+        return None
+    info = os.fstat(fd)
+    if info.st_uid != os.getuid() or not stat.S_ISREG(info.st_mode):
+        os.close(fd)
+        log("verrou du dock refusé")
+        return None
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    return fd
+
+
+def foreign_ids(panel: Panel) -> set[str]:
+    dock = set(panel.plugin_ids("panel-2"))
+    other = set(panel.plugin_ids("panel-1"))
+    return dock & other
+
+
+def contaminated(panel: Panel, ids: list[str]) -> bool:
+    if foreign_ids(panel):
+        return True
+    # Profil 3eafe31 : panel-2 ne garde que des greffons étrangers et un reste.
+    if ids and ids[0] in {"2", "3"}:
+        return True
+    return False
+
+
+def b4567bb_trace(ids: list[str]) -> bool:
+    blob = " ".join(ids)
+    return "18 20 21 17 19" in blob
+
+
+def find_separator(panel: Panel, ids: list[str]) -> str:
+    for plugin_id in ids:
+        if panel.plugin_type(plugin_id) == "separator":
+            return plugin_id
+    # Le séparateur v1 est le greffon 16, même s'il a été retiré de la liste.
+    if panel.plugin_type("16") == "separator":
+        return "16"
+    return ""
+
+
+def insert_office(ids: list[str], plugin_id: str, separator: str) -> list[str]:
+    if plugin_id in ids:
+        return ids
+    if separator and separator in ids:
+        index = ids.index(separator)
+        return ids[:index] + [plugin_id] + ids[index:]
+    if ids and proven_kind_cached(ids[-1]) == "chat":
+        return ids[:-1] + [plugin_id, ids[-1]]
+    return ids + [plugin_id]
+
+
+def proven_kind_cached(plugin_id: str) -> str:
+    return _KIND.get(plugin_id, "")
+
+
+_KIND: dict[str, str] = {}
+
+
+def create_launcher(panel: Panel, desktop_name: str) -> str | None:
+    source = applications_dir() / desktop_name
+    if not source.is_file():
+        return None
+    plugin_id = next_plugin_id(panel)
+    if not panel.ensure_launcher(plugin_id):
+        return None
+    directory = panel_dir() / f"launcher-{plugin_id}"
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / desktop_name
+    target.write_bytes(source.read_bytes())
+    if not panel.set_items(plugin_id, desktop_name):
+        return None
+    panel.reload()
+    return plugin_id
+
+
+def convert_legacy(panel: Panel, plugin_id: str) -> bool:
+    source = applications_dir() / CHAT
+    if not source.is_file():
+        return False
+    directory = panel_dir() / f"launcher-{plugin_id}"
+    directory.mkdir(parents=True, exist_ok=True)
+    legacy = directory / LEGACY_FILE
+    if legacy.is_file():
+        legacy.unlink()
+    target = directory / CHAT
+    target.write_bytes(source.read_bytes())
+    return panel.set_items(plugin_id, CHAT)
+
+
+def reload_panel() -> None:
+    subprocess.run(
+        ["timeout", "20", "xfce4-panel", "-r"],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def apply() -> int:
+    lock = acquire_lock()
+    if lock is None:
+        return 0
+    try:
+        panel = Panel()
+        if not panel.plugin_ids("panel-2") and not panel.values("/panels/panel-2/plugin-ids"):
+            # panel-2 peut exister avec une liste vide lue autrement.
+            if "panel-2" not in " ".join(panel.props) and not panel.values("/panels"):
+                return 0
+        ids = panel.plugin_ids("panel-2")
+        if not ids and not panel.plugin_type("11"):
+            return 0
+        before = list(ids)
+        _KIND.clear()
+        for plugin_id in ids:
+            _KIND[plugin_id] = proven_kind(plugin_id, panel)
+
+        state = load_state()
+        first = state is None
+        proposed = set(state.get("proposed") or []) if state else set()
+        removed = set(state.get("removed") or []) if state else set()
+        owned = [str(item) for item in (state.get("owned") or [])] if state else []
+        present = {
+            kind
+            for kind in _KIND.values()
+            if kind in {"docs", "sheets", "slides", "chat"}
+        }
+        if "legacy" in _KIND.values():
+            present.add("chat")
+        separator_now = find_separator(panel, ids)
+        separator_missing = not separator_now or separator_now not in ids
+        office_missing = any(
+            installed(name)
+            and name.removeprefix("agentic-").removesuffix(".desktop") not in present
+            and name not in removed
+            for name in OFFICE
+        )
+        truncated = office_missing and separator_missing and "separator" not in removed
+        repair = contaminated(panel, ids) or truncated
+        personal_on_dock = any(
+            panel.plugin_type(plugin_id) == "launcher"
+            and not _KIND.get(plugin_id)
+            and plugin_id not in {"11", "12", "13", "14", "15"}
+            for plugin_id in ids
+        )
+        if first:
+            if old_marker_present() or present:
+                for name in AGENTIC:
+                    kind = name.removeprefix("agentic-").removesuffix(".desktop")
+                    if kind in present:
+                        # M2 : une app n'est proposée que si son .desktop est sur le panneau.
+                        proposed.add(name)
+                    elif repair:
+                        continue
+                    elif (
+                        old_marker_present()
+                        and installed(name)
+                        and not personal_on_dock
+                    ):
+                        # Déjà intégré, absent, et aucun lanceur perso n'occupe sa place.
+                        proposed.add(name)
+                        removed.add(name)
+            # Profil neuf : rien n'est encore proposé.
+        else:
+            for name in list(proposed):
+                kind = name.removeprefix("agentic-").removesuffix(".desktop")
+                if kind not in present and name not in removed:
+                    removed.add(name)
+
+        changed = False
+        # Retirer de la liste les greffons de panel-1, sans toucher leurs fichiers.
+        if repair:
+            foreign = foreign_ids(panel)
+            kept = [plugin_id for plugin_id in ids if plugin_id not in foreign]
+            if kept != ids:
+                ids = kept
+                changed = True
+            # Remettre les lanceurs de base encore présents sur le disque.
+            for base in ("11", "12", "13", "14", "15"):
+                if base not in ids and (panel_dir() / f"launcher-{base}").is_dir():
+                    ids.append(base)
+                    changed = True
+            base_present = [item for item in ("11", "12", "13", "14", "15") if item in ids]
+            rest = [item for item in ids if item not in base_present]
+            rebuilt = base_present + rest
+            if rebuilt != ids:
+                ids = rebuilt
+                changed = True
+
+        # Convertir l'ancien ∞ prouvé, ou le retirer de la liste s'il est en double.
+        chat_ids = [plugin_id for plugin_id in ids if _KIND.get(plugin_id) == "chat"]
+        for plugin_id in list(ids):
+            if _KIND.get(plugin_id) != "legacy":
+                continue
+            if not chat_ids and installed(CHAT):
+                if convert_legacy(panel, plugin_id):
+                    _KIND[plugin_id] = "chat"
+                    chat_ids.append(plugin_id)
+                    owned.append(plugin_id)
+                    proposed.add(CHAT)
+                    changed = True
+            elif chat_ids:
+                ids = [item for item in ids if item != plugin_id]
+                changed = True
+
+        # Un lanceur vide n'est retiré de la liste que s'il est un ancien id Agentic connu.
+        known_empty = set(owned)
+        for plugin_id in list(ids):
+            if plugin_id in known_empty and launcher_empty(plugin_id) and _KIND.get(plugin_id) in {"", "legacy"}:
+                ids = [item for item in ids if item != plugin_id]
+                changed = True
+
+        # Dédoublonner les lanceurs Agentic : garder le premier, laisser les fichiers.
+        seen_kinds: set[str] = set()
+        deduped: list[str] = []
+        for plugin_id in ids:
+            kind = _KIND.get(plugin_id) or proven_kind(plugin_id, panel)
+            _KIND[plugin_id] = kind
+            if kind in {"docs", "sheets", "slides", "chat"}:
+                if kind in seen_kinds:
+                    changed = True
+                    continue
+                seen_kinds.add(kind)
+            deduped.append(plugin_id)
+        ids = deduped
+
+        separator = find_separator(panel, ids)
+        # M1 : la séquence b4567bb reste le seul cas historique de séparateur perdu.
+        # Un dock tronqué (Office et séparateur absents, non enregistrés comme retirés)
+        # est aussi réparé.
+        if (
+            separator
+            and separator not in ids
+            and "separator" not in removed
+            and (b4567bb_trace(before) or truncated or contaminated(panel, before))
+        ):
+            chat_at = next((index for index, item in enumerate(ids) if _KIND.get(item) == "chat"), len(ids))
+            ids = ids[:chat_at] + [separator] + ids[chat_at:]
+            changed = True
+
+        for name in OFFICE:
+            if name in proposed or name in removed or not installed(name):
+                continue
+            kind = name.removeprefix("agentic-").removesuffix(".desktop")
+            if kind in seen_kinds:
+                proposed.add(name)
+                continue
+            plugin_id = create_launcher(panel, name)
+            if plugin_id is None:
+                log(f"impossible d'ajouter {name}")
+                continue
+            _KIND[plugin_id] = kind
+            ids = insert_office(ids, plugin_id, separator if separator in ids else "")
+            owned.append(plugin_id)
+            proposed.add(name)
+            seen_kinds.add(kind)
+            changed = True
+
+        if CHAT not in proposed and CHAT not in removed and installed(CHAT) and "chat" not in seen_kinds:
+            plugin_id = create_launcher(panel, CHAT)
+            if plugin_id is not None:
+                _KIND[plugin_id] = "chat"
+                ids = [item for item in ids if item != plugin_id] + [plugin_id]
+                owned.append(plugin_id)
+                proposed.add(CHAT)
+                changed = True
+        elif CHAT not in proposed and "chat" in seen_kinds:
+            proposed.add(CHAT)
+
+        if ids != before:
+            if not panel.write_ids("panel-2", ids):
+                log("écriture xfconf refusée, marqueur non posé")
+                return 1
+            changed = True
+        panel.reload()
+        verified = panel.plugin_ids("panel-2")
+        if verified != ids:
+            log("état du dock non vérifié, marqueur non posé")
+            return 1
+        save_state(
+            {
+                "proposed": sorted(proposed),
+                "removed": sorted(removed),
+                "owned": sorted(set(owned), key=lambda item: int(item) if item.isdigit() else 0),
+            }
+        )
+        if changed:
+            reload_panel()
+        return 0
+    finally:
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        os.close(lock)
+
+
+def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] in {"-h", "--help"}:
+        print("agentic-dock")
+        return 0
+    try:
+        return apply()
+    except Exception as exc:  # noqa: BLE001
+        log(str(exc))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

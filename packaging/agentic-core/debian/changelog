@@ -1,3 +1,15 @@
+agentic-core (2.3.9) resolute; urgency=medium
+
+  * Le dock est tenu par agentic-dock. Un lanceur n'est proposé que si
+    son .desktop est sur le panneau. Un dock tronqué est réparé sans
+    réajouter ce qui a été retiré.
+  * Computer Use tient compte des fenêtres seulement focalisées.
+    focus_window résout l'identifiant demandé, sinon l'action est sensible.
+  * Le modèle local refuse une image avec un message clair, et le message
+    utilisateur est enregistré dès l'envoi.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 20:00:00 +0000
+
 agentic-core (2.3.8) resolute; urgency=medium
 
   * Computer Use préfère la fenêtre ACTIVE, traite plusieurs candidats

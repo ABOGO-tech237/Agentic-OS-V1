@@ -441,6 +441,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
                     stderr=subprocess.PIPE,
                     text=True,
                     check=False,
+                    timeout=2,
                 )
                 placed = {}
                 for line in (geo_out.stdout or "").splitlines():
@@ -457,6 +458,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
                     stderr=subprocess.DEVNULL,
                     text=True,
                     check=False,
+                    timeout=2,
                 )
                 left = right = top = bottom = 0
                 if "=" in (frame.stdout or ""):
@@ -473,6 +475,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
                     stderr=subprocess.PIPE,
                     text=True,
                     check=False,
+                    timeout=2,
                 )
                 if moved.returncode != 0:
                     raise RuntimeError(moved.stderr.strip() or "windowmove a échoué")
@@ -482,6 +485,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
                     stderr=subprocess.PIPE,
                     text=True,
                     check=False,
+                    timeout=2,
                 )
                 placed = {}
                 for line in (geo_out.stdout or "").splitlines():
@@ -490,6 +494,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
                         placed[key] = value
                 if placed and (abs(int(placed.get("X", x)) - x) > 2 or abs(int(placed.get("Y", y)) - y) > 2):
                     raise RuntimeError("la fenêtre n'est pas encore centrée")
+                self._center_tries = 0
         except Exception as exc:
             self._center_tries += 1
             print(f"agentic-welcome: centrage impossible ({exc})", file=sys.stderr)

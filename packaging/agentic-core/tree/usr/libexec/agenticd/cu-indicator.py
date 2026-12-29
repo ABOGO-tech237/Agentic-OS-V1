@@ -54,10 +54,12 @@ def main() -> int:
         cr.paint()
         cr.set_operator(2)  # CAIRO_OPERATOR_OVER
         cr.set_source_rgb(0x1C / 255, 0x1C / 255, 0x22 / 255)
-        cr.arc(radius, radius, radius, 3.1416, 4.7124)
-        cr.arc(width - radius, radius, radius, 4.7124, 6.2832)
-        cr.arc(width - radius, height - radius, radius, 0, 1.5708)
-        cr.arc(radius, height - radius, radius, 1.5708, 3.1416)
+        inset = 1
+        inner = max(1, radius - inset)
+        cr.arc(radius, radius, inner, 3.1416, 4.7124)
+        cr.arc(width - radius, radius, inner, 4.7124, 6.2832)
+        cr.arc(width - radius, height - radius, inner, 0, 1.5708)
+        cr.arc(radius, height - radius, inner, 1.5708, 3.1416)
         cr.close_path()
         cr.fill_preserve()
         cr.set_source_rgb(1, 0x2A / 255, 0x35 / 255)

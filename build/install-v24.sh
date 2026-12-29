@@ -126,7 +126,7 @@ do
   fi
 done
 if [[ -z "$apparmor_profile" ]]; then
-  log "profil AppArmor LibreOffice absent"
+  log "profil AppArmor LibreOffice absent : attendu /etc/apparmor.d/libreoffice-soffice.bin ; chemins cherchés : libreoffice-soffice.bin, libreoffice-soffice, usr.lib.libreoffice.program.soffice.bin"
   exit 1
 elif [[ -e "$ROOTFS/etc/apparmor.d/disable/$apparmor_profile" || -L "$ROOTFS/etc/apparmor.d/disable/$apparmor_profile" ]]; then
   log "avertissement : profil AppArmor $apparmor_profile désactivé, chargement ignoré"

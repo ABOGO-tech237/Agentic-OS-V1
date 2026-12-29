@@ -5,7 +5,7 @@ Before=display-manager.service systemd-user-sessions.service
 
 [Service]
 Type=oneshot
-TimeoutStartSec=10s
+TimeoutStartSec=120s
 ExecStart=-/usr/libexec/agentic-office/load-apparmor
 RemainAfterExit=yes
 

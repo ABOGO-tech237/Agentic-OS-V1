@@ -83,12 +83,23 @@ class DaemonClient:
         self.token_file = token_file or token_path()
         self.host = host
         self.port = int(port or loopback_port())
+        self._stream_conn: http.client.HTTPConnection | None = None
+        self.chat_timeout = 90.0
 
-    def _connect(self) -> tuple[http.client.HTTPConnection, dict[str, str]]:
+    def cancel_stream(self) -> None:
+        conn = self._stream_conn
+        self._stream_conn = None
+        if conn is not None:
+            try:
+                conn.close()
+            except OSError:
+                pass
+
+    def _connect(self, timeout: float = 360.0) -> tuple[http.client.HTTPConnection, dict[str, str]]:
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
         if not self.sock.exists():
             raise daemon_unreachable()
-        conn = UnixHTTPConnection(str(self.sock))
+        conn = UnixHTTPConnection(str(self.sock), timeout=timeout)
         try:
             conn.connect()
         except OSError as exc:
@@ -134,7 +145,8 @@ class DaemonClient:
     def stream_chat(self, body: dict[str, Any]) -> Iterator[dict[str, Any]]:
         payload = json.dumps({**body, "stream": True}).encode("utf-8")
         try:
-            conn, headers = self._connect()
+            conn, headers = self._connect(timeout=self.chat_timeout)
+            self._stream_conn = conn
             headers["Accept"] = "text/event-stream"
             conn.request("POST", "/v1/chat", body=payload, headers=headers)
             response = conn.getresponse()
@@ -170,11 +182,16 @@ class DaemonClient:
             raise
         except TimeoutError as exc:
             raise ChatError(
-                "Le daemon a dépassé le délai imparti. Réessayez dans un instant.",
+                "La génération a dépassé le délai. Réessayez ou arrêtez l'envoi.",
                 code="delai",
             ) from exc
         except (OSError, http.client.HTTPException) as exc:
-            raise network_error() from exc
+            raise ChatError(
+                "L'envoi a été interrompu. Réessayez.",
+                code="reseau",
+            ) from exc
+        finally:
+            self._stream_conn = None
 
     def health(self) -> dict[str, Any]:
         return self.request("GET", "/health")

@@ -275,16 +275,7 @@ def _active_window_class() -> str:
         window_id = (proc.stdout or "").strip()
         if proc.returncode != 0 or not window_id:
             return ""
-        named = subprocess.run(  # noqa: S603
-            ["xdotool", "getwindowclassname", window_id],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=2,
-        )
-        klass = (named.stdout or "").strip()
-        if named.returncode == 0 and klass:
-            return klass[:MAX_TEXT]
+        klass = ""
         listed = subprocess.run(  # noqa: S603
             ["wmctrl", "-lx"],
             check=False,
@@ -294,12 +285,16 @@ def _active_window_class() -> str:
         )
         if listed.returncode == 0:
             try:
-                wanted = hex(int(window_id))
+                wanted_id = int(str(window_id), 0)
             except ValueError:
-                wanted = ""
+                wanted_id = -1
             for line in (listed.stdout or "").splitlines():
                 parts = line.split(None, 4)
-                if len(parts) >= 3 and wanted and parts[0].lower() == wanted.lower():
+                try:
+                    listed_id = int(parts[0], 16) if parts else -2
+                except ValueError:
+                    listed_id = -2
+                if len(parts) >= 3 and wanted_id >= 0 and listed_id == wanted_id:
                     return parts[2][:MAX_TEXT]
         prop = subprocess.run(  # noqa: S603
             ["xprop", "-id", window_id, "WM_CLASS"],

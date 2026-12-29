@@ -214,7 +214,7 @@ build_debs() {
   preparer_sources_anciennes "$src"
   bash "$src/build/package-emperor.sh" "$dst" >"$WORK/build-ancien.log" 2>&1
   cp "$dst/emperor-config_0.2.0_all.deb" "$WORK/ancien_0.2.0.deb"
-  cp "$WORK/debs-nouveau/emperor-themes_0.2.0_all.deb" "$WORK/themes.deb"
+  cp "$WORK/debs-nouveau/emperor-themes_0.2.1_all.deb" "$WORK/themes.deb"
   cp "$WORK/debs-nouveau/emperor-menu_0.2.0_all.deb" "$WORK/menu.deb"
   cp "$WORK/debs-nouveau/emperor-updater_0.2.0_all.deb" "$WORK/updater.deb"
 }

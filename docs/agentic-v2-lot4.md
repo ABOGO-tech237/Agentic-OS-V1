@@ -24,7 +24,11 @@ Cinq modèles français sont installés dans `/usr/lib/libreoffice/share/templat
 
 ## Lanceurs
 
-`Agentic Docs`, `Agentic Sheets` et `Agentic Slides` apparaissent dans le menu Agentic OS. Au premier passage de session, `integrate-desktop` les épingle sur le dock v1 (`panel-2`), sans modifier la barre du haut.
+`Agentic Docs`, `Agentic Sheets` et `Agentic Slides` apparaissent dans le menu Agentic OS. Au premier passage de session, `integrate-desktop` appelle `/usr/libexec/agentic-os/agentic-dock`, qui les épingle sur le dock v1 (`panel-2`), sans modifier la barre du haut.
+
+La construction ISO exige le profil texte `/etc/apparmor.d/libreoffice-soffice.bin`. S'il est absent, `install-v24.sh` s'arrête et indique les chemins cherchés : `libreoffice-soffice.bin`, `libreoffice-soffice`, `usr.lib.libreoffice.program.soffice.bin`. Le service `agentic-office-apparmor` a 120 s pour charger ce profil en complain, après `apparmor.service`.
+
+La restauration du séparateur ne vise que la séquence b4567bb `18 20 21 17 19`, plus un dock tronqué où les applications Office et le séparateur manquent sans avoir été enregistrés comme retirés.
 
 ## Extension Agentic IA
 

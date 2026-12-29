@@ -16,7 +16,7 @@ require_cmd dpkg-deb find md5sum awk python3
 src="$REPO_ROOT/packaging/agentic-core"
 name=agentic-core
 version=$(awk -F': ' '/^Version: / {print $2; exit}' "$src/debian/control")
-if [[ "$version" != "2.3.8" ]]; then
+if [[ "$version" != "2.3.9" ]]; then
   log "version inattendue pour agentic-core : $version"
   exit 1
 fi
@@ -51,7 +51,8 @@ chmod 755 \
   "$pkgroot/usr/libexec/agenticd/main.py" \
   "$pkgroot/usr/libexec/agenticd/cu-indicator.py" \
   "$pkgroot/usr/libexec/agenticd/cu-approve.py" \
-  "$pkgroot/usr/libexec/agenticd/install-cu-shortcut"
+  "$pkgroot/usr/libexec/agenticd/install-cu-shortcut" \
+  "$pkgroot/usr/libexec/agentic-os/agentic-dock"
 mkdir -p "$pkgroot/usr/lib/systemd/user/default.target.wants"
 ln -sfn ../agenticd.service \
   "$pkgroot/usr/lib/systemd/user/default.target.wants/agenticd.service"

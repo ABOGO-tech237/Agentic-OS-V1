@@ -1,3 +1,10 @@
+agentic-welcome (2.6.4) resolute; urgency=medium
+
+  * Les sous-processus de centrage ont un délai de 2 s, et le compteur
+    d'échecs est remis à zéro après un centrage réussi.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 20:00:00 +0000
+
 agentic-welcome (2.6.3) resolute; urgency=medium
 
   * Le centrage de l'accueil est vérifié et retenté après l'affichage.

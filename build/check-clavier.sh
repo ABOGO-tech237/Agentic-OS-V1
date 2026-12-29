@@ -578,7 +578,7 @@ done
 
 mkdir -p "$WORK/debs-nouveau"
 bash "$REPO_ROOT/build/package-emperor.sh" "$WORK/debs-nouveau" >"$WORK/build-nouveau.log" 2>&1
-cp "$WORK/debs-nouveau/emperor-themes_0.2.0_all.deb" "$WORK/nouveau_0.2.0.deb"
+cp "$WORK/debs-nouveau/emperor-themes_0.2.1_all.deb" "$WORK/nouveau_0.2.0.deb"
 reversion "$WORK/nouveau_0.2.0.deb" 0.2.1 "$WORK/nouveau_0.2.1.deb"
 build_old_debs
 reversion "$WORK/ancien_0.2.0.deb" 0.2.1 "$WORK/ancien_0.2.1.deb"

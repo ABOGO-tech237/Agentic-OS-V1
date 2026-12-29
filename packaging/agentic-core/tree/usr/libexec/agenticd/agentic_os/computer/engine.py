@@ -115,16 +115,20 @@ def active_x11_window() -> dict[str, str]:
     if not window_id:
         return {}
     name = _run_x11(["xdotool", "getwindowname", window_id])
-    klass = _run_x11(["xdotool", "getwindowclassname", window_id])
+    klass = ""
     if not klass:
         listing = _run_x11(["wmctrl", "-lx"])
         try:
-            wanted = hex(int(window_id))
+            wanted_id = int(str(window_id), 0)
         except ValueError:
-            wanted = ""
+            wanted_id = -1
         for line in listing.splitlines():
             parts = line.split(None, 4)
-            if len(parts) >= 3 and wanted and parts[0].lower() == wanted.lower():
+            try:
+                listed_id = int(parts[0], 16) if parts else -2
+            except ValueError:
+                listed_id = -2
+            if len(parts) >= 3 and wanted_id >= 0 and listed_id == wanted_id:
                 klass = parts[2]
                 if not name and len(parts) == 5:
                     name = parts[4]
@@ -287,44 +291,88 @@ def windows_disagree(tree: dict[str, Any]) -> bool:
     return not (active_name and active_name in focused_l)
 
 
+def _norm_title(value: str) -> str:
+    return " ".join(str(value or "").split()).casefold()
+
+
+def _window_id_int(value: object) -> int | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        return int(text, 0)
+    except ValueError:
+        try:
+            return int(text, 16)
+        except ValueError:
+            return None
+
+
+def attention_windows(tree: dict[str, Any]) -> list[dict[str, Any]]:
+    """Fenêtres parentes de tous les éléments ACTIVE et FOCUSED."""
+    found: list[dict[str, Any]] = []
+
+    def visit(node: dict[str, Any], ancestors: list[dict[str, Any]]) -> None:
+        chain = ancestors + [node]
+        if node.get("focused") or node.get("active"):
+            for parent in reversed(chain):
+                if _is_window(parent):
+                    found.append(parent)
+                    break
+        for child in node.get("children") or []:
+            if isinstance(child, dict):
+                visit(child, chain)
+
+    visit(tree, [])
+    return found
+
+
 def sensitive_context(action: dict[str, Any], tree: dict[str, Any]) -> bool:
     kind = str(action.get("type") or "")
     title = str(action.get("title") or "")
     if kind == "focus_window":
-        target = " ".join(
-            str(action.get(key) or "")
-            for key in ("title", "name", "window_id")
-        ).strip()
-        if not target:
-            return True
-        if SENSITIVE_WINDOW_RE.search(target):
-            return True
-        wanted = str(action.get("title") or action.get("name") or "").strip().lower()
         wid = str(action.get("window_id") or "").strip()
-        matches = 0
+        wanted = str(action.get("title") or action.get("name") or "").strip()
+        if wid:
+            wanted_id = _window_id_int(wid)
+            match = None
+            for node in candidate_windows(tree):
+                node_id = _window_id_int(node.get("id") or node.get("window_id"))
+                if wanted_id is not None and node_id == wanted_id:
+                    match = node
+                    break
+            if match is None:
+                return True
+            label = str(match.get("name") or "").strip()
+            if not label:
+                return True
+            blob = f"{label} {match.get('class') or ''}".strip()
+            return bool(SENSITIVE_WINDOW_RE.search(blob))
+        if not wanted:
+            return True
+        if SENSITIVE_WINDOW_RE.search(wanted):
+            return True
+        matches = []
         for node in candidate_windows(tree):
             label = str(node.get("name") or "")
-            klass = str(node.get("class") or "")
-            node_id = str(node.get("id") or node.get("window_id") or "")
-            blob = f"{label} {klass}".strip()
-            hit = False
-            if wid and node_id and wid == node_id:
-                hit = True
-            elif wanted and (wanted == label.lower() or wanted in label.lower() or label.lower() in wanted):
-                hit = True
-            if hit:
-                matches += 1
-                if SENSITIVE_WINDOW_RE.search(blob):
-                    return True
-        if matches != 1:
+            if _norm_title(label) == _norm_title(wanted):
+                matches.append(node)
+        if len(matches) != 1:
             return True
-        return False
+        blob = f"{matches[0].get('name') or ''} {matches[0].get('class') or ''}".strip()
+        return bool(SENSITIVE_WINDOW_RE.search(blob))
     if kind not in {"click", "double_click", "type", "key", "right_click"}:
         return False
     if windows_disagree(tree):
         return True
-    active_nodes = [node for node in candidate_windows(tree) if node.get("active")]
-    if len(active_nodes) > 1:
+    watched = attention_windows(tree)
+    distinct = {
+        (_norm_title(str(node.get("name") or "")), _norm_title(str(node.get("class") or "")))
+        for node in watched
+    }
+    if len(distinct) > 1:
+        return True
+    if watched and not str(watched[0].get("name") or "").strip():
         return True
     name = focused_window_name(tree)
     active = active_x11_window()

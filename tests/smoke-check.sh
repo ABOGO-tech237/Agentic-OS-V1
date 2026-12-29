@@ -405,6 +405,8 @@ else
   expect_lotv2 AGENTIC_OS_SHORTCUT_CHAT yes
   expect_lotv2 AGENTIC_OS_SHORTCUT_CU yes
   expect_lotv2 AGENTIC_OS_AGENTICD_ENABLED enabled
+  expect_lotv2 AGENTIC_OS_LO_APPARMOR loaded
+  expect_lotv2 AGENTIC_OS_LO_APPARMOR_UNIT active/exited
 fi
 
 if ! grep -qx 'AGENTIC_OS_EMPEROR_IA_RESTARTED=active' "$SERIAL"; then

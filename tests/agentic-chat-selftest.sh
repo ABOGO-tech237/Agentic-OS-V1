@@ -12,8 +12,8 @@ else
   python3 "$ROOT/tests/test_agentic_chat.py"
 fi
 bash "$ROOT/build/package-agentic-chat.sh" "$ROOT/out/debs-v22-selftest"
-test -f "$ROOT/out/debs-v22-selftest/agentic-chat_2.4.8_all.deb"
-chat_listing=$(dpkg-deb -c "$ROOT/out/debs-v22-selftest/agentic-chat_2.4.8_all.deb")
+test -f "$ROOT/out/debs-v22-selftest/agentic-chat_2.4.9_all.deb"
+chat_listing=$(dpkg-deb -c "$ROOT/out/debs-v22-selftest/agentic-chat_2.4.9_all.deb")
 if grep -q 'icons/hicolor/.*/agentic-chat\.\(svg\|png\)$' <<<"$chat_listing"; then
   echo "l'ancienne icône agentic-chat sur tuile est encore dans le paquet" >&2
   exit 1
@@ -32,9 +32,9 @@ grep -q 'Super>space' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-cha
 grep -q 'Primary><Alt>Escape' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
 grep -q -- '--autostart' "$ROOT/packaging/agentic-chat/tree/etc/xdg/autostart/agentic-chat-integrate.desktop"
 grep -q 'hold-autostart' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
-grep -q 'panel-2' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
-grep -q 'append_plugin_id' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
-grep -q 'agentic-chat.desktop' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
+grep -q 'agentic-dock' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
+grep -q 'panel-2' "$ROOT/packaging/agentic-core/tree/usr/libexec/agentic-os/agentic-dock"
+grep -q 'agentic-chat.desktop' "$ROOT/packaging/agentic-core/tree/usr/libexec/agentic-os/agentic-dock"
 if grep -q 'plugin-ids" -t int -a -s "$next_id"' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"; then
   echo "integrate-desktop Chat remplace encore la liste du dock" >&2
   exit 1

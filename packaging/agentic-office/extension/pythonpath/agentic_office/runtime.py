@@ -270,9 +270,8 @@ def _writer_range_unchanged(raw: Any, fingerprint: tuple[Any, ...]) -> bool:
         else:
             current = selection.getByIndex(0)
         text = current.getText()
-        if text is not origin.getText() and id(text) != fingerprint[2]:
-            if getattr(text, "compareRegionStarts", None) is None:
-                return False
+        if text != origin.getText():
+            return False
         if int(text.compareRegionStarts(origin, current)) != 0:
             return False
         if int(text.compareRegionEnds(origin, current)) != 0:
@@ -404,10 +403,10 @@ def run_command(
                         _release_busy(busy_token)
 
                 if not _invoke_main(ctx, report_failure):
-                    # Les deux AsyncCallback ont échoué : le message passe par
-                    # le fil principal dès qu'il est disponible.
+                    # Les deux AsyncCallback ont échoué : afficher le message
+                    # tout de suite, et le rejouer sur le fil principal si besoin.
+                    report_failure()
                     _PENDING_MAIN.append(report_failure)
-                    _release_busy(busy_token)
 
         threading.Thread(target=worker, name="agentic-office-ia", daemon=True).start()
         held = False

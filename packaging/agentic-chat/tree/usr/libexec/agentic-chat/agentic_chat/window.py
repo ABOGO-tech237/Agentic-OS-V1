@@ -3,7 +3,10 @@
 
 from __future__ import annotations
 
+import os
+import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -172,9 +175,15 @@ class ChatWindow(Adw.ApplicationWindow):
         send_btn.add_css_class("accent")
         send_btn.connect("clicked", self._on_send)
         self.send_btn = send_btn
+        send_stop = Gtk.Button(label="Arrêter l'envoi")
+        send_stop.add_css_class("deny")
+        send_stop.set_sensitive(False)
+        send_stop.connect("clicked", self._on_send_stop)
+        self.send_stop = send_stop
         buttons.append(attach_btn)
         buttons.append(shot_btn)
         buttons.append(send_btn)
+        buttons.append(send_stop)
         row.append(buttons)
         composer.append(row)
 
@@ -512,7 +521,14 @@ class ChatWindow(Adw.ApplicationWindow):
             return
         self._busy = True
         self.send_btn.set_sensitive(False)
-        self.show_error("")
+        self.send_stop.set_sensitive(True)
+        pending = text.strip()
+        if self.conversations.attachments:
+            names = ", ".join(item.get("name") or "fichier" for item in self.conversations.attachments)
+            pending = (pending + "\n" if pending else "") + "Pièce jointe : " + names
+        self.conversations.messages.append({"role": "user", "content": pending or "Pièce jointe"})
+        self._render_thread()
+        self.show_error("Génération…")
 
         def worker() -> None:
             error = ""
@@ -526,12 +542,23 @@ class ChatWindow(Adw.ApplicationWindow):
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _on_send_stop(self, *_args: object) -> None:
+        cancel = getattr(self.conversations.client, "cancel_stream", None)
+        if callable(cancel):
+            cancel()
+        self.show_error("Envoi arrêté.")
+
     def _after_send(self, error: str) -> bool:
         self._busy = False
         self.send_btn.set_sensitive(True)
+        self.send_stop.set_sensitive(False)
         if not error:
             self.input.get_buffer().set_text("")
             self.show_error("")
+            capture = getattr(self, "_capture_path", None)
+            if isinstance(capture, Path) and capture.is_file():
+                capture.unlink()
+                self._capture_path = None
         self.refresh_all()
         if error:
             self.show_error(error)
@@ -563,11 +590,22 @@ class ChatWindow(Adw.ApplicationWindow):
         if self._capture is not None:
             self._capture.cancel()
             return
-        dest = Path(GLib.get_tmp_dir()) / "agentic-chat-capture.png"
+        runtime = os.environ.get("XDG_RUNTIME_DIR") or ""
+        if not runtime or not Path(runtime).is_dir():
+            self.show_error("La capture d'écran a échoué. Le dossier d'exécution est absent.")
+            return
+        folder = Path(runtime) / "agentic-chat"
+        folder.mkdir(mode=0o700, exist_ok=True)
+        os.chmod(folder, 0o700)
+        dest = folder / f"capture-{os.getpid()}-{time.time_ns()}.png"
+        dest.touch(mode=0o600)
+        os.chmod(dest, 0o600)
+        self._capture_path = dest
         job = CaptureJob(dest)
         self._capture = job
         self.shot_btn.set_label("Annuler")
-        self.show_error("")
+        self.show_error("Capture de tout l'écran en cours.")
+        self.hide()
 
         def worker() -> None:
             error = ""
@@ -577,7 +615,8 @@ class ChatWindow(Adw.ApplicationWindow):
             except ChatError as exc:
                 error = exc.message
             except Exception as exc:  # noqa: BLE001
-                error = "La capture d'écran a échoué. " + str(exc)
+                print(f"agentic-chat: capture impossible ({exc})", file=sys.stderr)
+                error = "La capture d'écran a échoué."
             GLib.idle_add(self._after_capture, path, error)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -585,6 +624,7 @@ class ChatWindow(Adw.ApplicationWindow):
     def _after_capture(self, path: Path | None, error: str) -> bool:
         self._capture = None
         self.shot_btn.set_label("Capture")
+        self.present()
         if error:
             self.show_error(error)
             return False

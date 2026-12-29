@@ -240,10 +240,12 @@ class ChatHistoryAndImageTests(unittest.TestCase):
                     ],
                 }
             )
-            self.assertEqual(reply["content"], "vu")
+            self.assertIn("ne lit pas les images", reply["content"])
             stored = db.get_conversation(conv["id"])
-            self.assertTrue(stored["messages"])
+            self.assertEqual(len(stored["messages"]), 2)
+            self.assertEqual(stored["messages"][0]["role"], "user")
             self.assertIsInstance(stored["messages"][0]["content"], str)
+            self.assertIn("ne lit pas les images", stored["messages"][1]["content"])
             db.close()
 
     def test_second_turn_sends_history(self) -> None:
