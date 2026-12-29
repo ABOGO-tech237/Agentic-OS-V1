@@ -330,8 +330,9 @@ class DaemonClientIntegrationTests(unittest.TestCase):
         approval = self.client.create_approval("capture", "préparer V2-3", cid)
         pending = self.client.list_approvals("pending")
         self.assertEqual(pending[0]["id"], approval["id"])
-        decided = self.client.decide_approval(approval["id"], "deny")
-        self.assertEqual(decided["status"], "denied")
+        with self.assertRaises(ChatError) as denied:
+            self.client.decide_approval(approval["id"], "deny")
+        self.assertIn("fenêtre", denied.exception.message.lower())
         self.client.delete_conversation(cid)
         self.assertEqual(self.client.list_conversations(), [])
         self.client.secret_delete("openai")

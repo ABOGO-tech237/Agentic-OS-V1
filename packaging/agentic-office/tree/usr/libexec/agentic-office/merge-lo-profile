@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -16,6 +17,27 @@ XSI = "http://www.w3.org/2001/XMLSchema-instance"
 ET.register_namespace("oor", OOR)
 ET.register_namespace("xs", XS)
 ET.register_namespace("xsi", XSI)
+
+_ROOT_TAG = re.compile(r"<oor:items\b[^>]*>")
+_XMLNS_ATTR = re.compile(r'\sxmlns:([A-Za-z0-9]+)="[^"]*"')
+
+
+def repair_duplicate_xmlns(text: str) -> str:
+    """Retire les déclarations xmlns dupliquées sur la balise racine."""
+
+    def _dedupe(match: re.Match[str]) -> str:
+        seen: set[str] = set()
+
+        def _keep(attr: re.Match[str]) -> str:
+            prefix = attr.group(1)
+            if prefix in seen:
+                return ""
+            seen.add(prefix)
+            return attr.group(0)
+
+        return _XMLNS_ATTR.sub(_keep, match.group(0))
+
+    return _ROOT_TAG.sub(_dedupe, text, count=1)
 
 
 def item_key(item: ET.Element) -> tuple[str, str]:
@@ -30,31 +52,36 @@ def item_key(item: ET.Element) -> tuple[str, str]:
 
 def load_items(path: Path) -> ET.Element:
     if path.is_file() and path.stat().st_size > 0:
-        return ET.parse(path).getroot()
-    root = ET.Element(f"{{{OOR}}}items")
-    return root
+        raw = path.read_text(encoding="utf-8")
+        try:
+            return ET.fromstring(raw)
+        except ET.ParseError:
+            return ET.fromstring(repair_duplicate_xmlns(raw))
+    return ET.Element(f"{{{OOR}}}items")
 
 
 def write_atomic(root: ET.Element, target: Path) -> None:
     # LibreOffice écrit oor:type="xs:string". Sans xmlns:xs, il s'arrête
     # à cet attribut et ignore le reste du profil.
-    root.set("xmlns:oor", OOR)
-    root.set("xmlns:xs", XS)
-    root.set("xmlns:xsi", XSI)
+    # Ne jamais poser xmlns:oor / xmlns:xs / xmlns:xsi via root.set :
+    # ElementTree émet déjà xmlns:oor, et un second attribut rend le XML invalide.
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=".registrymodifications.", dir=str(target.parent))
     os.close(fd)
     tmp = Path(tmp_name)
     try:
         ET.ElementTree(root).write(tmp, encoding="UTF-8", xml_declaration=True)
-        text = tmp.read_text(encoding="utf-8")
-        if "xmlns:xs=" not in text:
-            text = text.replace(
-                "<oor:items",
-                f'<oor:items xmlns:xs="{XS}" xmlns:xsi="{XSI}"',
-                1,
-            )
-            tmp.write_text(text, encoding="utf-8")
+        text = repair_duplicate_xmlns(tmp.read_text(encoding="utf-8"))
+        opening = text.split(">", 1)[0]
+        missing = []
+        if "xmlns:xs=" not in opening:
+            missing.append(f'xmlns:xs="{XS}"')
+        if "xmlns:xsi=" not in opening:
+            missing.append(f'xmlns:xsi="{XSI}"')
+        if missing:
+            text = text.replace("<oor:items", "<oor:items " + " ".join(missing), 1)
+            text = repair_duplicate_xmlns(text)
+        tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, target)
     finally:
         if tmp.exists():

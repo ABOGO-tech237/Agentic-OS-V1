@@ -427,8 +427,8 @@ class App:
             "temperature": body.get("temperature", 0.2),
         }
         cid = body.get("conversation_id")
-        user_text = prompt or (
-            content_as_text(messages[-1]["content"]) if messages else ""
+        user_text = content_as_text(
+            prompt or (messages[-1]["content"] if messages else "")
         )
         return role, payload, str(cid) if cid else None, user_text
 
@@ -755,7 +755,7 @@ def serve(config_path: Path | None = None) -> None:
         app.start_worker()
         host = str(app.config["daemon"]["loopback_host"])
         port = int(app.config["daemon"]["loopback_port"])
-        if os.environ.get("AGENTICD_LOOPBACK", "1") != "0":
+        if os.environ.get("AGENTICD_LOOPBACK", "0") != "0":
             app.token = ensure_token(token_path(), rotate=True)
             loop = bind_loopback(host, port, app)
             write_port(loop.server_address[1])

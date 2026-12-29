@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import os
+import sys
+import tempfile
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -92,7 +94,10 @@ def validate(data: dict[str, Any]) -> dict[str, Any]:
             code="config",
             status=500,
         )
-    port = int(daemon.get("loopback_port", 8090))
+    try:
+        port = int(daemon.get("loopback_port", 8090))
+    except (TypeError, ValueError) as exc:
+        raise AgenticError("Port loopback refusé.", code="config", status=500) from exc
     if port < 1 or port > 65535:
         raise AgenticError("Port loopback refusé.", code="config", status=500)
     providers = data.get("providers") or {}
@@ -114,8 +119,16 @@ def validate(data: dict[str, Any]) -> dict[str, Any]:
                 status=500,
             )
     roles = data.get("roles") or {}
+    if not isinstance(roles, dict):
+        raise AgenticError("La table des rôles est invalide.", code="config", status=500)
     for role in ROLES:
         if role not in roles:
+            raise AgenticError(
+                f"Le rôle {role} n'a pas d'ordre de routage.",
+                code="config",
+                status=500,
+            )
+        if not isinstance(roles[role], dict):
             raise AgenticError(
                 f"Le rôle {role} n'a pas d'ordre de routage.",
                 code="config",
@@ -144,7 +157,14 @@ def validate(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def _toml_escape(value: str) -> str:
-    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    escaped = (
+        value.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t")
+    )
+    return '"' + escaped + '"'
 
 
 def dump_toml(data: dict[str, Any]) -> str:
@@ -188,7 +208,21 @@ def save_user_overlay(overlay: dict[str, Any]) -> Path:
         current = load_toml(path)
     merged = merge(current, overlay)
     _walk_forbidden(merged, "")
-    path.write_text(dump_toml(merged), encoding="utf-8")
+    payload = dump_toml(merged)
+    fd, tmp_name = tempfile.mkstemp(prefix=".config.", suffix=".toml", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp_name, 0o600)
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
     path.chmod(0o600)
     return path
 
@@ -207,5 +241,13 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
     data = load_toml(base)
     user = user_config_path()
     if user.is_file() and user.resolve() != base.resolve():
-        data = merge(data, load_toml(user))
+        try:
+            overlay = load_toml(user)
+            merged = merge(data, overlay)
+            return validate(merged)
+        except (AgenticError, TypeError, ValueError) as exc:
+            sys.stderr.write(
+                "agenticd: overlay utilisateur invalide, "
+                f"repli sur la configuration système ({type(exc).__name__}: {exc})\n"
+            )
     return validate(data)

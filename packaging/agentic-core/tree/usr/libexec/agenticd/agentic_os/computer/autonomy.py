@@ -40,11 +40,55 @@ MOD_ORDER = ("ctrl", "alt", "shift", "super")
 MOD_ALIASES = {
     "control": "ctrl",
     "ctrl": "ctrl",
+    "control_l": "ctrl",
+    "control_r": "ctrl",
+    "ctrl_l": "ctrl",
+    "ctrl_r": "ctrl",
     "alt": "alt",
+    "alt_l": "alt",
+    "alt_r": "alt",
     "shift": "shift",
+    "shift_l": "shift",
+    "shift_r": "shift",
     "super": "super",
+    "super_l": "super",
+    "super_r": "super",
     "meta": "super",
 }
+MOD_X11 = {
+    "ctrl": "Control_L",
+    "alt": "Alt_L",
+    "shift": "Shift_L",
+    "super": "Super_L",
+}
+KEY_ALIASES = {
+    "return": "Return",
+    "enter": "Return",
+    "tab": "Tab",
+    "escape": "Escape",
+    "esc": "Escape",
+    "delete": "Delete",
+    "del": "Delete",
+    "backspace": "BackSpace",
+    "insert": "Insert",
+    "home": "Home",
+    "end": "End",
+    "prior": "Prior",
+    "page_up": "Prior",
+    "pageup": "Prior",
+    "next": "Next",
+    "page_down": "Next",
+    "pagedown": "Next",
+    "left": "Left",
+    "right": "Right",
+    "up": "Up",
+    "down": "Down",
+    "space": "space",
+    "plus": "plus",
+    "minus": "minus",
+}
+for _n in range(1, 13):
+    KEY_ALIASES[f"f{_n}"] = f"F{_n}"
 ALLOWED_FIELDS = {
     "type",
     "x",
@@ -99,20 +143,54 @@ def canonical_shortcut(raw: str) -> str:
         if alias:
             if alias not in mods:
                 mods.append(alias)
+        elif part in KEY_ALIASES:
+            mapped = KEY_ALIASES[part]
+            keys.append("backspace" if mapped == "BackSpace" else mapped.lower())
         else:
             keys.append(part)
     ordered = [mod for mod in MOD_ORDER if mod in mods]
     return "+".join(ordered + keys)
 
 
+def x11_shortcut(raw: str) -> str:
+    """Convertit un raccourci vers les keysyms X reconnus par xdotool."""
+    parts = [part.strip() for part in str(raw or "").replace(" ", "").split("+") if part.strip()]
+    if not parts:
+        raise AgenticError("Aucun raccourci n'est indiqué.", code="action")
+    mods: list[str] = []
+    keys: list[str] = []
+    for part in parts:
+        lowered = part.lower()
+        alias = MOD_ALIASES.get(lowered)
+        if alias:
+            xmod = MOD_X11[alias]
+            if xmod not in mods:
+                mods.append(xmod)
+            continue
+        if lowered in KEY_ALIASES:
+            keys.append(KEY_ALIASES[lowered])
+            continue
+        if len(part) == 1 and (part.isalnum() or part in {"+", "-", ".", ",", "/"}):
+            keys.append(part.lower() if part.isalpha() else part)
+            continue
+        raise AgenticError(f"Touche inconnue : {part}.", code="action")
+    if not keys:
+        raise AgenticError("Raccourci incomplet.", code="action")
+    ordered_mods = [MOD_X11[mod] for mod in MOD_ORDER if MOD_X11[mod] in mods]
+    return "+".join(ordered_mods + keys)
+
+
 def normalize_action(action: dict[str, Any]) -> dict[str, Any]:
-    """Garde uniquement les champs autorisés et canonise le raccourci."""
+    """Garde uniquement les champs autorisés et convertit le raccourci en keysyms X."""
     clean = {key: action[key] for key in ALLOWED_FIELDS if key in action}
+    kind = str(clean.get("type") or action.get("type") or "").strip()
     raw_keys = action.get("keys") or action.get("key") or clean.get("keys") or ""
-    if raw_keys:
-        clean["keys"] = canonical_shortcut(str(raw_keys))
+    if kind == "key" and raw_keys:
+        clean["keys"] = x11_shortcut(str(raw_keys))
+    elif kind != "key":
+        clean.pop("keys", None)
     clean.pop("key", None)
-    clean["type"] = str(clean.get("type") or action.get("type") or "").strip()
+    clean["type"] = kind
     return clean
 
 
@@ -135,7 +213,13 @@ def classify(
 ) -> str:
     kind = str(action.get("type") or "")
     blob = action_blob(action)
-    keys = canonical_shortcut(str(action.get("keys") or action.get("key") or ""))
+    raw_keys = str(action.get("keys") or action.get("key") or "")
+    keys = canonical_shortcut(raw_keys)
+    if raw_keys:
+        try:
+            keys = canonical_shortcut(x11_shortcut(raw_keys))
+        except AgenticError:
+            keys = canonical_shortcut(raw_keys)
     if kind in READ_ONLY:
         return "read"
     if DESTRUCTIVE_RE.search(blob) or keys in SYSTEM_KEYS:

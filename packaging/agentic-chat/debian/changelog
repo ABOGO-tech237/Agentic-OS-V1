@@ -1,3 +1,10 @@
+agentic-chat (2.4.1) resolute; urgency=medium
+
+  * Dock : marqueur relu, lanceurs avant le séparateur, historique du chat,
+    pièces jointes image et délai du client.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 12:00:00 +0000
+
 agentic-chat (2.4.0) resolute; urgency=medium
 
   * Harmonisation Braise de la fenêtre, des réglages et des lanceurs.

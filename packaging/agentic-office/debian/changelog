@@ -1,3 +1,10 @@
+agentic-office (2.5.1) resolute; urgency=medium
+
+  * Profil LibreOffice XML valide, migration des chemins canonisés,
+    règle AppArmor locale, panneau IA hors du fil principal, dock.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 12:00:00 +0000
+
 agentic-office (2.5.0) resolute; urgency=medium
 
   * Refonte de l'interface Braise : libreoffice-gtk3, icônes colibre_dark,

@@ -87,9 +87,10 @@ class X11Actor:
     def _xdotool(self, args: list[str], timeout: float = 8.0) -> str:
         _need("xdotool")
         proc = self.runner.run(["xdotool", *args], timeout=timeout)
-        if proc.returncode != 0:
+        err = ((proc.stderr or "") + "\n" + (proc.stdout or "")).strip()
+        if proc.returncode != 0 or "No such key name" in err or "Ignoring" in err:
             raise AgenticError(
-                "L'action X11 a échoué : " + ((proc.stderr or proc.stdout or "").strip() or "xdotool"),
+                "L'action X11 a échoué : " + (err or "xdotool"),
                 code="action",
             )
         return (proc.stdout or "").strip()
@@ -177,13 +178,16 @@ class X11Actor:
         return {"ok": True, "type": "type", "length": len(text)}
 
     def _key(self, action: dict[str, Any]) -> dict[str, Any]:
-        keys = str(action.get("keys") or action.get("key") or "").strip()
-        if not keys:
+        from .autonomy import canonical_shortcut, x11_shortcut
+
+        raw = str(action.get("keys") or action.get("key") or "").strip()
+        if not raw:
             raise AgenticError("Aucun raccourci n'est indiqué.", code="action")
-        if not re.fullmatch(r"[a-z0-9_+]+", keys.lower()):
+        keys = x11_shortcut(raw)
+        if not re.fullmatch(r"[A-Za-z0-9_+]+", keys):
             raise AgenticError("Raccourci refusé.", code="action")
-        lowered = keys.lower().replace(" ", "")
-        if lowered in {"ctrl+alt+esc", "control+alt+escape"}:
+        lowered = canonical_shortcut(keys)
+        if lowered in {"ctrl+alt+escape", "ctrl+alt+esc"}:
             raise AgenticError("Le raccourci d'arrêt d'urgence ne peut pas être injecté.", code="action")
         self._xdotool(["key", "--clearmodifiers", "--", keys])
         return {"ok": True, "type": "key", "keys": keys}

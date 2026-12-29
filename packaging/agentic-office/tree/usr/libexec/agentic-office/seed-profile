@@ -15,5 +15,7 @@ if [ ! -f "$PROFILE_DST" ]; then
   exit 0
 fi
 if [ -x /usr/libexec/agentic-office/migrate-lo-profile ]; then
-  /usr/libexec/agentic-office/migrate-lo-profile || true
+  if ! /usr/libexec/agentic-office/migrate-lo-profile; then
+    echo "agentic-office: migrate-lo-profile a échoué" >&2
+  fi
 fi

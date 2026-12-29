@@ -18,8 +18,8 @@ run_gui python3 "$ROOT/tests/test_agentic_computer.py"
 unset AGENTICD_COMPUTER
 
 bash "$ROOT/build/package-agentic-office.sh" "$ROOT/out/debs-v24-selftest"
-test -f "$ROOT/out/debs-v24-selftest/agentic-office_2.5.0_all.deb"
-listing=$(dpkg-deb -c "$ROOT/out/debs-v24-selftest/agentic-office_2.5.0_all.deb")
+test -f "$ROOT/out/debs-v24-selftest/agentic-office_2.5.1_all.deb"
+listing=$(dpkg-deb -c "$ROOT/out/debs-v24-selftest/agentic-office_2.5.1_all.deb")
 grep -q 'usr/share/agentic-office/agentic-office.oxt$' <<<"$listing"
 grep -q 'usr/share/applications/agentic-docs.desktop$' <<<"$listing"
 grep -q 'panel-2' "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
@@ -44,7 +44,7 @@ grep -q 'suivi-budget.ots$' <<<"$listing"
 grep -q 'presentation-sobre.otp$' <<<"$listing"
 
 stage=$(mktemp -d)
-dpkg-deb -x "$ROOT/out/debs-v24-selftest/agentic-office_2.5.0_all.deb" "$stage"
+dpkg-deb -x "$ROOT/out/debs-v24-selftest/agentic-office_2.5.1_all.deb" "$stage"
 python3 - "$stage/usr/share/agentic-office/agentic-office.oxt" <<'PY'
 import sys, zipfile
 from xml.etree import ElementTree as ET
@@ -69,7 +69,40 @@ with zipfile.ZipFile(path) as archive:
     ET.fromstring(archive.read("Addons.xcu"))
 print("oxt ok")
 PY
+command -v xmllint >/dev/null
 xmllint --noout "$ROOT/packaging/agentic-office/tree/usr/share/agentic-office/registrymodifications.xcu"
+skel_tmp=$(mktemp -d)
+python3 "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/merge-lo-profile" \
+  "$ROOT/packaging/agentic-office/tree/usr/share/agentic-office/registrymodifications.xcu" \
+  "$skel_tmp/registrymodifications.xcu"
+xmllint --noout "$skel_tmp/registrymodifications.xcu"
+if grep -q 'xmlns:oor=.*xmlns:oor=' "$skel_tmp/registrymodifications.xcu"; then
+  echo "merge-lo-profile duplique xmlns:oor" >&2
+  exit 1
+fi
+# Un profil déjà cassé par bdeb10f doit être réparé par migrate-lo-profile.
+broken_cfg="$skel_tmp/broken-config"
+mkdir -p "$broken_cfg/libreoffice/4/user"
+python3 - "$skel_tmp/registrymodifications.xcu" "$broken_cfg/libreoffice/4/user/registrymodifications.xcu" <<'PY'
+import sys
+from pathlib import Path
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+# Réintroduit volontairement le défaut bdeb10f pour le test de réparation.
+broken = src.replace(
+    "<oor:items",
+    '<oor:items xmlns:oor="http://openoffice.org/2001/registry"',
+    1,
+)
+Path(sys.argv[2]).write_text(broken, encoding="utf-8")
+PY
+if xmllint --noout "$broken_cfg/libreoffice/4/user/registrymodifications.xcu" >/dev/null 2>&1; then
+  echo "le profil cassé de test est encore valide" >&2
+  exit 1
+fi
+XDG_CONFIG_HOME="$broken_cfg" AGENTIC_OFFICE_LAYER="$ROOT/packaging/agentic-office/tree/usr/lib/libreoffice/share/registry/data/zz-agentic-office.xcu" \
+  python3 "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/migrate-lo-profile"
+xmllint --noout "$broken_cfg/libreoffice/4/user/registrymodifications.xcu"
+rm -rf "$skel_tmp"
 mig_cfg="$stage/migrate-config"
 mkdir -p "$mig_cfg/libreoffice/4/user"
 cat >"$mig_cfg/libreoffice/4/user/registrymodifications.xcu" <<'XCU'
@@ -116,5 +149,6 @@ fi
 bash "$ROOT/tests/agentic-core-selftest.sh"
 bash "$ROOT/tests/agentic-chat-selftest.sh"
 bash "$ROOT/tests/agentic-computer-selftest.sh"
+python3 "$ROOT/tests/test_bdeb10f_fixes.py"
 rm -rf "$stage"
 echo "agentic-office-selftest ok"

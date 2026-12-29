@@ -12,8 +12,8 @@ else
   python3 "$ROOT/tests/test_agentic_chat.py"
 fi
 bash "$ROOT/build/package-agentic-chat.sh" "$ROOT/out/debs-v22-selftest"
-test -f "$ROOT/out/debs-v22-selftest/agentic-chat_2.4.0_all.deb"
-chat_listing=$(dpkg-deb -c "$ROOT/out/debs-v22-selftest/agentic-chat_2.4.0_all.deb")
+test -f "$ROOT/out/debs-v22-selftest/agentic-chat_2.4.1_all.deb"
+chat_listing=$(dpkg-deb -c "$ROOT/out/debs-v22-selftest/agentic-chat_2.4.1_all.deb")
 if grep -q 'icons/hicolor/.*/agentic-chat\.\(svg\|png\)$' <<<"$chat_listing"; then
   echo "l'ancienne icône agentic-chat sur tuile est encore dans le paquet" >&2
   exit 1
@@ -43,4 +43,5 @@ if grep -q 'sleep 75' "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-cha
   echo "l'intégration Chat impose encore 75 s hors CI" >&2
   exit 1
 fi
+bash "$ROOT/tests/dock-xfconf-selftest.sh"
 echo "agentic-chat-selftest ok"

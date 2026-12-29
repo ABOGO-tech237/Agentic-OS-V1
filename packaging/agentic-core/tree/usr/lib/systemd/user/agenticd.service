@@ -2,6 +2,7 @@
 Description=Daemon Agentic OS (API locale, routeur, sessions)
 Documentation=file:///usr/share/doc/agentic-core/copyright
 After=default.target
+ConditionUser=!@system
 
 [Service]
 Type=simple

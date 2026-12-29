@@ -111,6 +111,11 @@ class DaemonClient:
             conn.close()
         except ChatError:
             raise
+        except TimeoutError as exc:
+            raise ChatError(
+                "Le daemon a dépassé le délai imparti. Réessayez dans un instant.",
+                code="delai",
+            ) from exc
         except (OSError, http.client.HTTPException) as exc:
             raise network_error() from exc
         try:
@@ -163,6 +168,11 @@ class DaemonClient:
             conn.close()
         except ChatError:
             raise
+        except TimeoutError as exc:
+            raise ChatError(
+                "Le daemon a dépassé le délai imparti. Réessayez dans un instant.",
+                code="delai",
+            ) from exc
         except (OSError, http.client.HTTPException) as exc:
             raise network_error() from exc
 

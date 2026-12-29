@@ -266,7 +266,8 @@ def _build_window(ctx: Any, parent: Any, frame: Any) -> tuple[Any, int]:
     # Séparateur de 1 px, 12 px sous le dernier bouton et 12 px au-dessus de « Réglages Agentic ».
     y_sep = y_actions + len(actions) * (btn_h + gap) - gap + 12
     y_settings = y_sep + 1 + 12
-    min_h = y_settings + btn_h + 20
+    y_status = y_settings + btn_h + 8
+    min_h = y_status + 22 + 12
 
     smgr = ctx.ServiceManager
     container = smgr.createInstanceWithContext("com.sun.star.awt.UnoControlContainer", ctx)
@@ -309,8 +310,8 @@ def _build_window(ctx: Any, parent: Any, frame: Any) -> tuple[Any, int]:
             props,
             (pad_x, y, btn_w, btn_h),
         )
-        ctrl.addActionListener(_Click(ctx, command))
         tracked.append((ctrl, y, btn_h, 0))
+        ctrl.setVisible(True)
 
     c_sep = _add_control(
         smgr, ctx, container, "sep",
@@ -331,8 +332,28 @@ def _build_window(ctx: Any, parent: Any, frame: Any) -> tuple[Any, int]:
         },
         (pad_x, y_settings, btn_w, btn_h),
     )
-    ctrl_cfg.addActionListener(_Click(ctx, "settings"))
     tracked.append((ctrl_cfg, y_settings, btn_h, 0))
+
+    c_status = _add_control(
+        smgr, ctx, container, "status",
+        "com.sun.star.awt.UnoControlFixedText",
+        "com.sun.star.awt.UnoControlFixedTextModel",
+        {"Label": "", "MultiLine": True, "TextColor": COLOR_MUTED, "BackgroundColor": COLOR_PANEL_BG, "FontHeight": 9.0, "Border": 0},
+        (pad_x, y_status, btn_w, 22),
+    )
+    tracked.append((c_status, y_status, 22, 0))
+
+    def _set_status(text: str) -> None:
+        try:
+            c_status.getModel().setPropertyValue("Label", text)
+        except Exception:
+            pass
+
+    for command, _label, _primary in actions:
+        ctrl = container.getControl(command.replace(".", "_"))
+        if ctrl is not None:
+            ctrl.addActionListener(_Click(ctx, command, _set_status))
+    ctrl_cfg.addActionListener(_Click(ctx, "settings", _set_status))
 
     container.addWindowListener(_ResizeFill(container, tracked))
     container.setVisible(True)
@@ -340,9 +361,10 @@ def _build_window(ctx: Any, parent: Any, frame: Any) -> tuple[Any, int]:
 
 
 class _Click(unohelper.Base, XActionListener):
-    def __init__(self, ctx: Any, command: str) -> None:
+    def __init__(self, ctx: Any, command: str, on_status: Any) -> None:
         self.ctx = ctx
         self.command = command
+        self.on_status = on_status
 
     def disposing(self, event: Any) -> None:
         return
@@ -350,4 +372,6 @@ class _Click(unohelper.Base, XActionListener):
     def actionPerformed(self, event: Any) -> None:  # noqa: N802
         from .runtime import run_command
 
-        run_command(self.ctx, self.command)
+        if self.on_status:
+            self.on_status("Génération en cours…")
+        run_command(self.ctx, self.command, on_status=self.on_status)

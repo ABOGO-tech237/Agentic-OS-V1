@@ -183,10 +183,17 @@ class ConversationController:
             self.create(title)
         self.streaming = True
         self.error = ""
+        history = [
+            {"role": str(item.get("role") or "user"), "content": item.get("content") or ""}
+            for item in self.messages
+            if str(item.get("role") or "") in {"user", "assistant", "system"}
+        ]
+        history.append({"role": "user", "content": prompt})
         body: dict[str, Any] = {
             "role": role,
             "prompt": prompt,
             "conversation_id": self.current_id,
+            "messages": history,
             "attachments": [
                 {k: v for k, v in item.items() if k != "kind"} for item in self.attachments
             ],

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import base64
+import hmac
 import json
 import os
 import re
@@ -364,7 +365,7 @@ class ComputerEngine:
 
     def decide_human(self, pid: str, decision: str, confirm: str) -> dict[str, Any]:
         expected = self._approval_secrets.get(pid)
-        if expected and confirm != expected:
+        if not expected or not hmac.compare_digest(str(confirm), str(expected)):
             raise AgenticError(
                 "Cette validation doit être confirmée dans la fenêtre prévue.",
                 code="validation",

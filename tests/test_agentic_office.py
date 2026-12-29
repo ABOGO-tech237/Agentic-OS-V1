@@ -103,7 +103,7 @@ class OfficeTests(unittest.TestCase):
         env = dict(os.environ, XDG_CONFIG_HOME=str(config), AGENTIC_OFFICE_LAYER=str(XCU))
         subprocess.check_call([sys.executable, str(MIGRATE)], env=env)
         marker = config / "agentic-office/profile-migrated"
-        self.assertEqual(marker.read_text(encoding="utf-8").strip(), "braise-v2.5")
+        self.assertEqual(marker.read_text(encoding="utf-8").strip(), "braise-v2.5.1")
         return target.read_text(encoding="utf-8")
 
     HEADER = (
@@ -392,7 +392,7 @@ class MockHttpOfficeTests(unittest.TestCase):
 
 class PackageTests(unittest.TestCase):
     def test_built_oxt_if_present(self) -> None:
-        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.5.0_all.deb"
+        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.5.1_all.deb"
         if not oxt.is_file():
             self.skipTest("paquet non construit")
         # Contrôle effectué par le selftest shell ; ici on relit l'oxt du stage si besoin.

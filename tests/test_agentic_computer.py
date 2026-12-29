@@ -459,8 +459,17 @@ class BlockingGuardTests(unittest.TestCase):
         typed = normalize_action({"type": "type", "x": 0, "y": 0, "text": "abc", "key": "ignored"})
         self.assertNotIn("key", typed)
         keyed = normalize_action({"type": "key", "key": "F4+alt"})
-        self.assertEqual(keyed["keys"], "alt+f4")
+        self.assertEqual(keyed["keys"], "Alt_L+F4")
         self.assertEqual(canonical_shortcut("control+alt+Delete"), "ctrl+alt+delete")
+        self.assertEqual(canonical_shortcut("Alt_L+F4"), "alt+f4")
+        del_key = ctrl.decide(normalize_action({"type": "key", "keys": "ctrl+alt+Del"}), 1)
+        self.assertFalse(del_key["execute"])
+        unknown = None
+        try:
+            normalize_action({"type": "key", "keys": "ctrl+notakey"})
+        except Exception as exc:
+            unknown = exc
+        self.assertIsNotNone(unknown)
         tree = {
             "password_boxes": [(100, 100, 200, 30)],
             "role": "desktop",

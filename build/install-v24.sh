@@ -90,6 +90,18 @@ if ! grep -q 'MS Word 2007 XML' "$ROOTFS/etc/skel/.config/libreoffice/4/user/reg
   log "le format d'enregistrement .docx n'est pas configuré"
   exit 1
 fi
+if ! python3 - "$ROOTFS/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu" <<'PY'
+import sys
+from xml.etree import ElementTree as ET
+ET.parse(sys.argv[1])
+text = open(sys.argv[1], encoding="utf-8").read().split(">", 1)[0]
+if text.count("xmlns:oor=") != 1:
+    raise SystemExit("xmlns:oor dupliqué dans le profil skel")
+PY
+then
+  log "le profil LibreOffice skel n'est pas un XML valide"
+  exit 1
+fi
 if [[ ! -f "$ROOTFS/etc/fonts/conf.d/56-agentic-office-metric.conf" ]]; then
   log "règles fontconfig Agentic Office absentes"
   exit 1
