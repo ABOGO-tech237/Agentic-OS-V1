@@ -94,8 +94,12 @@ if ! python3 - "$ROOTFS/etc/skel/.config/libreoffice/4/user/registrymodification
 import sys
 from xml.etree import ElementTree as ET
 ET.parse(sys.argv[1])
-text = open(sys.argv[1], encoding="utf-8").read().split(">", 1)[0]
-if text.count("xmlns:oor=") != 1:
+text = open(sys.argv[1], encoding="utf-8").read()
+start = text.find("<oor:items")
+if start < 0:
+    raise SystemExit("balise oor:items absente du profil skel")
+opening = text[start:].split(">", 1)[0]
+if opening.count("xmlns:oor=") != 1:
     raise SystemExit("xmlns:oor dupliqué dans le profil skel")
 PY
 then
