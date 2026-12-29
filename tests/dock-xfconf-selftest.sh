@@ -133,6 +133,63 @@ if [[ "$after_panel1" != "$start_panel1" ]]; then
   exit 1
 fi
 
+assert_dock() {
+  local ids=$1
+  python3 - "$ids" "$XDG_CONFIG_HOME/xfce4/panel" <<'PY'
+import subprocess
+import sys
+from pathlib import Path
+
+ids = sys.argv[1].split()
+panel = Path(sys.argv[2])
+wanted = (
+    "agentic-chat.desktop",
+    "agentic-docs.desktop",
+    "agentic-sheets.desktop",
+    "agentic-slides.desktop",
+)
+found: dict[str, str] = {}
+for plugin_id in ids:
+    names: set[str] = set()
+    queried = subprocess.run(
+        ["xfconf-query", "-c", "xfce4-panel", "-p", f"/plugins/plugin-{plugin_id}/items"],
+        text=True,
+        capture_output=True,
+    )
+    if queried.returncode == 0:
+        for line in queried.stdout.splitlines():
+            value = line.strip()
+            if value and not value.startswith("Value") and not value.startswith("["):
+                names.add(value)
+    launcher = panel / f"launcher-{plugin_id}"
+    if launcher.is_dir():
+        for desktop in launcher.glob("*.desktop"):
+            names.add(desktop.name)
+            text = desktop.read_text(encoding="utf-8", errors="replace")
+            for wanted_name in wanted:
+                if f"/{wanted_name}" in text or desktop.name == wanted_name:
+                    names.add(wanted_name)
+    for wanted_name in wanted:
+        if wanted_name in names:
+            if wanted_name in found and found[wanted_name] != plugin_id:
+                raise SystemExit(f"{wanted_name} présent deux fois : {found[wanted_name]} et {plugin_id}")
+            found[wanted_name] = plugin_id
+missing = [name for name in wanted if name not in found]
+if missing:
+    raise SystemExit(f"lanceurs absents du dock : {missing} dans {ids}")
+if "16" not in ids:
+    raise SystemExit(f"séparateur absent : {ids}")
+sep = ids.index("16")
+if ids[-1] != found["agentic-chat.desktop"]:
+    raise SystemExit(f"le ∞ (Agentic Chat) n'est pas en dernier : {ids}")
+for name in ("agentic-docs.desktop", "agentic-sheets.desktop", "agentic-slides.desktop"):
+    if ids.index(found[name]) > sep:
+        raise SystemExit(f"{name} est après le séparateur : {ids}")
+print("dock ok", ids, found)
+PY
+}
+
+assert_dock "$after_panel2"
 python3 - "$start_panel2" "$after_panel2" <<'PY'
 import sys
 start = sys.argv[1].split()
@@ -140,19 +197,6 @@ after = sys.argv[2].split()
 for item in start:
     if item not in after:
         raise SystemExit(f"identifiant de départ perdu : {item} dans {after}")
-if after[-1] != "17":
-    raise SystemExit(f"le dernier plugin n'est plus 17 : {after}")
-if "16" not in after:
-    raise SystemExit(f"séparateur absent : {after}")
-sep = after.index("16")
-# Les lanceurs ajoutés doivent être avant le séparateur.
-added = [item for item in after if item not in start]
-if not added:
-    raise SystemExit(f"aucun lanceur ajouté : {after}")
-for item in added:
-    if after.index(item) > sep:
-        raise SystemExit(f"lanceur {item} placé après le séparateur : {after}")
-print("ordre ok", after)
 PY
 
 first_reloads=$(grep -c -- '-r' "$AGENTIC_PANEL_LOG" || true)
@@ -162,14 +206,15 @@ if [[ "${first_reloads:-0}" -ne 1 ]]; then
   exit 1
 fi
 
-# Second passage : le marqueur empêche de réimposer le dock.
-bash "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
-bash "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
+# Second passage avec --force : l'intégration est rejouée et doit rester idempotente.
+bash "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop" --force
+bash "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop" --force
 again=$(read_ids /panels/panel-2/plugin-ids)
 if [[ "$again" != "$after_panel2" ]]; then
   echo "le second passage a modifié le dock : $after_panel2 -> $again" >&2
   exit 1
 fi
+assert_dock "$again"
 
 # Un lanceur déjà présent sur panel-1 ne doit jamais être copié dans le dock.
 xfconf-query -c xfce4-panel -p /plugins/plugin-30 -n -t string -s launcher
@@ -203,21 +248,18 @@ rm -f "$HOME/.config/agentic-chat/desktop-integrated-v2" \
 bash "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
 bash "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
 upgraded=$(read_ids /panels/panel-2/plugin-ids)
-python3 - "$upgraded" <<'PY'
-import sys
-ids = sys.argv[1].split()
-if ids[-1] != "17":
-    raise SystemExit(f"le dernier plugin n'est plus 17 : {ids}")
-if "16" not in ids:
-    raise SystemExit(f"séparateur absent : {ids}")
-sep = ids.index("16")
-for item in ("18", "19", "20"):
-    if item not in ids:
-        raise SystemExit(f"lanceur {item} absent après réparation : {ids}")
-    if ids.index(item) > sep:
-        raise SystemExit(f"lanceur {item} encore après le séparateur : {ids}")
-print("upgrade ok", ids)
-PY
+assert_dock "$upgraded"
+
+# Autre état bdeb10f : plugin-ids réduit, lanceurs Office encore présents sur le disque.
+write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16 17
+printf 'ok\n' >"$HOME/.config/agentic-chat/desktop-integrated"
+printf 'ok\n' >"$HOME/.config/agentic-office/desktop-integrated"
+rm -f "$HOME/.config/agentic-chat/desktop-integrated-v2" \
+  "$HOME/.config/agentic-office/desktop-integrated-v2"
+bash "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
+bash "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
+reattached=$(read_ids /panels/panel-2/plugin-ids)
+assert_dock "$reattached"
 
 reloads=$(grep -c -- '-r' "$AGENTIC_PANEL_LOG" || true)
 if [[ "${reloads:-0}" -lt 1 ]]; then

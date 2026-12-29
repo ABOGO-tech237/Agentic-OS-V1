@@ -18,8 +18,8 @@ run_gui python3 "$ROOT/tests/test_agentic_computer.py"
 unset AGENTICD_COMPUTER
 
 bash "$ROOT/build/package-agentic-office.sh" "$ROOT/out/debs-v24-selftest"
-test -f "$ROOT/out/debs-v24-selftest/agentic-office_2.5.2_all.deb"
-listing=$(dpkg-deb -c "$ROOT/out/debs-v24-selftest/agentic-office_2.5.2_all.deb")
+test -f "$ROOT/out/debs-v24-selftest/agentic-office_2.5.3_all.deb"
+listing=$(dpkg-deb -c "$ROOT/out/debs-v24-selftest/agentic-office_2.5.3_all.deb")
 grep -q 'usr/share/agentic-office/agentic-office.oxt$' <<<"$listing"
 grep -q 'usr/share/applications/agentic-docs.desktop$' <<<"$listing"
 grep -q 'panel-2' "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
@@ -44,7 +44,7 @@ grep -q 'suivi-budget.ots$' <<<"$listing"
 grep -q 'presentation-sobre.otp$' <<<"$listing"
 
 stage=$(mktemp -d)
-dpkg-deb -x "$ROOT/out/debs-v24-selftest/agentic-office_2.5.2_all.deb" "$stage"
+dpkg-deb -x "$ROOT/out/debs-v24-selftest/agentic-office_2.5.3_all.deb" "$stage"
 python3 - "$stage/usr/share/agentic-office/agentic-office.oxt" <<'PY'
 import sys, zipfile
 from xml.etree import ElementTree as ET
@@ -76,8 +76,23 @@ python3 "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/merge-lo
   "$ROOT/packaging/agentic-office/tree/usr/share/agentic-office/registrymodifications.xcu" \
   "$skel_tmp/registrymodifications.xcu"
 xmllint --noout "$skel_tmp/registrymodifications.xcu"
+# xmllint seul ne voit pas le contrôle de install-v24.sh : on exécute ce contrôle.
+python3 "$ROOT/tests/test_3eafe31_fixes.py" --skel-check "$skel_tmp/registrymodifications.xcu"
 if grep -q 'xmlns:oor=.*xmlns:oor=' "$skel_tmp/registrymodifications.xcu"; then
   echo "merge-lo-profile duplique xmlns:oor" >&2
+  exit 1
+fi
+python3 - "$skel_tmp/registrymodifications.xcu" "$skel_tmp/broken-skel.xcu" <<'PY'
+import sys
+from pathlib import Path
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+Path(sys.argv[2]).write_text(
+    src.replace("<oor:items", '<oor:items xmlns:oor="http://openoffice.org/2001/registry"', 1),
+    encoding="utf-8",
+)
+PY
+if python3 "$ROOT/tests/test_3eafe31_fixes.py" --skel-check "$skel_tmp/broken-skel.xcu"; then
+  echo "le contrôle install-v24 a accepté un skel avec xmlns:oor en double" >&2
   exit 1
 fi
 # Un profil déjà cassé par bdeb10f doit être réparé par migrate-lo-profile.

@@ -20,7 +20,7 @@ export AGENTICD_COMPUTER=mock
 bash "$ROOT/build/package-agentic-core.sh" "$ROOT/out/debs-v23-selftest"
 bash "$ROOT/build/package-agentic-chat.sh" "$ROOT/out/debs-v23-selftest"
 test -f "$ROOT/out/debs-v23-selftest/agentic-core_2.3.4_all.deb"
-test -f "$ROOT/out/debs-v23-selftest/agentic-chat_2.4.2_all.deb"
+test -f "$ROOT/out/debs-v23-selftest/agentic-chat_2.4.3_all.deb"
 python3 "$ROOT/packaging/agentic-core/tree/usr/libexec/agenticd/main.py" --version | grep -q 'agenticd 2.3.4'
 grep -q 'Primary><Alt>Escape' "$ROOT/packaging/agentic-core/tree/usr/libexec/agenticd/install-cu-shortcut"
 grep -q 'computer-stop' "$ROOT/packaging/agentic-core/tree/usr/bin/agentic-cu-stop"

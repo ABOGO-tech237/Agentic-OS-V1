@@ -33,26 +33,35 @@ from agentic_office.panel_state import busy_controls  # noqa: E402
 import agentic_office.runtime as runtime  # noqa: E402
 
 
-def check_skel(path: Path) -> None:
-    """Même contrôle que build/install-v24.sh."""
-    ET.parse(path)
-    raw = path.read_text(encoding="utf-8")
-    match = re.search(r"<oor:items\b[^>]*>", raw)
-    if not match or match.group(0).count("xmlns:oor=") != 1:
-        raise SystemExit("xmlns:oor absent ou dupliqué dans le profil skel")
+def install_v24_skel_check_source() -> str:
+    """Extrait le contrôle Python réellement exécuté par build/install-v24.sh."""
+    text = INSTALL.read_text(encoding="utf-8")
+    match = re.search(
+        r"python3 - \"\$ROOTFS/etc/skel/\.config/libreoffice/4/user/registrymodifications\.xcu\" <<'PY'\n(.*?)\nPY\n",
+        text,
+        re.S,
+    )
+    if not match:
+        raise AssertionError("contrôle skel introuvable dans build/install-v24.sh")
+    return match.group(1)
+
+
+def run_install_v24_skel_check(path: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-", str(path)],
+        input=install_v24_skel_check_source(),
+        text=True,
+        capture_output=True,
+    )
 
 
 class SkelCheckTests(unittest.TestCase):
-    def test_install_script_uses_oor_items_regex(self) -> None:
-        text = INSTALL.read_text(encoding="utf-8")
-        self.assertIn(r"<oor:items\b[^>]*>", text)
-        self.assertNotIn('split(">", 1)[0]', text)
-
     def test_valid_skel_accepted_duplicate_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             valid = Path(tmp) / "valid.xcu"
             subprocess.check_call([sys.executable, str(MERGE), str(OVERLAY), str(valid)])
-            check_skel(valid)
+            accepted = run_install_v24_skel_check(valid)
+            self.assertEqual(accepted.returncode, 0, accepted.stderr)
             mode = stat.S_IMODE(valid.stat().st_mode)
             self.assertEqual(mode, 0o644)
             broken = Path(tmp) / "broken.xcu"
@@ -65,8 +74,8 @@ class SkelCheckTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            with self.assertRaises(Exception):
-                check_skel(broken)
+            rejected = run_install_v24_skel_check(broken)
+            self.assertNotEqual(rejected.returncode, 0)
 
 
 class _EmptySel(WriterDoc):
@@ -208,4 +217,8 @@ class PanelStateTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--skel-check":
+        result = run_install_v24_skel_check(Path(sys.argv[2]))
+        sys.stderr.write(result.stderr)
+        raise SystemExit(result.returncode)
     unittest.main()

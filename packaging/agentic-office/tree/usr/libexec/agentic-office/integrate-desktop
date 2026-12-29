@@ -137,19 +137,23 @@ reload_panel_once() {
   fi
 }
 
-launcher_is_agentic() {
+launcher_has_desktop() {
   local plugin_id=$1
+  local desktop_name=$2
   local items item
   items=$(xfconf-query -c xfce4-panel -p "/plugins/plugin-${plugin_id}/items" 2>/dev/null || true)
   while IFS= read -r item; do
-    case "$item" in
-      agentic-chat.desktop|agentic-docs.desktop|agentic-sheets.desktop|agentic-slides.desktop)
-        return 0
-        ;;
-    esac
+    [[ "$item" == "$desktop_name" ]] && return 0
   done <<<"$items"
-  local dir="$PANEL_DIR/launcher-${plugin_id}"
-  [[ -f "$dir/agentic-chat.desktop" || -f "$dir/agentic-docs.desktop" || -f "$dir/agentic-sheets.desktop" || -f "$dir/agentic-slides.desktop" ]]
+  [[ -f "$PANEL_DIR/launcher-${plugin_id}/${desktop_name}" ]]
+}
+
+launcher_is_agentic() {
+  local plugin_id=$1
+  launcher_has_desktop "$plugin_id" agentic-chat.desktop && return 0
+  launcher_has_desktop "$plugin_id" agentic-docs.desktop && return 0
+  launcher_has_desktop "$plugin_id" agentic-sheets.desktop && return 0
+  launcher_has_desktop "$plugin_id" agentic-slides.desktop
 }
 
 reorder_agentic_launchers() {
@@ -161,15 +165,23 @@ reorder_agentic_launchers() {
   local id kind seen_sep=0 infinity=""
   mapfile -t ids < <(plugin_ids "$panel_name")
   [[ ${#ids[@]} -gt 0 ]] || return 0
-  infinity=${ids[-1]}
+  # Le lanceur Agentic Chat est le ∞ : il reste en dernier, même s'il n'est plus le dernier plugin.
   for id in "${ids[@]+"${ids[@]}"}"; do
+    if launcher_has_desktop "$id" agentic-chat.desktop; then
+      infinity=$id
+      break
+    fi
+  done
+  [[ -n "$infinity" ]] || infinity=${ids[-1]}
+  for id in "${ids[@]+"${ids[@]}"}"; do
+    [[ "$id" == "$infinity" ]] && continue
     kind=$(plugin_type "$id")
     if [[ "$seen_sep" -eq 0 && "$kind" == "separator" ]]; then
       seen_sep=1
       after+=("$id")
       continue
     fi
-    if [[ "$id" != "$infinity" ]] && launcher_is_agentic "$id"; then
+    if launcher_is_agentic "$id"; then
       movable+=("$id")
       continue
     fi
@@ -180,10 +192,10 @@ reorder_agentic_launchers() {
     fi
   done
   if [[ "$seen_sep" -eq 0 ]]; then
-    write_plugin_ids "$panel_name" "${before[@]}" "${movable[@]}"
+    write_plugin_ids "$panel_name" "${before[@]}" "${movable[@]}" "$infinity"
     return 0
   fi
-  write_plugin_ids "$panel_name" "${before[@]}" "${movable[@]}" "${after[@]}"
+  write_plugin_ids "$panel_name" "${before[@]}" "${movable[@]}" "${after[@]}" "$infinity"
 }
 
 repair_dock_v2() {
