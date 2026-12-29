@@ -1,3 +1,18 @@
+agentic-chat (2.4.8) resolute; urgency=medium
+
+  * Capture prend l'écran entier sans sélection, avec un délai
+    maximum et une annulation. Un échec d'envoi reste affiché.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 19:00:00 +0000
+
+agentic-chat (2.4.7) resolute; urgency=medium
+
+  * Un lanceur vide est retiré du dock, et le marqueur v2 n'est posé
+    qu'ensuite. Le séparateur n'est remis que pour la trace b4567bb
+    ou une liste tronquée.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 18:30:00 +0000
+
 agentic-chat (2.4.6) resolute; urgency=medium
 
   * Dock : aucun numéro de greffon n'est imposé et aucun lanceur

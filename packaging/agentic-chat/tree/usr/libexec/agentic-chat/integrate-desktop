@@ -15,7 +15,10 @@ DESKTOP_NAME="agentic-chat.desktop"
 LEGACY_DESKTOP="emperor-ia.desktop"
 TOGGLE_CMD="/usr/bin/agentic-chat --toggle"
 PANEL_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/xfce4/panel"
-LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/agentic-dock-${UID:-$(id -u)}.lock"
+LOCK_FILE=""
+if [[ -n "${XDG_RUNTIME_DIR:-}" && -d "${XDG_RUNTIME_DIR}" ]]; then
+  LOCK_FILE="${XDG_RUNTIME_DIR}/agentic-dock-${UID:-$(id -u)}.lock"
+fi
 
 mkdir -p "$MARKER_DIR"
 
@@ -66,6 +69,11 @@ dock_panel() {
 
 plugin_ids() {
   local panel_name=$1
+  local cached=""
+  if cached=$(xfconf_cached "/panels/${panel_name}/plugin-ids"); then
+    printf '%s\n' $cached
+    return 0
+  fi
   xfconf-query -c xfce4-panel -p "/panels/${panel_name}/plugin-ids" 2>/dev/null \
     | awk '/^[0-9]+$/ {print $1}'
 }
@@ -86,6 +94,7 @@ write_plugin_ids() {
   else
     xfconf-query -c xfce4-panel -p "/panels/${panel_name}/plugin-ids" -n -a "${args[@]}" || true
   fi
+  xfconf_load
 }
 
 desktop_matches() {
@@ -123,7 +132,36 @@ launcher_has() {
   return 1
 }
 
+XFCONF_CACHE=""
+
+xfconf_load() {
+  XFCONF_CACHE=$(python3 - <<'PY'
+import dbus
+bus = dbus.SessionBus()
+obj = bus.get_object("org.xfce.Xfconf", "/org/xfce/Xfconf")
+props = obj.GetAllProperties("xfce4-panel", "/", dbus_interface="org.xfce.Xfconf")
+for key, value in props.items():
+    if isinstance(value, (list, tuple)):
+        rendered = " ".join(str(item) for item in value)
+    else:
+        rendered = str(value)
+    print(f"{key}\t{rendered}")
+PY
+  ) || XFCONF_CACHE=""
+}
+
+xfconf_cached() {
+  local key=$1
+  [[ -n "$XFCONF_CACHE" ]] || return 1
+  printf '%s\n' "$XFCONF_CACHE" | awk -F '\t' -v key="$key" '$1 == key { print $2; found=1 } END { exit found ? 0 : 1 }'
+}
+
 plugin_type() {
+  local cached=""
+  if cached=$(xfconf_cached "/plugins/plugin-${1}"); then
+    printf '%s\n' "$cached"
+    return 0
+  fi
   xfconf-query -c xfce4-panel -p "/plugins/plugin-${1}" 2>/dev/null | head -n 1 || true
 }
 
@@ -181,7 +219,7 @@ replace_legacy_chat() {
     [[ -d "$dir" ]] || continue
     plugin_id=${dir##*-}
     [[ "$plugin_id" =~ ^[0-9]+$ ]] || continue
-    items=$(xfconf-query -c xfce4-panel -p "/plugins/plugin-${plugin_id}/items" 2>/dev/null || true)
+    items=$(xfconf_cached "/plugins/plugin-${plugin_id}/items" || xfconf-query -c xfce4-panel -p "/plugins/plugin-${plugin_id}/items" 2>/dev/null || true)
     local legacy=0
     if [[ -f "$dir/$LEGACY_DESKTOP" ]] || printf '%s\n' "$items" | grep -qx "$LEGACY_DESKTOP"; then
       legacy=1
@@ -204,6 +242,13 @@ replace_legacy_chat() {
       fi
     fi
   done
+  xfconf_load
+  # L'ancien lanceur vidé ne doit pas rester affiché entre le séparateur et le Chat.
+  local panel_name
+  panel_name=$(dock_panel || true)
+  if [[ -n "${panel_name}" && "$panel_name" != "panel-1" ]]; then
+    drop_empty_launchers "$panel_name"
+  fi
 }
 
 # Si une intégration précédente a réduit plugin-ids, on rattache les lanceurs
@@ -244,21 +289,21 @@ restore_orphan_launchers() {
     [[ -d "$dir" ]] || continue
     id=${dir##*-}
     [[ "$id" =~ ^[0-9]+$ ]] || continue
-    local seen=0
+    local already=0
     local existing
     for existing in "${ids[@]+"${ids[@]}"}"; do
       if [[ "$existing" == "$id" ]]; then
-        seen=1
+        already=1
         break
       fi
     done
     for existing in "${foreign[@]+"${foreign[@]}"}"; do
       if [[ "$existing" == "$id" ]]; then
-        seen=1
+        already=1
         break
       fi
     done
-    if [[ "$seen" -eq 0 ]]; then
+    if [[ "$already" -eq 0 ]]; then
       # Un doublon Agentic déjà représenté sur le dock n'est pas rattaché.
       local duplicate=0
       local name
@@ -280,7 +325,8 @@ restore_orphan_launchers() {
       fi
     fi
   done
-  # Le séparateur n'a pas de dossier launcher-* : il faut le rattacher à part.
+  # Le séparateur n'est remis que pour la trace b4567bb ou une liste tronquée.
+  if should_restore_separator "$panel_name"; then
   local sep
   for sep in $(xfconf-query -c xfce4-panel -l 2>/dev/null | sed -n 's#^/plugins/plugin-\([0-9][0-9]*\)$#\1#p'); do
     [[ "$(plugin_type "$sep")" == "separator" ]] || continue
@@ -297,6 +343,7 @@ restore_orphan_launchers() {
       changed=1
     fi
   done
+  fi
   if [[ "$changed" -eq 1 ]]; then
     local min_id=999 max_id=0
     for id in "${ids[@]}"; do
@@ -322,7 +369,9 @@ restore_orphan_launchers() {
       done
       # Rattache un lanceur ou le séparateur du dock, jamais un greffon de panel-1.
       if [[ "$seen_pid" -eq 0 ]] && xfconf-query -c xfce4-panel -p "/plugins/plugin-${pid}" >/dev/null 2>&1; then
-        if [[ -d "$PANEL_DIR/launcher-${pid}" || "$(plugin_type "$pid")" == "separator" ]]; then
+        if [[ -d "$PANEL_DIR/launcher-${pid}" ]]; then
+          ids+=("$pid")
+        elif [[ "$(plugin_type "$pid")" == "separator" ]] && should_restore_separator "$panel_name"; then
           ids+=("$pid")
         fi
       fi
@@ -405,13 +454,14 @@ reload_panel_once() {
     if [[ -x "$office" && ! -f "$office_v2" && ! -f "$stamp_dir/office.done" ]]; then
       return 0
     fi
-    if [[ -f "$stamp_dir/reloaded" && ! -L "$stamp_dir/reloaded" ]]; then
-      return 0
-    fi
-    stamp_write "$stamp_dir/reloaded" || return 0
   fi
   if command -v xfce4-panel >/dev/null 2>&1; then
-    timeout 5 xfce4-panel -r >/dev/null 2>&1 || true
+    # Le dernier script recharge après la dernière épingle. Un délai de 5 s
+    # coupait le redémarrage du panneau en session réelle.
+    timeout 20 xfce4-panel -r >/dev/null 2>&1 || timeout 20 xfce4-panel -r >/dev/null 2>&1 || true
+  fi
+  if [[ -n "${stamp_dir:-}" ]]; then
+    stamp_write "$stamp_dir/reloaded" || true
   fi
 }
 
@@ -419,7 +469,7 @@ launcher_has_desktop() {
   local plugin_id=$1
   local desktop_name=$2
   local items item
-  items=$(xfconf-query -c xfce4-panel -p "/plugins/plugin-${plugin_id}/items" 2>/dev/null || true)
+  items=$(xfconf_cached "/plugins/plugin-${plugin_id}/items" || xfconf-query -c xfce4-panel -p "/plugins/plugin-${plugin_id}/items" 2>/dev/null || true)
   while IFS= read -r item; do
     [[ -z "$item" ]] && continue
     [[ "$item" == "$desktop_name" ]] && return 0
@@ -532,67 +582,6 @@ dedupe_dock_launchers() {
   fi
 }
 
-slot_holds_expected_launcher() {
-  local plugin_id=$1
-  local file
-  local dir="$PANEL_DIR/launcher-${plugin_id}"
-  [[ -d "$dir" ]] || return 0
-  local found=0
-  for file in "$dir"/*.desktop; do
-    [[ -f "$file" ]] || continue
-    found=1
-    desktop_matches "$file" agentic-chat.desktop && return 0
-    desktop_matches "$file" agentic-docs.desktop && return 0
-    desktop_matches "$file" agentic-sheets.desktop && return 0
-    desktop_matches "$file" agentic-slides.desktop && return 0
-    desktop_is_legacy_chat "$file" && return 0
-  done
-  [[ "$found" -eq 0 ]]
-}
-
-rewrite_launcher() {
-  local plugin_id=$1
-  local desktop_name=$2
-  local src=$3
-  local dir="$PANEL_DIR/launcher-${plugin_id}"
-  [[ -f "$src" ]] || return 0
-  # N'écrase un slot 17-20 que s'il est vide ou porte déjà un lanceur Agentic.
-  if [[ "$plugin_id" =~ ^(17|18|19|20)$ ]] && ! slot_holds_expected_launcher "$plugin_id"; then
-    return 1
-  fi
-  mkdir -p "$dir"
-  rm -f "$dir"/*.desktop
-  cp "$src" "$dir/$desktop_name"
-  xfconf-query -c xfce4-panel -p "/plugins/plugin-${plugin_id}" >/dev/null 2>&1 \
-    || xfconf-query -c xfce4-panel -p "/plugins/plugin-${plugin_id}" -n -t string -s launcher || true
-  xfconf-query -c xfce4-panel -p "/plugins/plugin-${plugin_id}" -s launcher >/dev/null 2>&1 || true
-  xfconf-query -c xfce4-panel -p "/plugins/plugin-${plugin_id}/items" -r >/dev/null 2>&1 || true
-  xfconf-query -c xfce4-panel -p "/plugins/plugin-${plugin_id}/items" -n -t string -a -s "$desktop_name" || true
-}
-
-desktop_source_for() {
-  local desktop_name=$1
-  local panel_name=$2
-  local id file
-  local shared="${AGENTIC_APPLICATIONS_DIR:-/usr/share/applications}/${desktop_name}"
-  [[ -f "$shared" ]] && { printf '%s\n' "$shared"; return 0; }
-  for id in $(plugin_ids "$panel_name"); do
-    for file in "$PANEL_DIR/launcher-${id}"/*.desktop; do
-      if desktop_matches "$file" "$desktop_name"; then
-        printf '%s\n' "$file"
-        return 0
-      fi
-    done
-  done
-  return 1
-}
-
-canonicalize_agentic_slots() {
-  # L'ordre du dock est celui de plugin-ids. Aucun numéro de greffon n'est imposé,
-  # et aucun .desktop utilisateur n'est réécrit ni supprimé.
-  return 0
-}
-
 remember_chat_launcher() {
   local panel_name=$1
   local seen_file="$MARKER_DIR/launchers-seen"
@@ -632,6 +621,9 @@ dock_order_ok() {
     fi
   done
   chat=${seen[agentic-chat.desktop]:-}
+  if [[ -z "$chat" ]] && ! chat_removed_by_user; then
+    return 1
+  fi
   if [[ -n "$chat" && "${ids[-1]}" != "$chat" ]]; then
     return 1
   fi
@@ -658,6 +650,111 @@ dock_order_ok() {
   return 0
 }
 
+launcher_has_desktop_file() {
+  local id=$1
+  local dir="$PANEL_DIR/launcher-${id}"
+  local file
+  [[ -d "$dir" ]] || return 1
+  for file in "$dir"/*.desktop; do
+    [[ -f "$file" ]] && return 0
+  done
+  return 1
+}
+
+dock_has_empty_launcher() {
+  local panel_name=$1
+  local id
+  for id in $(plugin_ids "$panel_name"); do
+    [[ "$(plugin_type "$id")" == "launcher" ]] || continue
+    launcher_has_desktop_file "$id" || return 0
+  done
+  return 1
+}
+
+drop_empty_launchers() {
+  local panel_name=$1
+  local -a ids=() kept=()
+  local id
+  mapfile -t ids < <(plugin_ids "$panel_name")
+  for id in "${ids[@]+"${ids[@]}"}"; do
+    if [[ "$(plugin_type "$id")" == "launcher" ]] && ! launcher_has_desktop_file "$id"; then
+      # Retire seulement le greffon vide du dock. Aucun .desktop utilisateur n'est touché.
+      continue
+    fi
+    kept+=("$id")
+  done
+  if [[ ${#kept[@]} -ne ${#ids[@]} && ${#kept[@]} -gt 0 ]]; then
+    write_plugin_ids "$panel_name" "${kept[@]}"
+  fi
+}
+
+b4567bb_dock_trace() {
+  local panel_name=$1
+  local ids
+  ids=$(plugin_ids "$panel_name" | tr '\n' ' ')
+  [[ " $ids " == *" 18 20 21 17 19 "* ]]
+}
+
+should_restore_separator() {
+  local panel_name=$1
+  [[ "${B4567_TRACE:-0}" == 1 ]] && return 0
+  b4567bb_dock_trace "$panel_name" && return 0
+  dock_list_truncated "$panel_name" && return 0
+  return 1
+}
+
+dock_has_separator() {
+  local panel_name=$1
+  local id
+  for id in $(plugin_ids "$panel_name"); do
+    [[ "$(plugin_type "$id")" == "separator" ]] && return 0
+  done
+  return 1
+}
+
+restore_separator_if_traced() {
+  local panel_name=$1
+  local -a ids=()
+  local sep
+  [[ "${B4567_TRACE:-0}" == 1 ]] || b4567bb_dock_trace "$panel_name" || return 0
+  dock_has_separator "$panel_name" && return 0
+  mapfile -t ids < <(plugin_ids "$panel_name")
+  for sep in $(xfconf-query -c xfce4-panel -l 2>/dev/null | sed -n 's#^/plugins/plugin-\([0-9][0-9]*\)$#\1#p'); do
+    [[ "$(plugin_type "$sep")" == "separator" ]] || continue
+    ids+=("$sep")
+    write_plugin_ids "$panel_name" "${ids[@]}"
+    return 0
+  done
+}
+
+dock_has_duplicate_agentic() {
+  local panel_name=$1
+  local id name
+  local -A seen=()
+  for id in $(plugin_ids "$panel_name"); do
+    for name in $(agentic_desktop_names); do
+      if launcher_has_desktop "$id" "$name"; then
+        [[ -n "${seen[$name]:-}" ]] && return 0
+        seen[$name]=$id
+      fi
+    done
+  done
+  return 1
+}
+
+dock_needs_repair() {
+  local panel_name=$1
+  dock_has_empty_launcher "$panel_name" && return 0
+  dock_has_duplicate_agentic "$panel_name" && return 0
+  if ! launcher_has "$DESKTOP_NAME" && ! chat_removed_by_user; then
+    return 0
+  fi
+  if b4567bb_dock_trace "$panel_name" && ! dock_has_separator "$panel_name"; then
+    return 0
+  fi
+  return 1
+}
+
 repair_dock_v2() {
   local panel_name
   panel_name=$(dock_panel || true)
@@ -665,16 +762,25 @@ repair_dock_v2() {
     return 0
   fi
   replace_legacy_chat
+  B4567_TRACE=0
+  b4567bb_dock_trace "$panel_name" && B4567_TRACE=1
+  drop_empty_launchers "$panel_name"
   drop_foreign_plugin_ids "$panel_name"
   restore_orphan_launchers "$panel_name"
+  restore_separator_if_traced "$panel_name"
   if ! launcher_has "$DESKTOP_NAME" && ! chat_removed_by_user; then
     pin_dock
   fi
   dedupe_dock_launchers "$panel_name"
+  drop_empty_launchers "$panel_name"
+  # Un ordre personnalisé déjà acceptable n'est pas réécrit.
   if ! dock_order_ok "$panel_name"; then
     reorder_agentic_launchers "$panel_name"
   fi
   remember_chat_launcher "$panel_name"
+  if dock_has_empty_launcher "$panel_name"; then
+    return 0
+  fi
   printf 'ok\n' >"$MARKER_V2"
 }
 
@@ -700,6 +806,7 @@ pin_dock() {
   cp "$DESKTOP_SRC" "$launcher_dir/$DESKTOP_NAME"
   xfconf-query -c xfce4-panel -p "/plugins/plugin-${next_id}" -n -t string -s launcher || true
   xfconf-query -c xfce4-panel -p "/plugins/plugin-${next_id}/items" -n -t string -a -s "$DESKTOP_NAME" || true
+  xfconf_load
   append_plugin_id "$panel_name" "$next_id"
 }
 
@@ -817,13 +924,27 @@ fi
 
 apply_shortcut
 migrate_profile_icons
-mkdir -p "$(dirname "$LOCK_FILE")"
-exec 9>"$LOCK_FILE"
-flock 9
+xfconf_load
+if [[ -n "$LOCK_FILE" ]]; then
+  python3 - "$LOCK_FILE" <<'PY'
+import os, stat, sys
+path = sys.argv[1]
+fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+info = os.fstat(fd)
+os.close(fd)
+if info.st_uid != os.getuid() or not stat.S_ISREG(info.st_mode):
+    raise SystemExit("verrou du dock refusé")
+PY
+  exec 9>>"$LOCK_FILE"
+  flock 9
+fi
 if [[ -f "$MARKER" && "${1:-}" != "--force" ]]; then
   replace_legacy_chat
   panel_name=$(dock_panel || true)
-  if [[ ! -f "$MARKER_V2" ]] || { [[ -n "${panel_name}" ]] && ! dock_order_ok "$panel_name"; }; then
+  if [[ -n "${panel_name}" ]]; then
+    drop_empty_launchers "$panel_name"
+  fi
+  if [[ ! -f "$MARKER_V2" ]] || { [[ -n "${panel_name}" ]] && dock_needs_repair "$panel_name"; }; then
     repair_dock_v2
     reload_panel_once
   fi

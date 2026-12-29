@@ -202,6 +202,7 @@ class ConversationController:
         reply: dict[str, Any] = {}
         try:
             streamed = False
+            finished = False
             try:
                 for event in self.client.stream_chat(body):
                     streamed = True
@@ -210,6 +211,7 @@ class ConversationController:
                         collected.append(str(event.get("text") or ""))
                     elif kind == "done":
                         reply = dict(event.get("reply") or {})
+                        finished = True
                     elif kind == "error":
                         raise ChatError(
                             str(event.get("error") or "Erreur pendant la génération."),
@@ -219,10 +221,17 @@ class ConversationController:
                 raise
             except Exception:
                 streamed = False
+                finished = False
             if not streamed:
                 data = self.client.request("POST", "/v1/chat", body)
                 reply = dict(data.get("reply") or {})
                 collected = [str(reply.get("content") or "")]
+                finished = True
+            if not finished:
+                raise ChatError(
+                    "L'envoi s'est interrompu avant la réponse. Réessayez.",
+                    code="reponse",
+                )
             content = str(reply.get("content") or "".join(collected))
             reply["content"] = content
             reply["blocks"] = split_blocks(content)

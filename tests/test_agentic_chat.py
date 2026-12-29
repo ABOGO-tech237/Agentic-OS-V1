@@ -27,6 +27,7 @@ from agentic_os.secrets import MemorySecretStore  # noqa: E402
 from agentic_os.store import Store  # noqa: E402
 
 from agentic_chat.attachments import load_attachment  # noqa: E402
+from agentic_chat.capture import CaptureJob, capture_commands  # noqa: E402
 from agentic_chat.client import DaemonClient  # noqa: E402
 from agentic_chat.controllers import ConversationController, SettingsController  # noqa: E402
 from agentic_chat.errors import ChatError  # noqa: E402
@@ -365,6 +366,186 @@ class HeadlessUiTests(unittest.TestCase):
         win.refresh_all()
         self.assertGreaterEqual(len(win.conversations.conversations), 1)
         win.destroy()
+
+    def _pump(self, win, predicate, timeout: float = 3.0) -> None:
+        from gi.repository import GLib
+
+        deadline = time.time() + timeout
+        context = GLib.MainContext.default()
+        while time.time() < deadline and not predicate():
+            while context.pending():
+                context.iteration(False)
+            time.sleep(0.01)
+        self.assertTrue(predicate())
+
+    def test_failed_send_with_capture_keeps_error_visible(self) -> None:
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            gi.require_version("Adw", "1")
+            gi.require_version("Gdk", "4.0")
+            from gi.repository import Adw, Gdk, Gtk
+        except (ImportError, ValueError):
+            self.skipTest("GTK4 / Libadwaita indisponibles")
+        if not Gtk.init_check() or Gdk.Display.get_default() is None:
+            self.skipTest("affichage GTK indisponible")
+        Adw.init()
+        from agentic_chat.window import ChatWindow
+
+        class FailingClient(FakeClient):
+            def stream_chat(self, body: dict):
+                self.last_body = body
+                raise ChatError("Le modèle local est indisponible.", code="local")
+                yield  # pragma: no cover
+
+        app = Adw.Application(application_id="org.agentic.Chat.SendTest")
+        app.register(None)
+        client = FailingClient()
+        win = ChatWindow(app, ConversationController(client), SettingsController(client))
+        with tempfile.TemporaryDirectory() as tmp:
+            shot = Path(tmp) / "agentic-chat-capture.png"
+            shot.write_bytes(
+                b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
+                b"\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+            )
+            win.conversations.attach_path(shot)
+            win.input.get_buffer().set_text("voici la capture")
+            win._on_send()
+            self._pump(win, lambda: not win._busy)
+        self.assertTrue(win.send_btn.get_sensitive())
+        self.assertTrue(win.error_banner.get_visible())
+        self.assertIn("indisponible", win.error_banner.get_text())
+        self.assertEqual(win.input.get_buffer().get_char_count() > 0, True)
+        attachments = client.last_body.get("attachments") or []
+        self.assertEqual(attachments[0]["name"], "agentic-chat-capture.png")
+        self.assertTrue(attachments[0].get("image_b64"))
+        win.destroy()
+
+    def test_successful_send_with_capture_shows_message(self) -> None:
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            gi.require_version("Adw", "1")
+            gi.require_version("Gdk", "4.0")
+            from gi.repository import Adw, Gdk, Gtk
+        except (ImportError, ValueError):
+            self.skipTest("GTK4 / Libadwaita indisponibles")
+        if not Gtk.init_check() or Gdk.Display.get_default() is None:
+            self.skipTest("affichage GTK indisponible")
+        Adw.init()
+        from agentic_chat.window import ChatWindow
+
+        class RecordingClient(FakeClient):
+            def stream_chat(self, body: dict):
+                self.last_body = body
+                yield from super().stream_chat(body)
+
+        app = Adw.Application(application_id="org.agentic.Chat.SendOk")
+        app.register(None)
+        client = RecordingClient()
+        win = ChatWindow(app, ConversationController(client), SettingsController(client))
+        with tempfile.TemporaryDirectory() as tmp:
+            shot = Path(tmp) / "agentic-chat-capture.png"
+            shot.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+            win.conversations.attach_path(shot)
+            win.input.get_buffer().set_text("voici la capture")
+            win._on_send()
+            self._pump(win, lambda: not win._busy and bool(win.conversations.messages))
+        self.assertFalse(win.error_banner.get_visible())
+        self.assertTrue(win.conversations.messages)
+        self.assertEqual(win.input.get_buffer().get_char_count(), 0)
+        self.assertTrue((client.last_body.get("attachments") or [])[0].get("image_b64"))
+        win.destroy()
+
+
+class CaptureAndSendTests(unittest.TestCase):
+    def test_capture_commands_are_fullscreen(self) -> None:
+        commands = capture_commands(Path("/tmp/agentic-chat-capture.png"))
+        joined = [" ".join(cmd) for cmd in commands]
+        self.assertTrue(any(cmd[:3] == ["xfce4-screenshooter", "-f", "-s"] for cmd in commands))
+        for text in joined:
+            self.assertNotIn(" -r", f" {text}")
+            self.assertNotIn(" -a", f" {text}")
+            self.assertNotEqual(text, "import /tmp/agentic-chat-capture.png")
+        source = (
+            CHAT / "agentic_chat" / "window.py"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn('"-r"', source)
+        self.assertNotIn("proc.wait(None)", source)
+
+    def test_capture_timeout_and_cancel(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bindir = Path(tmp) / "bin"
+            bindir.mkdir()
+            tool = bindir / "xfce4-screenshooter"
+            tool.write_text("#!/bin/sh\nsleep 30\n", encoding="utf-8")
+            tool.chmod(0o755)
+            for name in ("gnome-screenshot", "scrot", "import"):
+                stub = bindir / name
+                stub.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+                stub.chmod(0o755)
+            old = os.environ.get("PATH", "")
+            os.environ["PATH"] = str(bindir) + os.pathsep + "/usr/bin" + os.pathsep + "/bin"
+            try:
+                dest = Path(tmp) / "agentic-chat-capture.png"
+                started = time.time()
+                with self.assertRaises(ChatError) as timed:
+                    CaptureJob(dest, timeout=0.4).run()
+                self.assertIn("délai", timed.exception.message)
+                self.assertLess(time.time() - started, 3)
+                job = CaptureJob(dest, timeout=5)
+                cancelled: list[str] = []
+
+                def run_cancel() -> None:
+                    try:
+                        job.run()
+                    except ChatError as exc:
+                        cancelled.append(exc.message)
+
+                thread = threading.Thread(target=run_cancel)
+                thread.start()
+                time.sleep(0.2)
+                job.cancel()
+                thread.join(timeout=2)
+                self.assertFalse(thread.is_alive())
+                self.assertTrue(cancelled)
+                self.assertIn("annulée", cancelled[0])
+            finally:
+                os.environ["PATH"] = old
+
+    def test_capture_writes_png_without_selection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bindir = Path(tmp) / "bin"
+            bindir.mkdir()
+            tool = bindir / "xfce4-screenshooter"
+            tool.write_text(
+                "#!/bin/sh\n"
+                "test \"$1\" = \"-f\" || exit 2\n"
+                "test \"$2\" = \"-s\" || exit 2\n"
+                "printf 'png' > \"$3\"\n",
+                encoding="utf-8",
+            )
+            tool.chmod(0o755)
+            old = os.environ.get("PATH", "")
+            os.environ["PATH"] = str(bindir) + os.pathsep + "/usr/bin" + os.pathsep + "/bin"
+            try:
+                dest = Path(tmp) / "agentic-chat-capture.png"
+                written = CaptureJob(dest, timeout=2).run()
+                self.assertEqual(written.read_bytes(), b"png")
+            finally:
+                os.environ["PATH"] = old
+
+    def test_interrupted_stream_is_an_error(self) -> None:
+        class SilentClient(FakeClient):
+            def stream_chat(self, body: dict):
+                yield {"type": "status", "text": "Routage…"}
+
+        conv = ConversationController(SilentClient())
+        with self.assertRaises(ChatError) as caught:
+            conv.send("bonjour")
+        self.assertIn("interrompu", caught.exception.message)
 
 
 if __name__ == "__main__":

@@ -25,23 +25,26 @@ CHANGED_MSG = (
 )
 
 _BUSY = threading.Lock()
+_BUSY_GUARD = threading.Lock()
 _BUSY_TOKEN = 0
 _PENDING_MAIN: list[Callable[[], None]] = []
 
 
 def _acquire_busy() -> int | None:
     global _BUSY_TOKEN
-    if not _BUSY.acquire(blocking=False):
-        return None
-    _BUSY_TOKEN += 1
-    return _BUSY_TOKEN
+    with _BUSY_GUARD:
+        if not _BUSY.acquire(blocking=False):
+            return None
+        _BUSY_TOKEN += 1
+        return _BUSY_TOKEN
 
 
 def _release_busy(token: int | None) -> None:
     if token is None:
         return
-    if token == _BUSY_TOKEN and _BUSY.locked():
-        _BUSY.release()
+    with _BUSY_GUARD:
+        if token == _BUSY_TOKEN and _BUSY.locked():
+            _BUSY.release()
 
 
 class _Prefetched:
@@ -117,16 +120,12 @@ def _writer_range_fingerprint(doc: Any) -> tuple[Any, ...]:
             offset = len(probe.getString() or "")
             return ("docs", "", offset, offset)
         rng = selection.getByIndex(0)
-        # La sélection peut être hors du texte principal (en-tête, cadre).
-        # compareRegionStarts/Ends compare dans le texte qui porte la plage.
+        # compareRegionStarts/Ends ne renvoie que -1, 0 ou 1 : deux plages
+        # au même texte restent distinctes seulement si on compare la plage
+        # d'origine, conservée par createTextCursorByRange.
         text = rng.getText()
-        anchor = text.getStart()
-        return (
-            "docs",
-            str(rng.getString() or ""),
-            int(text.compareRegionStarts(anchor, rng.getStart())),
-            int(text.compareRegionEnds(anchor, rng.getEnd())),
-        )
+        origin = text.createTextCursorByRange(rng)
+        return ("docs", str(rng.getString() or ""), id(text), origin)
     except Exception:
         return ("docs", str(doc.selected_text() or ""))
 
@@ -258,6 +257,31 @@ def _complete_job(job: dict[str, Any], completer: Any) -> str:
     return completer.complete(str(job["source"]), system)
 
 
+def _writer_range_unchanged(raw: Any, fingerprint: tuple[Any, ...]) -> bool:
+    if len(fingerprint) < 4 or fingerprint[0] != "docs":
+        return False
+    origin = fingerprint[3]
+    expected = str(fingerprint[1] or "")
+    try:
+        controller = raw.getCurrentController()
+        selection = controller.getSelection()
+        if selection is None or selection.getCount() < 1:
+            current = controller.getViewCursor()
+        else:
+            current = selection.getByIndex(0)
+        text = current.getText()
+        if text is not origin.getText() and id(text) != fingerprint[2]:
+            if getattr(text, "compareRegionStarts", None) is None:
+                return False
+        if int(text.compareRegionStarts(origin, current)) != 0:
+            return False
+        if int(text.compareRegionEnds(origin, current)) != 0:
+            return False
+        return str(current.getString() or "") == expected
+    except Exception:
+        return False
+
+
 def _target_still_valid(ctx: Any, job: dict[str, Any]) -> bool:
     try:
         current = current_document(ctx)
@@ -267,8 +291,16 @@ def _target_still_valid(ctx: Any, job: dict[str, Any]) -> bool:
     if raw is None or not _same_document(current, raw):
         return False
     try:
+        fingerprint = job.get("fingerprint")
+        if (
+            str(job.get("name") or "").startswith("docs.")
+            and isinstance(fingerprint, tuple)
+            and len(fingerprint) >= 4
+            and hasattr(fingerprint[3], "getText")
+        ):
+            return _writer_range_unchanged(current, fingerprint)
         wrapped = wrap_document(current)
-        return _selection_fingerprint(wrapped, str(job["name"])) == job.get("fingerprint")
+        return _selection_fingerprint(wrapped, str(job["name"])) == fingerprint
     except Exception:
         return False
 
@@ -372,9 +404,10 @@ def run_command(
                         _release_busy(busy_token)
 
                 if not _invoke_main(ctx, report_failure):
-                    # Les deux AsyncCallback ont échoué : le panneau redevient
-                    # utilisable tout de suite, avec le message d'échec.
-                    report_failure()
+                    # Les deux AsyncCallback ont échoué : le message passe par
+                    # le fil principal dès qu'il est disponible.
+                    _PENDING_MAIN.append(report_failure)
+                    _release_busy(busy_token)
 
         threading.Thread(target=worker, name="agentic-office-ia", daemon=True).start()
         held = False

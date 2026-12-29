@@ -126,7 +126,8 @@ do
   fi
 done
 if [[ -z "$apparmor_profile" ]]; then
-  log "avertissement : profil AppArmor LibreOffice absent, construction poursuivie"
+  log "profil AppArmor LibreOffice absent"
+  exit 1
 elif [[ -e "$ROOTFS/etc/apparmor.d/disable/$apparmor_profile" || -L "$ROOTFS/etc/apparmor.d/disable/$apparmor_profile" ]]; then
   log "avertissement : profil AppArmor $apparmor_profile désactivé, chargement ignoré"
 elif command -v apparmor_parser >/dev/null 2>&1 || [[ -x "$ROOTFS/usr/sbin/apparmor_parser" ]] || [[ -x "$ROOTFS/sbin/apparmor_parser" ]]; then

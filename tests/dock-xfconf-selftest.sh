@@ -87,6 +87,11 @@ for id in 11 12 13 14 15 17; do
   xfconf-query -c xfce4-panel -p "/plugins/plugin-${id}" -n -t string -s launcher
   mkdir -p "$XDG_CONFIG_HOME/xfce4/panel/launcher-${id}"
 done
+for id in 11 12 13 14 15; do
+  printf '[Desktop Entry]\nType=Application\nName=Base %s\nExec=base-%s\n' "$id" "$id" \
+    >"$XDG_CONFIG_HOME/xfce4/panel/launcher-${id}/base-${id}.desktop"
+  xfconf-query -c xfce4-panel -p "/plugins/plugin-${id}/items" -n -t string -a -s "base-${id}.desktop"
+done
 xfconf-query -c xfce4-panel -p /plugins/plugin-16 -n -t string -s separator
 write_ids /panels/panel-1/plugin-ids 1 2 3 4 5 6 7 8
 write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16 17
@@ -162,7 +167,16 @@ for plugin_id in ids:
             value = line.strip()
             if value and not value.startswith("Value") and not value.startswith("["):
                 names.add(value)
+    kind = subprocess.run(
+        ["xfconf-query", "-c", "xfce4-panel", "-p", f"/plugins/plugin-{plugin_id}"],
+        text=True,
+        capture_output=True,
+    )
     launcher = panel / f"launcher-{plugin_id}"
+    if kind.returncode == 0 and kind.stdout.splitlines()[:1] == ["launcher"]:
+        desktops = list(launcher.glob("*.desktop")) if launcher.is_dir() else []
+        if not desktops:
+            raise SystemExit(f"lanceur vide encore sur le dock : {plugin_id} dans {ids}")
     if launcher.is_dir():
         for desktop in launcher.glob("*.desktop"):
             names.add(desktop.name)
@@ -465,6 +479,64 @@ if [[ "$removed_again" != "$removed" ]]; then
   echo "le second passage sans --force a modifié le dock : $removed -> $removed_again" >&2
   exit 1
 fi
+
+# Un lanceur Office retiré, dossier supprimé, ne revient pas au premier passage v2.
+slides_gone=""
+for id in $removed_again; do
+  :
+done
+# Reprendre un dock complet, puis retirer Slides et supprimer son dossier.
+write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 19 20 21 16 17
+seed_launcher 19 agentic-docs.desktop
+seed_launcher 20 agentic-sheets.desktop
+seed_launcher 21 agentic-slides.desktop
+seed_launcher 17 agentic-chat.desktop
+rm -rf "$XDG_CONFIG_HOME/xfce4/panel/launcher-21"
+write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 19 20 16 17
+rm -f "$HOME/.config/agentic-office/launchers-seen" \
+  "$HOME/.config/agentic-office/launchers-removed" \
+  "$HOME/.config/agentic-office/desktop-integrated-v2" \
+  "$HOME/.config/agentic-chat/desktop-integrated-v2"
+printf 'ok\n' >"$HOME/.config/agentic-office/desktop-integrated"
+printf 'ok\n' >"$HOME/.config/agentic-chat/desktop-integrated"
+bash "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
+bash "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
+office_removed=$(read_ids /panels/panel-2/plugin-ids)
+python3 - "$office_removed" "$XDG_CONFIG_HOME/xfce4/panel" <<'PY'
+import sys
+from pathlib import Path
+ids = sys.argv[1].split()
+panel = Path(sys.argv[2])
+for plugin_id in ids:
+    launcher = panel / f"launcher-{plugin_id}"
+    if not launcher.is_dir():
+        continue
+    for desktop in launcher.glob("*.desktop"):
+        text = desktop.read_text(encoding="utf-8", errors="replace")
+        if desktop.name == "agentic-slides.desktop" or "agentic-slides" in text:
+            raise SystemExit(f"Slides retiré a été réépinglé : {ids}")
+PY
+
+# Trace b4567bb : le séparateur absent est remis.
+seed_launcher 18 agentic-docs.desktop
+seed_launcher 20 agentic-sheets.desktop
+seed_launcher 21 agentic-slides.desktop
+seed_launcher 17 agentic-chat.desktop
+xfconf-query -c xfce4-panel -p /plugins/plugin-19 -n -t string -s launcher >/dev/null 2>&1 || true
+mkdir -p "$XDG_CONFIG_HOME/xfce4/panel/launcher-19"
+write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 18 20 21 17 19
+rm -f "$HOME/.config/agentic-chat/desktop-integrated-v2" \
+  "$HOME/.config/agentic-office/desktop-integrated-v2"
+bash "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
+bash "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
+traced=$(read_ids /panels/panel-2/plugin-ids)
+case " $traced " in
+  *" 16 "*) ;;
+  *)
+    echo "la trace b4567bb n'a pas remis le séparateur : $traced" >&2
+    exit 1
+    ;;
+esac
 
 # Un séparateur retiré avant la mise à jour ne doit pas être rattaché.
 sep_ids=()

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -126,6 +127,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
         self.connect("realize", self._center_on_primary)
         self.connect("notify::default-width", self._center_on_primary)
         self.connect("notify::default-height", self._center_on_primary)
+        self._center_tries = 0
 
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
@@ -425,12 +427,6 @@ class WelcomeWindow(Adw.ApplicationWindow):
             if monitor is None:
                 return
             geo = monitor.get_geometry()
-            width = int(self.get_width() or 0)
-            height = int(self.get_height() or 0)
-            if width < 2 or height < 2:
-                width, height = self.get_default_size()
-            x = int(geo.x + max(0, (geo.width - width) // 2))
-            y = int(geo.y + max(0, (geo.height - height) // 2))
             surface = self.get_surface()
             if surface is None:
                 return
@@ -439,13 +435,71 @@ class WelcomeWindow(Adw.ApplicationWindow):
 
             if isinstance(surface, GdkX11.X11Surface):
                 xid = int(surface.get_xid())
-                subprocess.Popen(  # noqa: S603
+                geo_out = subprocess.run(  # noqa: S603
+                    ["xdotool", "getwindowgeometry", "--shell", str(xid)],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    check=False,
+                )
+                placed = {}
+                for line in (geo_out.stdout or "").splitlines():
+                    if "=" in line:
+                        key, value = line.split("=", 1)
+                        placed[key] = value
+                width = int(placed.get("WIDTH") or self.get_width() or 0)
+                height = int(placed.get("HEIGHT") or self.get_height() or 0)
+                if width < 2 or height < 2:
+                    raise RuntimeError("taille réelle de la fenêtre indisponible")
+                frame = subprocess.run(  # noqa: S603
+                    ["xprop", "-id", str(xid), "_NET_FRAME_EXTENTS"],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    check=False,
+                )
+                left = right = top = bottom = 0
+                if "=" in (frame.stdout or ""):
+                    nums = [int(part) for part in frame.stdout.split("=", 1)[1].replace(",", " ").split() if part.strip().lstrip("-").isdigit()]
+                    if len(nums) == 4:
+                        left, right, top, bottom = nums
+                outer_w = width + left + right
+                outer_h = height + top + bottom
+                x = int(geo.x + max(0, (geo.width - outer_w) // 2))
+                y = int(geo.y + max(0, (geo.height - outer_h) // 2))
+                moved = subprocess.run(  # noqa: S603
                     ["xdotool", "windowmove", str(xid), str(x), str(y)],
                     stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    check=False,
                 )
-        except Exception:
+                if moved.returncode != 0:
+                    raise RuntimeError(moved.stderr.strip() or "windowmove a échoué")
+                geo_out = subprocess.run(  # noqa: S603
+                    ["xdotool", "getwindowgeometry", "--shell", str(xid)],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    check=False,
+                )
+                placed = {}
+                for line in (geo_out.stdout or "").splitlines():
+                    if "=" in line:
+                        key, value = line.split("=", 1)
+                        placed[key] = value
+                if placed and (abs(int(placed.get("X", x)) - x) > 2 or abs(int(placed.get("Y", y)) - y) > 2):
+                    raise RuntimeError("la fenêtre n'est pas encore centrée")
+        except Exception as exc:
+            self._center_tries += 1
+            print(f"agentic-welcome: centrage impossible ({exc})", file=sys.stderr)
+            if self._center_tries < 5:
+                GLib.timeout_add(150, self._center_retry)
             return
+
+    def _center_retry(self) -> bool:
+        self._center_on_primary()
+        return False
 
     def _set_testing(self, active: bool) -> None:
         self._testing = active

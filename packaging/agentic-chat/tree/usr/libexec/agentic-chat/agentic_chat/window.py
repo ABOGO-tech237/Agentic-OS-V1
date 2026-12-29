@@ -14,6 +14,7 @@ gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
+from .capture import CaptureJob
 from .controllers import AUTONOMY_LABELS, AUTONOMY_LEVELS, ConversationController, SettingsController
 from .errors import ChatError
 from .markdown import split_blocks
@@ -37,6 +38,7 @@ class ChatWindow(Adw.ApplicationWindow):
         self.conversations = conversations
         self.settings = settings
         self._busy = False
+        self._capture: CaptureJob | None = None
 
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
@@ -159,6 +161,13 @@ class ChatWindow(Adw.ApplicationWindow):
         attach_btn.connect("clicked", self._on_attach)
         shot_btn = Gtk.Button(label="Capture")
         shot_btn.connect("clicked", self._on_screenshot)
+        self.shot_btn = shot_btn
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self._on_input_key)
+        self.input.add_controller(keys)
+        window_keys = Gtk.EventControllerKey()
+        window_keys.connect("key-pressed", self._on_window_key)
+        self.add_controller(window_keys)
         send_btn = Gtk.Button(label="Envoyer")
         send_btn.add_css_class("accent")
         send_btn.connect("clicked", self._on_send)
@@ -204,7 +213,6 @@ class ChatWindow(Adw.ApplicationWindow):
                 self.conversations.open(self.conversations.current_id)
             else:
                 self.conversations.refresh_journal()
-            self.show_error("")
         except ChatError as exc:
             self.show_error(exc.message)
         self._render_sidebar()
@@ -465,10 +473,43 @@ class ChatWindow(Adw.ApplicationWindow):
         start, end = buf.get_bounds()
         return buf.get_text(start, end, True)
 
+    def _on_input_key(
+        self,
+        _controller: Gtk.EventControllerKey,
+        keyval: int,
+        _keycode: int,
+        state: Gdk.ModifierType,
+    ) -> bool:
+        if keyval not in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            return False
+        if state & Gdk.ModifierType.SHIFT_MASK:
+            return False
+        self._on_send()
+        return True
+
+    def _on_window_key(
+        self,
+        _controller: Gtk.EventControllerKey,
+        keyval: int,
+        _keycode: int,
+        _state: Gdk.ModifierType,
+    ) -> bool:
+        if keyval == Gdk.KEY_Escape and self._capture is not None:
+            self._capture.cancel()
+            return True
+        return False
+
     def _on_send(self, *_args: object) -> None:
         if self._busy:
+            self.show_error("Un envoi est déjà en cours.")
+            return
+        if self._capture is not None:
+            self.show_error("La capture d'écran est encore en cours.")
             return
         text = self._input_text()
+        if not text.strip() and not self.conversations.attachments:
+            self.show_error("Écrivez un message ou joignez un fichier.")
+            return
         self._busy = True
         self.send_btn.set_sensitive(False)
         self.show_error("")
@@ -488,11 +529,14 @@ class ChatWindow(Adw.ApplicationWindow):
     def _after_send(self, error: str) -> bool:
         self._busy = False
         self.send_btn.set_sensitive(True)
+        if not error:
+            self.input.get_buffer().set_text("")
+            self.show_error("")
+        self.refresh_all()
         if error:
             self.show_error(error)
-        else:
-            self.input.get_buffer().set_text("")
-        self.refresh_all()
+        elif not self.conversations.messages:
+            self.show_error("Le message n'a pas été enregistré. Réessayez.")
         return False
 
     def _on_attach(self, *_args: object) -> None:
@@ -516,27 +560,44 @@ class ChatWindow(Adw.ApplicationWindow):
         self._render_journal()
 
     def _on_screenshot(self, *_args: object) -> None:
+        if self._capture is not None:
+            self._capture.cancel()
+            return
         dest = Path(GLib.get_tmp_dir()) / "agentic-chat-capture.png"
-        commands = [
-            ["xfce4-screenshooter", "-r", "-s", str(dest)],
-            ["gnome-screenshot", "-a", "-f", str(dest)],
-            ["import", str(dest)],
-        ]
-        last_error = "Aucun outil de capture n'est disponible."
-        for cmd in commands:
+        job = CaptureJob(dest)
+        self._capture = job
+        self.shot_btn.set_label("Annuler")
+        self.show_error("")
+
+        def worker() -> None:
+            error = ""
+            path: Path | None = None
             try:
-                proc = Gio.Subprocess.new(cmd, Gio.SubprocessFlags.NONE)
-                proc.wait(None)
-                if dest.is_file() and dest.stat().st_size > 0:
-                    self.conversations.attach_path(dest)
-                    self.show_error("")
-                    self._render_journal()
-                    return
-            except GLib.Error as exc:
-                last_error = str(exc)
-        self.show_error(
-            "La capture d'écran a échoué. Installez xfce4-screenshooter. " + last_error
-        )
+                path = job.run()
+            except ChatError as exc:
+                error = exc.message
+            except Exception as exc:  # noqa: BLE001
+                error = "La capture d'écran a échoué. " + str(exc)
+            GLib.idle_add(self._after_capture, path, error)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _after_capture(self, path: Path | None, error: str) -> bool:
+        self._capture = None
+        self.shot_btn.set_label("Capture")
+        if error:
+            self.show_error(error)
+            return False
+        if path is None:
+            self.show_error("La capture d'écran a échoué.")
+            return False
+        try:
+            self.conversations.attach_path(path)
+            self.show_error("")
+        except ChatError as exc:
+            self.show_error(exc.message)
+        self._render_journal()
+        return False
 
     def _on_settings(self, *_args: object) -> None:
         win = SettingsWindow(self, self.settings)

@@ -36,6 +36,22 @@ class ComputerUseWindowTests(unittest.TestCase):
         self.assertEqual(classify({"type": "key", "keys": "alt+F3"}), "destructive")
         self.assertEqual(classify({"type": "key", "keys": "Alt_L+F3"}), "destructive")
 
+    def test_active_window_wins_and_multiple_candidates_are_sensitive(self) -> None:
+        tree = {
+            "role": "desktop",
+            "name": "bureau",
+            "children": [
+                {"role": "frame", "name": "Notes", "class": "mousepad", "active": True, "children": []},
+                {"role": "frame", "name": "Liste des applications", "class": "xfce4-appfinder", "focused": True, "children": []},
+            ],
+        }
+        self.assertEqual(focused_window_name(tree), "Notes mousepad")
+        tree["children"][1]["active"] = True
+        self.assertTrue(sensitive_context({"type": "key", "keys": "a"}, tree))
+        self.assertTrue(sensitive_context({"type": "focus_window", "name": "Term"}, tree))
+        self.assertTrue(sensitive_context({"type": "focus_window", "window_id": "42"}, tree))
+        self.assertTrue(sensitive_context({"type": "focus_window"}, tree))
+
     def test_unknown_window_is_sensitive_and_parent_is_used(self) -> None:
         unknown = {"role": "desktop", "name": "bureau", "children": []}
         self.assertTrue(sensitive_context({"type": "key", "keys": "a"}, unknown))
@@ -79,6 +95,75 @@ class OfficeRuntimeTests(unittest.TestCase):
         self.assertTrue(runtime._BUSY.locked())
         runtime._release_busy(second)
         self.assertFalse(runtime._BUSY.locked())
+
+    def test_duplicate_writer_ranges_are_distinguished(self) -> None:
+        from agentic_office.runtime import _writer_range_unchanged
+
+        class Text:
+            def __init__(self) -> None:
+                self.body = "aaa BBB ccc BBB ddd"
+
+            def createTextCursorByRange(self, rng: "Range") -> "Range":
+                return Range(self, rng.start, rng.end)
+
+            def compareRegionStarts(self, left: "Range", right: "Range") -> int:
+                return (left.start > right.start) - (left.start < right.start)
+
+            def compareRegionEnds(self, left: "Range", right: "Range") -> int:
+                return (left.end > right.end) - (left.end < right.end)
+
+        class Range:
+            def __init__(self, text: Text, start: int, end: int) -> None:
+                self._text = text
+                self.start = start
+                self.end = end
+
+            def getText(self) -> Text:
+                return self._text
+
+            def getString(self) -> str:
+                return self._text.body[self.start:self.end]
+
+        class Selection:
+            def __init__(self, rng: Range) -> None:
+                self.rng = rng
+
+            def getCount(self) -> int:
+                return 1
+
+            def getByIndex(self, _index: int) -> Range:
+                return self.rng
+
+        class Controller:
+            def __init__(self, rng: Range) -> None:
+                self.rng = rng
+
+            def getSelection(self) -> Selection:
+                return Selection(self.rng)
+
+            def getViewCursor(self) -> Range:
+                return self.rng
+
+        class Raw:
+            def __init__(self, rng: Range) -> None:
+                self.rng = rng
+
+            def getCurrentController(self) -> Controller:
+                return Controller(self.rng)
+
+        text = Text()
+        first = Range(text, 4, 7)
+        second = Range(text, 12, 15)
+        self.assertEqual(first.getString(), "BBB")
+        self.assertEqual(second.getString(), "BBB")
+        origin = text.createTextCursorByRange(first)
+        fingerprint = ("docs", "BBB", id(text), origin)
+        self.assertTrue(_writer_range_unchanged(Raw(first), fingerprint))
+        self.assertFalse(_writer_range_unchanged(Raw(second), fingerprint))
+        header = Text()
+        header.body = "BBB"
+        header_range = Range(header, 0, 3)
+        self.assertFalse(_writer_range_unchanged(Raw(header_range), fingerprint))
 
     def test_writer_and_calc_fingerprints_include_range_and_sheet(self) -> None:
         writer = WriterDoc(text="abc def", selection="def")
@@ -203,7 +288,7 @@ class PackagingTests(unittest.TestCase):
         self.assertIn("libreoffice-soffice.bin", invalid.stdout + invalid.stderr)
 
         missing = run_case(None, True)
-        self.assertEqual(missing.returncode, 0, missing.stdout + missing.stderr)
+        self.assertNotEqual(missing.returncode, 0)
         self.assertIn("absent", missing.stdout + missing.stderr)
         self.assertEqual(missing.parser_log, "")
 

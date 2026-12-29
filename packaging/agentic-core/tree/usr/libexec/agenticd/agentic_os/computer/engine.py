@@ -117,14 +117,46 @@ def active_x11_window() -> dict[str, str]:
     name = _run_x11(["xdotool", "getwindowname", window_id])
     klass = _run_x11(["xdotool", "getwindowclassname", window_id])
     if not klass:
+        listing = _run_x11(["wmctrl", "-lx"])
+        try:
+            wanted = hex(int(window_id))
+        except ValueError:
+            wanted = ""
+        for line in listing.splitlines():
+            parts = line.split(None, 4)
+            if len(parts) >= 3 and wanted and parts[0].lower() == wanted.lower():
+                klass = parts[2]
+                if not name and len(parts) == 5:
+                    name = parts[4]
+                break
+    if not klass:
         raw = _run_x11(["xprop", "-id", window_id, "WM_CLASS"])
         if "=" in raw:
             klass = raw.split("=", 1)[1].replace('"', " ").strip()
     return {"id": window_id, "name": name, "class": klass}
 
 
+def candidate_windows(tree: dict[str, Any]) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    for node in _walk(tree):
+        if _is_window(node):
+            found.append(node)
+    return found
+
+
 def focused_window_name(tree: dict[str, Any]) -> str:
     """Nom de la fenêtre parente active, même si l'enfant focalisé n'a pas de titre."""
+    candidates = candidate_windows(tree)
+    active_nodes = [node for node in candidates if node.get("active")]
+    if len(active_nodes) > 1:
+        return ""
+    if len(active_nodes) == 1:
+        node = active_nodes[0]
+        label = str(node.get("name") or "").strip()
+        klass = str(node.get("class") or "").strip()
+        combined = " ".join(part for part in (label, klass) if part)
+        if combined:
+            return combined
     active = active_x11_window()
     if active.get("name") or active.get("class"):
         return " ".join(part for part in (active.get("name"), active.get("class")) if part)
@@ -259,10 +291,40 @@ def sensitive_context(action: dict[str, Any], tree: dict[str, Any]) -> bool:
     kind = str(action.get("type") or "")
     title = str(action.get("title") or "")
     if kind == "focus_window":
-        return bool(title and SENSITIVE_WINDOW_RE.search(title))
+        target = " ".join(
+            str(action.get(key) or "")
+            for key in ("title", "name", "window_id")
+        ).strip()
+        if not target:
+            return True
+        if SENSITIVE_WINDOW_RE.search(target):
+            return True
+        wanted = str(action.get("title") or action.get("name") or "").strip().lower()
+        wid = str(action.get("window_id") or "").strip()
+        matches = 0
+        for node in candidate_windows(tree):
+            label = str(node.get("name") or "")
+            klass = str(node.get("class") or "")
+            node_id = str(node.get("id") or node.get("window_id") or "")
+            blob = f"{label} {klass}".strip()
+            hit = False
+            if wid and node_id and wid == node_id:
+                hit = True
+            elif wanted and (wanted == label.lower() or wanted in label.lower() or label.lower() in wanted):
+                hit = True
+            if hit:
+                matches += 1
+                if SENSITIVE_WINDOW_RE.search(blob):
+                    return True
+        if matches != 1:
+            return True
+        return False
     if kind not in {"click", "double_click", "type", "key", "right_click"}:
         return False
     if windows_disagree(tree):
+        return True
+    active_nodes = [node for node in candidate_windows(tree) if node.get("active")]
+    if len(active_nodes) > 1:
         return True
     name = focused_window_name(tree)
     active = active_x11_window()

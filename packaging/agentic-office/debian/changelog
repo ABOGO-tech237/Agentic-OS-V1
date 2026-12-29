@@ -1,3 +1,12 @@
+agentic-office (2.5.7) resolute; urgency=medium
+
+  * Au premier passage v2, les lanceurs Office déjà proposés sont
+    marqués vus sans être réépinglés. La plage Writer est comparée
+    exactement, y compris quand le même texte apparaît deux fois.
+  * La construction échoue si le profil AppArmor LibreOffice est absent.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 18:30:00 +0000
+
 agentic-office (2.5.6) resolute; urgency=medium
 
   * AppArmor : le profil Ubuntu libreoffice-soffice.bin est chargé,

@@ -3,7 +3,7 @@
   xmlns="http://openoffice.org/extensions/description/2006"
   xmlns:xlink="http://www.w3.org/1999/xlink">
   <identifier value="org.agentic.office"/>
-  <version value="2.5.6"/>
+  <version value="2.5.7"/>
   <display-name>
     <name lang="fr">Agentic IA</name>
     <name lang="en">Agentic IA</name>

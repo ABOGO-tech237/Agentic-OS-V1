@@ -285,6 +285,22 @@ def _active_window_class() -> str:
         klass = (named.stdout or "").strip()
         if named.returncode == 0 and klass:
             return klass[:MAX_TEXT]
+        listed = subprocess.run(  # noqa: S603
+            ["wmctrl", "-lx"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+        if listed.returncode == 0:
+            try:
+                wanted = hex(int(window_id))
+            except ValueError:
+                wanted = ""
+            for line in (listed.stdout or "").splitlines():
+                parts = line.split(None, 4)
+                if len(parts) >= 3 and wanted and parts[0].lower() == wanted.lower():
+                    return parts[2][:MAX_TEXT]
         prop = subprocess.run(  # noqa: S603
             ["xprop", "-id", window_id, "WM_CLASS"],
             check=False,
