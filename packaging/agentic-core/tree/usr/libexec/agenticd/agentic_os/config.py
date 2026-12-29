@@ -101,9 +101,17 @@ def validate(data: dict[str, Any]) -> dict[str, Any]:
     if port < 1 or port > 65535:
         raise AgenticError("Port loopback refusé.", code="config", status=500)
     providers = data.get("providers") or {}
+    if not isinstance(providers, dict):
+        raise AgenticError("La table des fournisseurs est invalide.", code="config", status=500)
     if not providers:
         raise AgenticError("Aucun fournisseur n'est configuré.", code="config", status=500)
     for name, spec in providers.items():
+        if not isinstance(spec, dict):
+            raise AgenticError(
+                f"Le fournisseur {name} est invalide.",
+                code="config",
+                status=500,
+            )
         adapter = spec.get("adapter")
         if adapter not in ADAPTERS:
             raise AgenticError(
@@ -245,7 +253,7 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
             overlay = load_toml(user)
             merged = merge(data, overlay)
             return validate(merged)
-        except (AgenticError, TypeError, ValueError) as exc:
+        except (AgenticError, AttributeError, TypeError, ValueError) as exc:
             sys.stderr.write(
                 "agenticd: overlay utilisateur invalide, "
                 f"repli sur la configuration système ({type(exc).__name__}: {exc})\n"

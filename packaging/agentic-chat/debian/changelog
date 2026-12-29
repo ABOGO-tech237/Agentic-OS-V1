@@ -1,3 +1,9 @@
+agentic-chat (2.4.4) resolute; urgency=medium
+
+  * Dock : les greffons de panel-1 ne sont plus rattachés au dock.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 15:00:00 +0000
+
 agentic-chat (2.4.3) resolute; urgency=medium
 
   * Dock : le lanceur Agentic Chat (∞) reste en dernier après réparation.

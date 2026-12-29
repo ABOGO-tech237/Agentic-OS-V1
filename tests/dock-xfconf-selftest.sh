@@ -238,6 +238,14 @@ case " $panel2_after_foreign " in
     exit 1
     ;;
 esac
+# Les greffons 2 et 3 de panel-1 ne doivent pas apparaître sur le dock.
+case " $panel2_after_foreign " in
+  *" 2 "*|*" 3 "*)
+    echo "panel-2 a reçu un greffon de panel-1 : $panel2_after_foreign" >&2
+    exit 1
+    ;;
+esac
+command -v xfce4-panel | grep -q "$WORKDIR/bin/xfce4-panel"
 
 # Mise à niveau depuis bdeb10f : marqueur déjà posé, lanceurs après le séparateur.
 write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16 18 19 20 17

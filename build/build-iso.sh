@@ -282,9 +282,9 @@ ln -sfn /etc/systemd/system/agentic-os-autostart-journal.service \
 log "couche Emperor, paquets et durcissement"
 bash "$SCRIPT_DIR/chroot-customize.sh" "$ROOTFS" "$WORK/debs"
 bash "$SCRIPT_DIR/install-lotc.sh" "$ROOTFS" "$WORK/debs-ia/emperor-ia_0.3.0_all.deb"
-bash "$SCRIPT_DIR/install-v21.sh" "$ROOTFS" "$WORK/debs-v21/agentic-core_2.3.4_all.deb"
-bash "$SCRIPT_DIR/install-v22.sh" "$ROOTFS" "$WORK/debs-v22/agentic-chat_2.4.3_all.deb"
-bash "$SCRIPT_DIR/install-v24.sh" "$ROOTFS" "$WORK/debs-v24/agentic-office_2.5.3_all.deb"
+bash "$SCRIPT_DIR/install-v21.sh" "$ROOTFS" "$WORK/debs-v21/agentic-core_2.3.5_all.deb"
+bash "$SCRIPT_DIR/install-v22.sh" "$ROOTFS" "$WORK/debs-v22/agentic-chat_2.4.4_all.deb"
+bash "$SCRIPT_DIR/install-v24.sh" "$ROOTFS" "$WORK/debs-v24/agentic-office_2.5.4_all.deb"
 bash "$SCRIPT_DIR/install-v25.sh" "$ROOTFS" "$WORK/debs-v25/agentic-welcome_2.6.0_all.deb"
 if [[ "$RELEASE_MODELS" == "1" ]]; then
   export AGENTIC_RELEASE_MODEL_CACHE=1

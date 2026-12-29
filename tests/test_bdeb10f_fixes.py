@@ -159,6 +159,7 @@ class OverlayAndApprovalTests(unittest.TestCase):
             "toml": "[[[not toml",
             "provider": '[roles.office]\nlocal = ["inexistant"]\n',
             "empty": "[roles.office]\nlocal = []\n",
+            "providers": 'providers = "oops"\n',
         }
         for name, blob in cases.items():
             with self.subTest(name=name):

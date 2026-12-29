@@ -40,6 +40,6 @@ Si le daemon est indisponible ou si une clé API manque, le message est en fran�
 
 ## Paquet
 
-`agentic-office` 2.5.3, Architecture all, GPL-3. Dépendances : `libreoffice-gtk3`, `libreoffice-style-colibre`, `libreoffice-writer`, `libreoffice-calc`, `libreoffice-impress`, `libreoffice-l10n-fr`, `python3-uno`, `fonts-crosextra-carlito`, `fonts-crosextra-caladea`, `fonts-liberation`. Ni Snap ni Flatpak.
+`agentic-office` 2.5.4, Architecture all, GPL-3. Dépendances : `libreoffice-gtk3`, `libreoffice-style-colibre`, `libreoffice-writer`, `libreoffice-calc`, `libreoffice-impress`, `libreoffice-l10n-fr`, `python3-uno`, `fonts-crosextra-carlito`, `fonts-crosextra-caladea`, `fonts-liberation`. Ni Snap ni Flatpak.
 
 Les tests `tests/agentic-office-selftest.sh` tournent dans `security-checks.yml`.

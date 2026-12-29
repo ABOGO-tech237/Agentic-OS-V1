@@ -26,7 +26,12 @@ INSTALL = REPO / "build/install-v24.sh"
 sys.path.insert(0, str(CORE))
 sys.path.insert(0, str(OFFICE))
 
-from agentic_os.computer.autonomy import SENSITIVE_WINDOW_RE, classify  # noqa: E402
+from agentic_os.computer.autonomy import (  # noqa: E402
+    AutonomyController,
+    SENSITIVE_WINDOW_RE,
+    classify,
+    normalize_action,
+)
 from agentic_office.document import WriterDoc  # noqa: E402
 from agentic_office.errors import OfficeError  # noqa: E402
 from agentic_office.panel_state import busy_controls  # noqa: E402
@@ -176,6 +181,19 @@ class RuntimeTests(unittest.TestCase):
             runtime.ask_text = original_ask
         self.assertNotIn("Génération en cours…", self.status)
 
+    def test_failed_async_callback_does_not_apply_off_main_thread(self) -> None:
+        runtime._invoke_main = self._orig["_invoke_main"]
+
+        class Bridge:
+            def complete(self, prompt: str, system: str = "") -> str:
+                return "CORRIGE"
+
+        runtime.DaemonBridge = Bridge  # type: ignore[assignment]
+        runtime.run_command(object(), "docs.proofread", on_status=self.status.append)
+        self._wait_idle()
+        self.assertEqual(self.doc.text, "aaa BBB ccc")
+        self.assertTrue(self.errors)
+
 
 class ComputerUseTests(unittest.TestCase):
     def test_system_keys_paste_and_sensitive_windows(self) -> None:
@@ -184,6 +202,13 @@ class ComputerUseTests(unittest.TestCase):
         for keys in ("ctrl+alt+t", "alt+F2", "super+t", "super+d", "alt+Tab"):
             self.assertEqual(classify({"type": "key", "keys": keys}), "destructive")
         self.assertEqual(classify({"type": "key", "keys": "ctrl+shift+Insert"}), "sensitive")
+        for keys in ("ctrl+c", "ctrl+x", "ctrl+Insert"):
+            self.assertEqual(classify({"type": "key", "keys": keys}), "sensitive")
+            decision = AutonomyController("assiste").decide(
+                normalize_action({"type": "key", "keys": keys}), 1
+            )
+            self.assertFalse(decision["execute"])
+            self.assertTrue(decision["approval"])
         for title in ("xfce4-appfinder", "Whisker Menu", "Exécuter une commande"):
             self.assertTrue(SENSITIVE_WINDOW_RE.search(title), title)
         self.assertEqual(

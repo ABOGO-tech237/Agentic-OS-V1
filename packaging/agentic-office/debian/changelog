@@ -1,3 +1,9 @@
+agentic-office (2.5.4) resolute; urgency=medium
+
+  * Dock : les greffons de panel-1 ne sont plus rattachés au dock.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 15:00:00 +0000
+
 agentic-office (2.5.3) resolute; urgency=medium
 
   * Dock : réparation v2, lanceurs Office avant le séparateur, ∞ en dernier.

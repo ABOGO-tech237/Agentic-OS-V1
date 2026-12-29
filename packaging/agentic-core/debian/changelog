@@ -1,3 +1,10 @@
+agentic-core (2.3.5) resolute; urgency=medium
+
+  * Computer Use : ctrl+c, ctrl+x et ctrl+Insert demandent une validation.
+    Un overlay dont providers n'est pas une table est journalisé et ignoré.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 15:00:00 +0000
+
 agentic-core (2.3.4) resolute; urgency=medium
 
   * Computer Use : raccourcis système, fenêtres Exécuter et collage

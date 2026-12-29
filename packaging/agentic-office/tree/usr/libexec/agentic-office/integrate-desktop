@@ -125,7 +125,7 @@ plugin_type() {
 
 other_panel_ids() {
   local panel
-  for panel in $(xfconf-query -c xfce4-panel -p /panels -l 2>/dev/null | sed -n 's#^/panels/\(panel-[0-9][0-9]*\)/.*#\1#p' | sort -u); do
+  for panel in $(xfconf-query -c xfce4-panel -p /panels -l 2>/dev/null | sed -n 's#^/panels/\(panel-[0-9]*\)/.*#\1#p' | sort -u); do
     [[ "$panel" == "$1" ]] && continue
     xfconf-query -c xfce4-panel -p "/panels/${panel}/plugin-ids" 2>/dev/null | awk '/^[0-9]+$/ {print $1}'
   done
@@ -309,7 +309,8 @@ restore_orphan_launchers() {
           break
         fi
       done
-      if [[ "$seen_pid" -eq 0 ]] && xfconf-query -c xfce4-panel -p "/plugins/plugin-${pid}" >/dev/null 2>&1; then
+      # Ne rattache que des lanceurs du dock, jamais un greffon de panel-1.
+      if [[ "$seen_pid" -eq 0 && -d "$PANEL_DIR/launcher-${pid}" ]] && xfconf-query -c xfce4-panel -p "/plugins/plugin-${pid}" >/dev/null 2>&1; then
         ids+=("$pid")
       fi
     done

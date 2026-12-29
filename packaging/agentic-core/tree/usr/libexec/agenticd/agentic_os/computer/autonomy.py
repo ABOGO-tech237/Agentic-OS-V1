@@ -42,6 +42,9 @@ PASTE_KEYS = {
     "ctrl+shift+v",
     "shift+insert",
     "ctrl+shift+insert",
+    "ctrl+c",
+    "ctrl+x",
+    "ctrl+insert",
 }
 MOD_ORDER = ("ctrl", "alt", "shift", "super")
 MOD_ALIASES = {
