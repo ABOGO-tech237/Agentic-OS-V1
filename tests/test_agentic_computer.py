@@ -52,6 +52,8 @@ TREE = {
         {
             "role": "frame",
             "name": "Connexion",
+            "active": True,
+            "focused": True,
             "bbox": [40, 40, 320, 200],
             "children": [
                 {

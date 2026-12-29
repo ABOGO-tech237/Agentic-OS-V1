@@ -320,8 +320,8 @@ class OfficeRuntimeTests(unittest.TestCase):
     def test_apparmor_and_indicator_strings(self) -> None:
         postinst = (REPO / "packaging/agentic-office/debian/postinst").read_text(encoding="utf-8")
         self.assertIn("/etc/apparmor.d/local/libreoffice-soffice", postinst)
-        self.assertIn("libreoffice-soffice.bin", postinst)
-        self.assertNotIn("usr.lib.libreoffice.program.soffice.bin >/dev/null", postinst)
+        self.assertIn("/etc/apparmor.d/libreoffice-soffice", postinst)
+        self.assertNotIn("usr.lib.libreoffice.program.soffice.bin", postinst)
         indicator = (
             REPO / "packaging/agentic-core/tree/usr/libexec/agenticd/cu-indicator.py"
         ).read_text(encoding="utf-8")

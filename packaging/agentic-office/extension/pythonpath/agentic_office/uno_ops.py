@@ -122,6 +122,7 @@ class UnoCalcDoc(CalcDoc):
         super().__init__()
         self.doc = doc
         self.undo = UnoUndo(doc)
+        self.sheet_name = ""
         self._sync()
 
     def _sheet(self) -> Any:
@@ -129,6 +130,7 @@ class UnoCalcDoc(CalcDoc):
 
     def _sync(self) -> None:
         try:
+            self.sheet_name = str(self._sheet().getName() or "")
             selection = self.doc.getCurrentController().getSelection()
             addr = selection.getRangeAddress()
             self.selection = _col_row(addr.StartColumn, addr.StartRow)

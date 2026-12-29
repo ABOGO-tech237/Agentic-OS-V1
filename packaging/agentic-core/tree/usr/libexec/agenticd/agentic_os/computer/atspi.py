@@ -65,6 +65,8 @@ def parse_node(raw: Any, depth: int = 0, counter: list[int] | None = None) -> di
         "bbox": _bbox(raw.get("bbox") or raw.get("extents") or raw.get("bounds")),
         "password": password,
         "focused": bool(raw.get("focused")),
+        "active": bool(raw.get("active")),
+        "class": str(raw.get("class") or raw.get("wm_class") or "")[:MAX_TEXT],
         "children": [],
     }
     if depth >= MAX_DEPTH or counter[0] >= MAX_NODES:
@@ -213,10 +215,14 @@ def collect_live(max_nodes: int = MAX_NODES) -> dict[str, Any]:
         if password:
             name = "[champ masqué]"
         focused = False
+        active = False
         try:
-            focused = bool(accessible.get_state_set().contains(Atspi.StateType.FOCUSED))
+            states = accessible.get_state_set()
+            focused = bool(states.contains(Atspi.StateType.FOCUSED))
+            active = bool(states.contains(Atspi.StateType.ACTIVE))
         except Exception:
             focused = False
+            active = False
         node = {
             "role": role,
             "name": name,
@@ -224,6 +230,7 @@ def collect_live(max_nodes: int = MAX_NODES) -> dict[str, Any]:
             "bbox": _safe_extents(accessible),
             "password": password,
             "focused": focused,
+            "active": active,
             "children": [],
         }
         if depth >= MAX_DEPTH or counter[0] >= max_nodes:

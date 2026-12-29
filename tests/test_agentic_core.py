@@ -817,6 +817,9 @@ class BlockingReviewTests(unittest.TestCase):
         )
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
+        trap = HTTPServer(("127.0.0.1", 8090), Handler)
+        trap_thread = threading.Thread(target=trap.serve_forever, daemon=True)
+        trap_thread.start()
         try:
             sys.path.insert(0, str(REPO / "packaging/agentic-chat/tree/usr/libexec/agentic-chat"))
             sys.path.insert(0, str(REPO / "packaging/agentic-welcome/tree/usr/libexec/agentic-welcome"))
@@ -840,6 +843,7 @@ class BlockingReviewTests(unittest.TestCase):
                     call()
             self.assertEqual(seen, [])
         finally:
+            trap.shutdown()
             server.shutdown()
             env.__exit__(None, None, None)
             tmp.cleanup()

@@ -162,6 +162,7 @@ class ChatWindow(Adw.ApplicationWindow):
         send_btn = Gtk.Button(label="Envoyer")
         send_btn.add_css_class("accent")
         send_btn.connect("clicked", self._on_send)
+        self.send_btn = send_btn
         buttons.append(attach_btn)
         buttons.append(shot_btn)
         buttons.append(send_btn)
@@ -469,6 +470,7 @@ class ChatWindow(Adw.ApplicationWindow):
             return
         text = self._input_text()
         self._busy = True
+        self.send_btn.set_sensitive(False)
         self.show_error("")
 
         def worker() -> None:
@@ -477,12 +479,15 @@ class ChatWindow(Adw.ApplicationWindow):
                 self.conversations.send(text)
             except ChatError as exc:
                 error = exc.message
+            except Exception as exc:  # noqa: BLE001
+                error = str(exc)
             GLib.idle_add(self._after_send, error)
 
         threading.Thread(target=worker, daemon=True).start()
 
     def _after_send(self, error: str) -> bool:
         self._busy = False
+        self.send_btn.set_sensitive(True)
         if error:
             self.show_error(error)
         else:

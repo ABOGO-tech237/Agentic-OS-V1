@@ -29,17 +29,25 @@ if [ "$1" = "configure" ]; then
     # L'ancien nom reste en place pour les images qui l'auraient déjà reçu.
     install -m 644 /usr/share/agentic-office/apparmor-local-soffice \
       /etc/apparmor.d/local/libreoffice-soffice
-    if [ ! -f /etc/apparmor.d/local/usr.lib.libreoffice.program.soffice.bin ]; then
-      install -m 644 /usr/share/agentic-office/apparmor-local-soffice \
-        /etc/apparmor.d/local/usr.lib.libreoffice.program.soffice.bin
+    parser=""
+    if [ -x /usr/sbin/apparmor_parser ]; then
+      parser=/usr/sbin/apparmor_parser
+    elif [ -x /sbin/apparmor_parser ]; then
+      parser=/sbin/apparmor_parser
     fi
-    if command -v apparmor_parser >/dev/null 2>&1; then
-      if [ -f /etc/apparmor.d/libreoffice-soffice.bin ]; then
-        apparmor_parser -r /etc/apparmor.d/libreoffice-soffice.bin >/dev/null 2>&1 || true
-      elif [ -f /etc/apparmor.d/libreoffice-soffice ]; then
-        apparmor_parser -r /etc/apparmor.d/libreoffice-soffice >/dev/null 2>&1 || true
+    if [ -n "$parser" ] && [ -f /etc/apparmor.d/libreoffice-soffice ]; then
+      # Compile et met le profil en cache. Le chargement noyau est rejoué au boot
+      # par agentic-office-apparmor.service : le chroot n'a pas securityfs.
+      if ! "$parser" -Q /etc/apparmor.d/libreoffice-soffice >/dev/null 2>&1; then
+        echo "agentic-office: le profil libreoffice-soffice ne compile pas" >&2
       fi
+      "$parser" -r -W /etc/apparmor.d/libreoffice-soffice >/dev/null 2>&1 || true
     fi
+  fi
+  if [ -d /etc/systemd/system/multi-user.target.wants ] \
+    && [ -f /usr/lib/systemd/system/agentic-office-apparmor.service ]; then
+    ln -sfn /usr/lib/systemd/system/agentic-office-apparmor.service \
+      /etc/systemd/system/multi-user.target.wants/agentic-office-apparmor.service
   fi
 fi
 

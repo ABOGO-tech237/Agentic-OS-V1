@@ -140,6 +140,12 @@ button.suggested-action:hover {
   color: #141418;
 }
 
+button.accent:disabled,
+button.suggested-action:disabled {
+  background-color: #2A2A33;
+  color: #9A9AA3;
+}
+
 button.deny {
   background-color: #2A2A33;
   color: #ECECF1;

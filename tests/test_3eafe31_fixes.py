@@ -191,6 +191,10 @@ class RuntimeTests(unittest.TestCase):
         runtime.DaemonBridge = Bridge  # type: ignore[assignment]
         runtime.run_command(object(), "docs.proofread", on_status=self.status.append)
         self._wait_idle()
+        pending = list(runtime._PENDING_MAIN)
+        runtime._PENDING_MAIN.clear()
+        for callback in pending:
+            callback()
         self.assertEqual(self.doc.text, "aaa BBB ccc")
         self.assertTrue(self.errors)
 

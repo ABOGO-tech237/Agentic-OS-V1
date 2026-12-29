@@ -77,6 +77,7 @@ class CalcDoc:
     cells: dict[str, str] = field(default_factory=dict)
     selection: str = "A1"
     selected_formula: str = ""
+    sheet_name: str = "Feuille1"
     range_values: list[list[str]] = field(default_factory=list)
     undo: MemoryUndo = field(default_factory=MemoryUndo)
 

@@ -65,13 +65,26 @@ def main() -> int:
 
     def place() -> None:
         display_w = 1920
-        if screen is not None:
+        origin_x = 0
+        origin_y = 0
+        display = Gdk.Display.get_default()
+        monitor = None
+        if display is not None:
+            monitor = display.get_primary_monitor()
+            if monitor is None and display.get_n_monitors() > 0:
+                monitor = display.get_monitor(0)
+        if monitor is not None:
+            geo = monitor.get_geometry()
+            origin_x = int(geo.x)
+            origin_y = int(geo.y)
+            display_w = int(geo.width or 1920)
+        elif screen is not None:
             display_w = int(screen.get_width() or 1920)
         width, height = win.get_size()
         if width < 100:
             width = 460
-        x = max(0, (display_w - width) // 2)
-        y = 40
+        x = origin_x + max(0, (display_w - width) // 2)
+        y = origin_y + 40
         win.move(x, y)
 
     def tick() -> bool:

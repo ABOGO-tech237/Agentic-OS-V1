@@ -6,6 +6,12 @@
 set -euo pipefail
 ROOT=${1:-/}
 ROOT=${ROOT%/}
+# Une session utilisateur ne doit pas écrire dans /etc : xfconf y refuse
+# ensuite xsettings.xml (Permission non accordée).
+if [[ "$ROOT" == "/" && "$(id -u)" -ne 0 ]]; then
+  echo "apply-pinto-theme: session utilisateur, /etc n'est pas modifié" >&2
+  exit 0
+fi
 
 # Mode tolérant (AGENTIC_THEME_TOLERANT=1, postinst d'emperor-themes) : un
 # fichier de configuration qui est un dossier, ou un XML xfconf illisible (XML

@@ -51,6 +51,7 @@ chmod 755 "$WORKDIR/bin/xfce4-panel"
 export PATH="$WORKDIR/bin:$PATH"
 export AGENTIC_PANEL_LOG="$WORKDIR/panel.log"
 export AGENTIC_OFFICE_INTEGRATE="$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
+export AGENTIC_CHAT_INTEGRATE="$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
 : >"$AGENTIC_PANEL_LOG"
 
 "$XFCONFD" >/dev/null 2>&1 &
@@ -185,6 +186,11 @@ if ids[-1] != found["agentic-chat.desktop"]:
 for name in ("agentic-docs.desktop", "agentic-sheets.desktop", "agentic-slides.desktop"):
     if ids.index(found[name]) > sep:
         raise SystemExit(f"{name} est après le séparateur : {ids}")
+expected = ["11", "12", "13", "14", "15", "18", "19", "20", "16", "17"]
+if ids != expected:
+    raise SystemExit(f"ordre du dock {ids} != {expected}")
+if found["agentic-docs.desktop"] != "18" or found["agentic-sheets.desktop"] != "19" or found["agentic-slides.desktop"] != "20" or found["agentic-chat.desktop"] != "17":
+    raise SystemExit(f"identifiants inattendus : {found}")
 print("dock ok", ids, found)
 PY
 }
@@ -206,9 +212,9 @@ if [[ "${first_reloads:-0}" -ne 1 ]]; then
   exit 1
 fi
 
-# Second passage avec --force : l'intégration est rejouée et doit rester idempotente.
-bash "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop" --force
-bash "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop" --force
+# Second passage sans --force : les marqueurs restent en place, le dock ne bouge pas.
+bash "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
+bash "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
 again=$(read_ids /panels/panel-2/plugin-ids)
 if [[ "$again" != "$after_panel2" ]]; then
   echo "le second passage a modifié le dock : $after_panel2 -> $again" >&2
@@ -247,8 +253,38 @@ case " $panel2_after_foreign " in
 esac
 command -v xfce4-panel | grep -q "$WORKDIR/bin/xfce4-panel"
 
-# Mise à niveau depuis bdeb10f : marqueur déjà posé, lanceurs après le séparateur.
-write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16 18 19 20 17
+seed_launcher() {
+  local id=$1 desktop=$2
+  xfconf-query -c xfce4-panel -p "/plugins/plugin-${id}" >/dev/null 2>&1 \
+    || xfconf-query -c xfce4-panel -p "/plugins/plugin-${id}" -n -t string -s launcher
+  xfconf-query -c xfce4-panel -p "/plugins/plugin-${id}" -s launcher >/dev/null 2>&1 || true
+  mkdir -p "$XDG_CONFIG_HOME/xfce4/panel/launcher-${id}"
+  rm -f "$XDG_CONFIG_HOME/xfce4/panel/launcher-${id}/"*.desktop
+  cp "$AGENTIC_APPLICATIONS_DIR/${desktop}" "$XDG_CONFIG_HOME/xfce4/panel/launcher-${id}/${desktop}"
+  xfconf-query -c xfce4-panel -p "/plugins/plugin-${id}/items" -r >/dev/null 2>&1 || true
+  xfconf-query -c xfce4-panel -p "/plugins/plugin-${id}/items" -n -t string -a -s "$desktop"
+}
+
+# Mise à niveau réelle depuis bdeb10f : dock 11..21, 17 ancien ∞, 18 Chat.
+for id in 11 12 13 14 15; do
+  xfconf-query -c xfce4-panel -p "/plugins/plugin-${id}" -s launcher >/dev/null 2>&1 || true
+done
+mkdir -p "$XDG_CONFIG_HOME/xfce4/panel/launcher-17"
+rm -f "$XDG_CONFIG_HOME/xfce4/panel/launcher-17/"*.desktop
+cat >"$XDG_CONFIG_HOME/xfce4/panel/launcher-17/17985458331.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Assistant Agentic
+Exec=emperor-ia
+X-XFCE-Source=file:///usr/share/applications/emperor-ia.desktop
+EOF
+xfconf-query -c xfce4-panel -p /plugins/plugin-17/items -r >/dev/null 2>&1 || true
+xfconf-query -c xfce4-panel -p /plugins/plugin-17/items -n -t string -a -s 17985458331.desktop
+seed_launcher 18 agentic-chat.desktop
+seed_launcher 19 agentic-docs.desktop
+seed_launcher 20 agentic-sheets.desktop
+seed_launcher 21 agentic-slides.desktop
+write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16 17 18 19 20 21
 printf 'ok\n' >"$HOME/.config/agentic-chat/desktop-integrated"
 printf 'ok\n' >"$HOME/.config/agentic-office/desktop-integrated"
 rm -f "$HOME/.config/agentic-chat/desktop-integrated-v2" \
@@ -257,9 +293,32 @@ bash "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-deskt
 bash "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
 upgraded=$(read_ids /panels/panel-2/plugin-ids)
 assert_dock "$upgraded"
+chat_count=$(grep -l 'agentic-chat.desktop\|Exec=agentic-chat' "$XDG_CONFIG_HOME/xfce4/panel"/launcher-*/*.desktop 2>/dev/null | wc -l)
+# Un seul plugin du dock doit encore porter le Chat.
+python3 - "$upgraded" "$XDG_CONFIG_HOME/xfce4/panel" <<'PY'
+import subprocess, sys
+from pathlib import Path
+ids = sys.argv[1].split()
+panel = Path(sys.argv[2])
+hits = []
+for plugin_id in ids:
+    launcher = panel / f"launcher-{plugin_id}"
+    if not launcher.is_dir():
+        continue
+    for desktop in launcher.glob("*.desktop"):
+        text = desktop.read_text(encoding="utf-8", errors="replace")
+        if desktop.name == "agentic-chat.desktop" or "Exec=agentic-chat" in text:
+            hits.append(plugin_id)
+if hits != ["17"]:
+    raise SystemExit(f"Chat dupliqué ou mal placé : {hits} dans {ids}")
+PY
 
-# Autre état bdeb10f : plugin-ids réduit, lanceurs Office encore présents sur le disque.
-write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16 17
+# État testv2 / testv2b : panel-2 ne liste que 21, le plugin 19 est déjà le Chat.
+seed_launcher 19 agentic-chat.desktop
+seed_launcher 21 agentic-slides.desktop
+seed_launcher 18 agentic-docs.desktop
+seed_launcher 20 agentic-sheets.desktop
+write_ids /panels/panel-2/plugin-ids 21
 printf 'ok\n' >"$HOME/.config/agentic-chat/desktop-integrated"
 printf 'ok\n' >"$HOME/.config/agentic-office/desktop-integrated"
 rm -f "$HOME/.config/agentic-chat/desktop-integrated-v2" \
@@ -268,6 +327,38 @@ bash "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-deskt
 bash "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
 reattached=$(read_ids /panels/panel-2/plugin-ids)
 assert_dock "$reattached"
+
+# Un lanceur retiré par l'utilisateur ne doit pas être réépinglé.
+# XFCE supprime le dossier du lanceur ; les copies orphelines d'une ancienne
+# réparation (plugin 21) ne doivent pas non plus le faire revenir.
+rm -rf "$XDG_CONFIG_HOME/xfce4/panel/launcher-20" \
+  "$XDG_CONFIG_HOME/xfce4/panel/launcher-21"
+write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 18 19 16 17
+printf 'ok\n' >"$HOME/.config/agentic-chat/desktop-integrated"
+printf 'ok\n' >"$HOME/.config/agentic-office/desktop-integrated"
+rm -f "$HOME/.config/agentic-chat/desktop-integrated-v2" \
+  "$HOME/.config/agentic-office/desktop-integrated-v2"
+bash "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
+bash "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
+removed=$(read_ids /panels/panel-2/plugin-ids)
+case " $removed " in
+  *" 20 "*)
+    echo "Slides retiré a été réépinglé : $removed" >&2
+    exit 1
+    ;;
+esac
+if [[ -d "$XDG_CONFIG_HOME/xfce4/panel/launcher-20" ]]; then
+  echo "le dossier launcher-20 a été recréé" >&2
+  exit 1
+fi
+# Second passage sans --force après réparation : toujours pas de réépingle.
+bash "$ROOT/packaging/agentic-chat/tree/usr/libexec/agentic-chat/integrate-desktop"
+bash "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
+removed_again=$(read_ids /panels/panel-2/plugin-ids)
+if [[ "$removed_again" != "$removed" ]]; then
+  echo "le second passage sans --force a modifié le dock : $removed -> $removed_again" >&2
+  exit 1
+fi
 
 reloads=$(grep -c -- '-r' "$AGENTIC_PANEL_LOG" || true)
 if [[ "${reloads:-0}" -lt 1 ]]; then

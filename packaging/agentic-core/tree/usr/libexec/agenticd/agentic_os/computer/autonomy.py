@@ -35,6 +35,7 @@ SYSTEM_KEYS = {
     "super+t",
     "super+d",
     "alt+tab",
+    "alt+f3",
     *(f"ctrl+alt+f{n}" for n in range(1, 13)),
 }
 PASTE_KEYS = {
@@ -120,7 +121,8 @@ SENSITIVE_WINDOW_RE = re.compile(
     r"(?i)(terminal|xfce4-terminal|xterm|konsole|keepass|bitwarden|seahorse|"
     r"mots de passe|password|polkit|pkexec|authentification|authentication|"
     r"synaptic|gparted|users-admin|software-properties|"
-    r"xfce4-appfinder|appfinder|whisker|exécuter|executer|run dialog|run command)"
+    r"xfce4-appfinder|appfinder|whisker|exécuter|executer|run dialog|run command|"
+    r"liste des applications|application finder|run program)"
 )
 
 

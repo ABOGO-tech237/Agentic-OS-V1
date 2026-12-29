@@ -1,3 +1,10 @@
+agentic-office (2.5.5) resolute; urgency=medium
+
+  * Dock aligné sur l'installation neuve après mise à jour.
+    Le profil AppArmor libreoffice-soffice est compilé et chargé au boot.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 16:00:00 +0000
+
 agentic-office (2.5.4) resolute; urgency=medium
 
   * Dock : les greffons de panel-1 ne sont plus rattachés au dock.

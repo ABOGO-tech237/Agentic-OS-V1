@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 
 import gi
@@ -120,6 +121,8 @@ class WelcomeWindow(Adw.ApplicationWindow):
         self.controller = controller
         self.page = "accueil"
         self.profile_buttons: dict[str, Gtk.Button] = {}
+        self._testing = False
+        self.connect("map", self._center_on_primary)
 
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
@@ -284,8 +287,12 @@ class WelcomeWindow(Adw.ApplicationWindow):
         save.connect("clicked", self._on_save_key)
         test = Gtk.Button(label="Tester la connexion")
         test.connect("clicked", self._on_test)
+        self.test_btn = test
+        self.test_spinner = Gtk.Spinner()
+        self.test_spinner.set_visible(False)
         actions.append(save)
         actions.append(test)
+        actions.append(self.test_spinner)
         box.append(actions)
         return box
 
@@ -401,17 +408,82 @@ class WelcomeWindow(Adw.ApplicationWindow):
         except WelcomeError as exc:
             self._set_status(exc.message, error=True)
 
+    def _center_on_primary(self, *_args: object) -> None:
+        display = Gdk.Display.get_default()
+        if display is None:
+            return
+        monitor = None
+        monitors = display.get_monitors()
+        if monitors.get_n_items() > 0:
+            monitor = monitors.get_item(0)
+        if monitor is None:
+            return
+        geo = monitor.get_geometry()
+        width, height = self.get_default_size()
+        x = int(geo.x + max(0, (geo.width - width) // 2))
+        y = int(geo.y + max(0, (geo.height - height) // 2))
+        surface = self.get_surface()
+        if surface is None:
+            return
+        try:
+            gi.require_version("GdkX11", "4.0")
+            from gi.repository import GdkX11
+
+            if isinstance(surface, GdkX11.X11Surface):
+                xid = int(surface.get_xid())
+                subprocess.Popen(  # noqa: S603
+                    ["xdotool", "windowmove", str(xid), str(x), str(y)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+        except Exception:
+            return
+
+    def _set_testing(self, active: bool) -> None:
+        self._testing = active
+        self.test_btn.set_sensitive(not active)
+        self.back_btn.set_sensitive(not active)
+        self.next_btn.set_sensitive(not active)
+        self.test_spinner.set_visible(active)
+        if active:
+            self.test_spinner.start()
+            self._set_status("Test de connexion en cours…")
+        else:
+            self.test_spinner.stop()
+
     def _on_test(self, _btn: Gtk.Button) -> None:
+        if self._testing:
+            return
         try:
             if self.key_entry.get_text().strip():
                 self.controller.save_key(self.key_entry.get_text())
                 self.key_entry.set_text("")
             if self.controller.provider == "openai_compat":
                 self.controller.set_endpoint(self.endpoint_entry.get_text())
-            self.controller.test_connection()
-            self._set_status(self.controller.status)
         except WelcomeError as exc:
             self._set_status(exc.message, error=True)
+            return
+        self._set_testing(True)
+
+        def worker() -> None:
+            error = ""
+            status = ""
+            try:
+                self.controller.test_connection()
+                status = self.controller.status
+            except WelcomeError as exc:
+                error = exc.message
+            GLib.idle_add(self._after_test, status, error)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _after_test(self, status: str, error: str) -> bool:
+        self._set_testing(False)
+        if error:
+            self._set_status(error, error=True)
+        else:
+            self._set_status(status)
+        return False
 
     def _on_back(self, _btn: Gtk.Button) -> None:
         order = ["accueil", "profil", "api", "fin"]

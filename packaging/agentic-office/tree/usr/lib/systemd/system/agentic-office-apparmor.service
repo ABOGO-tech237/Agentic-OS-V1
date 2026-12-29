@@ -1,0 +1,12 @@
+[Unit]
+Description=Profil AppArmor LibreOffice Agentic OS
+After=apparmor.service sysinit.target
+Before=display-manager.service systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/agentic-office/load-apparmor
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

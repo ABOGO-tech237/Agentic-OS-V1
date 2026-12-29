@@ -25,6 +25,7 @@ CHANGED_MSG = (
 )
 
 _BUSY = threading.Lock()
+_PENDING_MAIN: list[Callable[[], None]] = []
 
 
 class _Prefetched:
@@ -81,17 +82,57 @@ def _same_document(left: Any, right: Any) -> bool:
     return False
 
 
+def _writer_range_fingerprint(doc: Any) -> tuple[Any, ...]:
+    raw = getattr(doc, "doc", None)
+    if raw is None:
+        text = str(doc.selected_text() or "")
+        selection = str(getattr(doc, "selection", "") or "")
+        start = str(getattr(doc, "text", "") or "").find(selection) if selection else -1
+        return ("docs", text, selection, start)
+    try:
+        controller = raw.getCurrentController()
+        selection = controller.getSelection()
+        if selection is None or selection.getCount() < 1:
+            cursor = controller.getViewCursor()
+            text = raw.getText()
+            probe = text.createTextCursor()
+            probe.gotoStart(False)
+            probe.gotoRange(cursor.getStart(), True)
+            offset = len(probe.getString() or "")
+            return ("docs", "", offset, offset)
+        rng = selection.getByIndex(0)
+        text = raw.getText()
+
+        def _offset(point: Any) -> int:
+            probe = text.createTextCursor()
+            probe.gotoStart(False)
+            probe.gotoRange(point, True)
+            return len(probe.getString() or "")
+
+        return ("docs", str(rng.getString() or ""), _offset(rng.getStart()), _offset(rng.getEnd()))
+    except Exception:
+        return ("docs", str(doc.selected_text() or ""))
+
+
 def _selection_fingerprint(doc: Any, name: str) -> tuple[Any, ...]:
     if name.startswith("docs."):
         try:
-            return ("docs", str(doc.selected_text() or ""))
+            return _writer_range_fingerprint(doc)
         except Exception:
             return ("docs", "")
     if name.startswith("sheets."):
         values = getattr(doc, "range_values", None) or []
         frozen = tuple(tuple(str(cell) for cell in row) for row in values)
+        sheet = str(getattr(doc, "sheet_name", "") or "")
+        if not sheet:
+            raw = getattr(doc, "doc", None)
+            try:
+                sheet = str(raw.getCurrentController().getActiveSheet().getName() or "")
+            except Exception:
+                sheet = ""
         return (
             "sheets",
+            sheet,
             str(getattr(doc, "selection", "") or ""),
             str(getattr(doc, "selected_formula", "") or ""),
             frozen,
@@ -228,6 +269,10 @@ def run_command(
 ) -> Any:
     held = False
     try:
+        pending = list(_PENDING_MAIN)
+        _PENDING_MAIN.clear()
+        for callback in pending:
+            callback()
         if name == "panel":
             show_message(
                 ctx,
@@ -259,10 +304,7 @@ def run_command(
 
         job = _snapshot(ctx, name, prompt)
         if not _BUSY.acquire(blocking=False):
-            if on_status:
-                on_status("Une action Agentic IA est déjà en cours.")
-            else:
-                show_error(ctx, OfficeError("Une action Agentic IA est déjà en cours."))
+            show_error(ctx, OfficeError("Une action Agentic IA est déjà en cours."))
             return None
         held = True
         if on_status:
@@ -295,16 +337,25 @@ def run_command(
                     _BUSY.release()
 
             if not _invoke_main(ctx, finish):
-                try:
-                    show_error(
-                        ctx,
-                        OfficeError(
-                            "Le résultat n'a pas pu être appliqué dans LibreOffice. Relancez la commande."
-                        ),
-                    )
-                finally:
-                    _clear_status(on_status)
-                    _BUSY.release()
+                def report_failure() -> None:
+                    try:
+                        show_error(
+                            ctx,
+                            OfficeError(
+                                "Le résultat n'a pas pu être appliqué dans LibreOffice. Relancez la commande."
+                            ),
+                        )
+                    finally:
+                        _clear_status(on_status)
+                        if _BUSY.locked():
+                            _BUSY.release()
+
+                if not _invoke_main(ctx, report_failure):
+                    _PENDING_MAIN.append(report_failure)
+                    # Le message sera affiché au prochain passage sur le fil principal.
+                    # Le verrou est rendu pour ne pas bloquer le panneau.
+                    if _BUSY.locked():
+                        _BUSY.release()
 
         threading.Thread(target=worker, name="agentic-office-ia", daemon=True).start()
         held = False

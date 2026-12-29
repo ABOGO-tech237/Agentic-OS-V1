@@ -94,8 +94,11 @@ if ! python3 - "$ROOTFS/etc/skel/.config/libreoffice/4/user/registrymodification
 import re
 import sys
 from xml.etree import ElementTree as ET
-ET.parse(sys.argv[1])
-raw = open(sys.argv[1], encoding="utf-8").read()
+try:
+    ET.parse(sys.argv[1])
+    raw = open(sys.argv[1], encoding="utf-8").read()
+except (OSError, ET.ParseError) as exc:
+    raise SystemExit(f"profil skel illisible : {exc}") from None
 match = re.search(r"<oor:items\b[^>]*>", raw)
 if not match or match.group(0).count("xmlns:oor=") != 1:
     raise SystemExit("xmlns:oor absent ou dupliqué dans le profil skel")
@@ -103,6 +106,20 @@ PY
 then
   log "le profil LibreOffice skel n'est pas un XML valide"
   exit 1
+fi
+if [[ ! -f "$ROOTFS/etc/apparmor.d/local/libreoffice-soffice" ]]; then
+  log "règle AppArmor locale libreoffice-soffice absente"
+  exit 1
+fi
+if [[ ! -f "$ROOTFS/etc/apparmor.d/libreoffice-soffice" && ! -f "$ROOTFS/etc/apparmor.d/libreoffice-soffice.bin" ]]; then
+  log "profil AppArmor libreoffice-soffice absent"
+  exit 1
+fi
+if command -v apparmor_parser >/dev/null 2>&1 || [[ -x "$ROOTFS/usr/sbin/apparmor_parser" ]]; then
+  if ! chroot "$ROOTFS" apparmor_parser -Q /etc/apparmor.d/libreoffice-soffice; then
+    log "le profil AppArmor libreoffice-soffice ne compile pas"
+    exit 1
+  fi
 fi
 if [[ ! -f "$ROOTFS/etc/fonts/conf.d/56-agentic-office-metric.conf" ]]; then
   log "règles fontconfig Agentic Office absentes"

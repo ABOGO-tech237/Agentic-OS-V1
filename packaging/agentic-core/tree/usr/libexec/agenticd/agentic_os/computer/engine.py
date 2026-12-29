@@ -78,14 +78,49 @@ def focused_node(tree: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
+def _window_label(node: dict[str, Any]) -> str:
+    parts = [
+        str(node.get("name") or ""),
+        str(node.get("class") or ""),
+        str(node.get("role") or ""),
+    ]
+    return " ".join(part for part in parts if part).strip()
+
+
+def _is_window(node: dict[str, Any]) -> bool:
+    return str(node.get("role") or "").lower() in {"frame", "window", "dialog"}
+
+
 def focused_window_name(tree: dict[str, Any]) -> str:
+    """Nom de la fenêtre parente active, même si l'enfant focalisé n'a pas de titre."""
+
+    def visit(node: dict[str, Any], ancestors: list[dict[str, Any]]) -> str:
+        chain = ancestors + [node]
+        if node.get("focused") or node.get("active"):
+            for parent in reversed(chain):
+                if _is_window(parent) and (parent.get("active") or parent.get("focused") or parent.get("name")):
+                    label = str(parent.get("name") or "").strip()
+                    klass = str(parent.get("class") or "").strip()
+                    combined = " ".join(part for part in (label, klass) if part)
+                    if combined:
+                        return combined
+        for child in node.get("children") or []:
+            if isinstance(child, dict):
+                found = visit(child, chain)
+                if found:
+                    return found
+        return ""
+
+    found = visit(tree, [])
+    if found:
+        return found
     for node in _walk(tree):
-        role = str(node.get("role") or "").lower()
-        if role in {"frame", "window", "dialog"} and node.get("focused"):
-            return str(node.get("name") or "")
-    focused = focused_node(tree)
-    if focused:
-        return str(focused.get("name") or "")
+        if _is_window(node) and node.get("active"):
+            label = str(node.get("name") or "").strip()
+            klass = str(node.get("class") or "").strip()
+            combined = " ".join(part for part in (label, klass) if part)
+            if combined:
+                return combined
     return ""
 
 
@@ -149,10 +184,15 @@ def sensitive_context(action: dict[str, Any], tree: dict[str, Any]) -> bool:
     if kind not in {"click", "double_click", "type", "key", "right_click"}:
         return False
     name = focused_window_name(tree)
-    if name and SENSITIVE_WINDOW_RE.search(name):
+    if not name:
+        return True
+    if SENSITIVE_WINDOW_RE.search(name):
         return True
     title = str(action.get("title") or "")
-    return bool(title and SENSITIVE_WINDOW_RE.search(title))
+    if title and SENSITIVE_WINDOW_RE.search(title):
+        return True
+    window_class = str(tree.get("window_class") or action.get("window_class") or "")
+    return bool(window_class and SENSITIVE_WINDOW_RE.search(window_class))
 
 
 class ComputerEngine:
