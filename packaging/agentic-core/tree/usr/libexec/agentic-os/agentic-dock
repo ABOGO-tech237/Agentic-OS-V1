@@ -49,12 +49,20 @@ def log(message: str) -> None:
     sys.stderr.write(f"agentic-dock: {message}\n")
 
 
+def c_env() -> dict[str, str]:
+    env = os.environ.copy()
+    env["LC_ALL"] = "C"
+    env["LANGUAGE"] = ""
+    return env
+
+
 def xfconf(args: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["xfconf-query", "-c", "xfce4-panel", *args],
         check=False,
         capture_output=True,
         text=True,
+        env=c_env(),
     )
 
 
@@ -117,7 +125,7 @@ class Panel:
         ids: list[str] = []
         for item in self.values(f"/panels/{panel}/plugin-ids"):
             if not item.isdigit():
-                raise ValueError(f"identifiant de greffon non numérique : {item}")
+                continue
             ids.append(item)
         return ids
 
@@ -162,7 +170,12 @@ def parse_xfconf_values(stdout: str) -> list[str]:
     found: list[str] = []
     for line in stdout.splitlines():
         text = line.strip()
-        if not text or text.startswith("Value") or set(text) <= {"<", ">"}:
+        if (
+            not text
+            or text.startswith("Value")
+            or text.startswith("La valeur")
+            or set(text) <= {"<", ">"}
+        ):
             continue
         if text.startswith("[") and text.endswith("]"):
             inner = text[1:-1].strip()

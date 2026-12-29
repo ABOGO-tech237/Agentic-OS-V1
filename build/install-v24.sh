@@ -157,7 +157,13 @@ elif command -v apparmor_parser >/dev/null 2>&1 || [[ -x "$ROOTFS/usr/sbin/appar
       log "avertissement : précompilation AppArmor refusée pour $apparmor_profile"
     elif ! find "$ROOTFS/var/cache/apparmor" -type f -print -quit | grep -q .; then
       log "avertissement : le cache AppArmor de $apparmor_profile n'a pas été écrit"
+      log "chemins regardés : $ROOTFS/var/cache/apparmor et ses sous-dossiers de fonctionnalités"
     else
+      # AppArmor range le binaire sous un sous-dossier nommé d'après le
+      # hash des fonctionnalités, pas directement dans /var/cache/apparmor.
+      find "$ROOTFS/var/cache/apparmor" -type f -print | while IFS= read -r cached; do
+        log "cache AppArmor : ${cached#"$ROOTFS"}"
+      done
       log "cache AppArmor écrit pour $apparmor_profile"
     fi
   fi

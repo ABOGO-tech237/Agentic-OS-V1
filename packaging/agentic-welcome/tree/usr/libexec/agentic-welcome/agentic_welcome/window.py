@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -482,6 +483,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
                     text=True,
                     check=False,
                     timeout=2,
+                    env={**os.environ, "LC_ALL": "C", "LANGUAGE": ""},
                 )
                 placed = {}
                 for line in (geo_out.stdout or "").splitlines():
@@ -499,6 +501,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
                     text=True,
                     check=False,
                     timeout=2,
+                    env={**os.environ, "LC_ALL": "C", "LANGUAGE": ""},
                 )
                 left = right = top = bottom = 0
                 if "=" in (frame.stdout or ""):
@@ -516,6 +519,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
                     text=True,
                     check=False,
                     timeout=2,
+                    env={**os.environ, "LC_ALL": "C", "LANGUAGE": ""},
                 )
                 if moved.returncode != 0:
                     raise RuntimeError(moved.stderr.strip() or "windowmove a échoué")
@@ -526,6 +530,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
                     text=True,
                     check=False,
                     timeout=2,
+                    env={**os.environ, "LC_ALL": "C", "LANGUAGE": ""},
                 )
                 placed = {}
                 for line in (geo_out.stdout or "").splitlines():
@@ -570,6 +575,9 @@ class WelcomeWindow(Adw.ApplicationWindow):
             self._set_status(exc.message, error=True)
             return
         self._set_testing(True)
+        self._test_token = getattr(self, "_test_token", 0) + 1
+        token = self._test_token
+        GLib.timeout_add(25000, self._test_watchdog, token)
 
         def worker() -> None:
             error = ""
@@ -583,9 +591,9 @@ class WelcomeWindow(Adw.ApplicationWindow):
                     GLib.idle_add(self._confirm_host_then_test, exc.message, pending_key)
                     return
             except Exception as exc:  # noqa: BLE001
-                error = str(exc)
+                error = str(exc) or "Le test de connexion a échoué."
             finally:
-                GLib.idle_add(self._after_test, status, error)
+                GLib.idle_add(self._after_test, status, error, token)
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -607,14 +615,21 @@ class WelcomeWindow(Adw.ApplicationWindow):
                 except Exception as exc:  # noqa: BLE001
                     error = str(exc)
                 finally:
-                    GLib.idle_add(self._after_test, status, error)
+                    GLib.idle_add(self._after_test, status, error, self._test_token)
 
             threading.Thread(target=worker, daemon=True).start()
 
         self._confirm_host(message, retry)
         return False
 
-    def _after_test(self, status: str, error: str) -> bool:
+    def _test_watchdog(self, token: int) -> bool:
+        if self._testing and token == getattr(self, "_test_token", 0):
+            self._after_test("", "Le test de connexion n'a pas répondu à temps.", token)
+        return False
+
+    def _after_test(self, status: str, error: str, token: int = 0) -> bool:
+        if token and token != getattr(self, "_test_token", 0):
+            return False
         self._set_testing(False)
         if error:
             self._set_status(error, error=True)

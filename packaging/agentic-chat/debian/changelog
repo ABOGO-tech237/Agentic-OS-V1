@@ -1,3 +1,10 @@
+agentic-chat (2.4.13) resolute; urgency=medium
+
+  * Au premier affichage, la fenêtre Chat est centrée sur la zone
+    de travail, hors de la barre du haut.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:58:00 +0000
+
 agentic-chat (2.4.12) resolute; urgency=medium
 
   * Arrêter pendant la création de la première conversation empêche

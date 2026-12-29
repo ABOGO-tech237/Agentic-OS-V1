@@ -26,6 +26,8 @@ class CommandRunner:
         detach_stdio: bool = False,
     ) -> subprocess.CompletedProcess[str]:
         merged = os.environ.copy()
+        merged["LC_ALL"] = "C"
+        merged["LANGUAGE"] = ""
         if env:
             merged.update(env)
         # xclip se dédouble et le fils garde les tubes ouverts : communicate()

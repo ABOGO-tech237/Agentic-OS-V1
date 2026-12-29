@@ -52,6 +52,7 @@ def modal_dialog_open() -> bool:
             capture_output=True,
             text=True,
             timeout=2,
+            env={**os.environ, "LC_ALL": "C", "LANGUAGE": ""},
         )
     except (OSError, subprocess.TimeoutExpired):
         return False
@@ -66,6 +67,7 @@ def modal_dialog_open() -> bool:
                 capture_output=True,
                 text=True,
                 timeout=2,
+                env={**os.environ, "LC_ALL": "C", "LANGUAGE": ""},
             )
         except (OSError, subprocess.TimeoutExpired):
             continue

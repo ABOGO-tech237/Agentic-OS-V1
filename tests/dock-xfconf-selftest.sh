@@ -69,6 +69,9 @@ if got != ["11", "12", "13", "14", "15", "16", "17"]:
 got = mod.parse_xfconf_values("Value is an array with 2 items:\n\n11\n12\n")
 if got != ["11", "12"]:
     raise SystemExit(f"tableau xfconf 4.18 mal lu : {got}")
+got = mod.parse_xfconf_values("La valeur est un tableau de 7 éléments :\n\n11\n12\n13\n14\n15\n16\n17\n")
+if got != ["11", "12", "13", "14", "15", "16", "17"]:
+    raise SystemExit(f"en-tête xfconf français mal lu : {got}")
 print("ok lecture des tableaux xfconf")
 PY
 
@@ -913,4 +916,9 @@ assert_order "office tardif" "11 12 13 14 15 18 19 20 16 17"
 echo "ok office tardif"
 
 echo "dock-xfconf-selftest ok"
+if [[ -z "${DOCK_SELFTEST_LOCALE:-}" ]] && locale -a 2>/dev/null | grep -qi '^fr_FR\.utf-\?8$'; then
+  echo "relance du selftest dock sous fr_FR.UTF-8"
+  DOCK_SELFTEST_LOCALE=fr LANG=fr_FR.UTF-8 LANGUAGE=fr LC_ALL=fr_FR.UTF-8 \
+    bash "$ROOT/tests/dock-xfconf-selftest.sh"
+fi
 EOS

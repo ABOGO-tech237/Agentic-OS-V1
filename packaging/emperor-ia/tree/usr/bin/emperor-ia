@@ -22,7 +22,7 @@ wait_emperor_apparmor() {
     if [[ -r "$profiles" ]] && grep -q 'emperor-ia' "$profiles" 2>/dev/null; then
       return 0
     fi
-    sub=$(systemctl show -p SubState --value emperor-ia-apparmor.service 2>/dev/null || true)
+    sub=$(LC_ALL=C LANGUAGE= systemctl show -p SubState --value emperor-ia-apparmor.service 2>/dev/null || true)
     if [[ "$sub" == "exited" ]]; then
       return 0
     fi

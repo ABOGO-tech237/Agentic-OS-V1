@@ -1,3 +1,12 @@
+agentic-welcome (2.6.8) resolute; urgency=medium
+
+  * Tester la connexion sans clé saisie et sans clé enregistrée
+    affiche « Saisissez une clé API » sans ouvrir le trousseau.
+    Un refus 401 affiche « Clé refusée par le fournisseur (401). »
+    et réactive Retour et Continuer. Le test a un délai maximal.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:58:00 +0000
+
 agentic-welcome (2.6.7) resolute; urgency=medium
 
   * Un service compatible OpenAI peut être configuré. Au premier

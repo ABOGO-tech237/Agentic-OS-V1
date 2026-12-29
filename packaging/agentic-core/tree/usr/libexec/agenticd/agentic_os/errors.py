@@ -16,8 +16,7 @@ class AgenticError(Exception):
 
 def auth_error(provider: str) -> AgenticError:
     return AgenticError(
-        f"Authentification refusée pour le fournisseur {provider}. "
-        "Vérifiez la clé API dans le coffre-fort (agentic-secret).",
+        "Clé refusée par le fournisseur (401).",
         code="auth",
         status=401,
     )

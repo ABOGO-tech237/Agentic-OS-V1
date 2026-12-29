@@ -48,6 +48,8 @@ class ChatWindow(Adw.ApplicationWindow):
         self._capture: CaptureJob | None = None
         self._saved_geometry: tuple[int, int, int, int] | None = None
         self.connect("close-request", self._on_close)
+        self.connect("map", self._on_map)
+        self._centered = False
 
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
@@ -635,6 +637,94 @@ class ChatWindow(Adw.ApplicationWindow):
             self.show_error("Le message n'a pas été enregistré. Réessayez.")
         return False
 
+    def _c_env(self) -> dict[str, str]:
+        env = os.environ.copy()
+        env["LC_ALL"] = "C"
+        env["LANGUAGE"] = ""
+        return env
+
+    def _on_map(self, *_args: object) -> None:
+        if self._centered:
+            return
+        self._centered = True
+        GLib.idle_add(self._center_on_workarea)
+
+    def _center_on_workarea(self) -> bool:
+        """Centre la fenêtre sur la zone de travail, hors barre du haut."""
+        try:
+            import subprocess
+
+            wid = self._chat_window_id()
+            if not wid:
+                self._centered = False
+                return False
+            env = self._c_env()
+            area = subprocess.run(
+                ["xprop", "-root", "_NET_WORKAREA"],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=2,
+                env=env,
+            )
+            nums = [
+                int(part)
+                for part in (area.stdout or "").replace(",", " ").split()
+                if part.lstrip("-").isdigit()
+            ]
+            if len(nums) < 4:
+                return False
+            wa_x, wa_y, wa_w, wa_h = nums[0], nums[1], nums[2], nums[3]
+            geo = subprocess.run(
+                ["xdotool", "getwindowgeometry", "--shell", wid],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=2,
+                env=env,
+            )
+            placed: dict[str, str] = {}
+            for line in (geo.stdout or "").splitlines():
+                if "=" in line:
+                    key, value = line.split("=", 1)
+                    placed[key] = value
+            width = int(placed.get("WIDTH") or self.get_width() or 0)
+            height = int(placed.get("HEIGHT") or self.get_height() or 0)
+            if width < 2 or height < 2:
+                self._centered = False
+                GLib.timeout_add(150, self._center_on_workarea)
+                return False
+            frame = subprocess.run(
+                ["xprop", "-id", wid, "_NET_FRAME_EXTENTS"],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=2,
+                env=env,
+            )
+            left = right = top = bottom = 0
+            if "=" in (frame.stdout or ""):
+                extents = [
+                    int(part)
+                    for part in frame.stdout.split("=", 1)[1].replace(",", " ").split()
+                    if part.strip().lstrip("-").isdigit()
+                ]
+                if len(extents) == 4:
+                    left, right, top, bottom = extents
+            outer_w = width + left + right
+            outer_h = height + top + bottom
+            x = int(wa_x + max(0, (wa_w - outer_w) // 2))
+            y = int(wa_y + max(0, (wa_h - outer_h) // 2))
+            subprocess.run(
+                ["xdotool", "windowmove", wid, str(x), str(y)],
+                check=False,
+                timeout=2,
+                env=env,
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"agentic-chat: centrage impossible ({exc})", file=sys.stderr)
+        return False
+
     def _window_geometry(self) -> tuple[int, int, int, int] | None:
         try:
             import subprocess
@@ -648,6 +738,7 @@ class ChatWindow(Adw.ApplicationWindow):
                 capture_output=True,
                 text=True,
                 timeout=1,
+                env=self._c_env(),
             )
         except (OSError, subprocess.TimeoutExpired):
             return None
@@ -699,6 +790,7 @@ class ChatWindow(Adw.ApplicationWindow):
                         ["xdotool", "windowmove", wid, str(x), str(y), "windowsize", wid, str(width), str(height)],
                         check=False,
                         timeout=1,
+                        env=self._c_env(),
                     )
             except (OSError, subprocess.TimeoutExpired):
                 pass

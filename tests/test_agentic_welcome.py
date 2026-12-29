@@ -187,6 +187,31 @@ class ControllerTests(unittest.TestCase):
         self.assertNotIn(SECRET, json.dumps(probed))
         self.assertEqual(self.client.secrets["openai"], SECRET)
 
+    def test_empty_key_without_saved_key_skips_keyring(self) -> None:
+        self.ctl.choose_profile("api")
+        self.client.probed = False
+
+        def probe(provider: str, key: str = "") -> dict:
+            self.client.probed = True
+            raise AssertionError("le trousseau ne doit pas être interrogé")
+
+        self.client.secret_probe = probe  # type: ignore[method-assign]
+        with self.assertRaises(WelcomeError) as caught:
+            self.ctl.test_connection("")
+        self.assertEqual(caught.exception.message, "Saisissez une clé API")
+        self.assertFalse(self.client.probed)
+
+    def test_refused_key_message(self) -> None:
+        self.ctl.choose_profile("api")
+
+        def probe(provider: str, key: str = "") -> dict:
+            raise WelcomeError("Authentification refusée.", code="auth")
+
+        self.client.secret_probe = probe  # type: ignore[method-assign]
+        with self.assertRaises(WelcomeError) as caught:
+            self.ctl.test_connection("sk-fake")
+        self.assertEqual(caught.exception.message, "Clé refusée par le fournisseur (401).")
+
     def test_connection_uses_typed_key_without_saving(self) -> None:
         self.ctl.choose_profile("api")
         probed = self.ctl.test_connection(SECRET)

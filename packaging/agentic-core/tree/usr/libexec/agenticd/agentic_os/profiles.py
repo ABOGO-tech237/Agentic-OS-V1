@@ -28,6 +28,7 @@ class SystemdUserController:
             check=False,
             capture_output=True,
             text=True,
+            env={**os.environ, "LC_ALL": "C", "LANGUAGE": ""},
         )
 
     def start_local(self) -> None:

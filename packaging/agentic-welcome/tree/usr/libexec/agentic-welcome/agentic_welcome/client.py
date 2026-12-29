@@ -80,11 +80,11 @@ class DaemonClient:
         self.host = host
         self.port = int(port or loopback_port())
 
-    def _connect(self) -> tuple[http.client.HTTPConnection, dict[str, str]]:
+    def _connect(self, timeout: float = 30.0) -> tuple[http.client.HTTPConnection, dict[str, str]]:
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
         if not self.sock.exists():
             raise daemon_unreachable()
-        conn = UnixHTTPConnection(str(self.sock))
+        conn = UnixHTTPConnection(str(self.sock), timeout=timeout)
         try:
             conn.connect()
         except OSError as exc:
@@ -96,10 +96,11 @@ class DaemonClient:
         method: str,
         path: str,
         body: dict[str, Any] | None = None,
+        timeout: float = 30.0,
     ) -> dict[str, Any]:
         payload = None if body is None else json.dumps(body).encode("utf-8")
         try:
-            conn, headers = self._connect()
+            conn, headers = self._connect(timeout)
             conn.request(method, path, body=payload, headers=headers)
             response = conn.getresponse()
             raw = response.read().decode("utf-8") or "{}"
@@ -161,4 +162,4 @@ class DaemonClient:
 
     def secret_probe(self, provider: str, key: str = "") -> dict[str, Any]:
         body = {"key": key} if key else {}
-        return self.request("POST", f"/v1/secrets/{provider}/probe", body)
+        return self.request("POST", f"/v1/secrets/{provider}/probe", body, timeout=20.0)

@@ -8,7 +8,7 @@ while [ "$i" -lt "$limit" ]; do
   if [ -r "$profiles" ] && grep -q 'libreoffice-soffice' "$profiles" 2>/dev/null; then
     exit 0
   fi
-  sub=$(systemctl show -p SubState --value agentic-office-apparmor.service 2>/dev/null || true)
+  sub=$(LC_ALL=C LANGUAGE= systemctl show -p SubState --value agentic-office-apparmor.service 2>/dev/null || true)
   if [ "$sub" = "exited" ]; then
     exit 0
   fi

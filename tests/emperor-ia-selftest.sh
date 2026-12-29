@@ -7,7 +7,7 @@ python3 "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/assistant.py" se
 bash "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/start-server" --self-test
 bash "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/privileged" --self-test
 bash "$ROOT/build/package-emperor-ia.sh" "$ROOT/out/debs-ia-selftest"
-test -f "$ROOT/out/debs-ia-selftest/emperor-ia_0.3.2_all.deb"
+test -f "$ROOT/out/debs-ia-selftest/emperor-ia_0.3.3_all.deb"
 grep -q 'Before=systemd-user-sessions.service' \
   "$ROOT/packaging/emperor-ia/tree/usr/lib/systemd/system/emperor-ia-apparmor.service"
 grep -q 'After=apparmor.service sysinit.target' \

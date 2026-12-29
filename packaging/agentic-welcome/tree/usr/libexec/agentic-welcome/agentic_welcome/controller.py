@@ -161,8 +161,17 @@ class WelcomeController:
     def test_connection(self, key: str = "") -> dict[str, Any]:
         if self.provider == "openai_compat" and self.endpoint:
             self.apply_endpoint()
+        typed = (key or "").strip()
+        # Sans clé saisie et sans clé déjà connue, ne pas ouvrir le trousseau.
+        if not typed and not self.secret_present:
+            raise WelcomeError("Saisissez une clé API", code="cle_absente")
         # La clé saisie sert au test sans passer par le trousseau.
-        result = self.client.secret_probe(self.provider, (key or "").strip())
+        try:
+            result = self.client.secret_probe(self.provider, typed)
+        except WelcomeError as exc:
+            if exc.code == "auth" or "401" in exc.message:
+                raise WelcomeError("Clé refusée par le fournisseur (401).", code="auth") from exc
+            raise
         dumped = str(result)
         if "key" in result:
             raise WelcomeError("Le test a renvoyé une donnée sensible.", code="coffre")

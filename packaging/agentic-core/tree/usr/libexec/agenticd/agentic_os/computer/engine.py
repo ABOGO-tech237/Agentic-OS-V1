@@ -101,6 +101,7 @@ def _run_x11(args: list[str]) -> str:
             capture_output=True,
             text=True,
             timeout=2,
+            env={**os.environ, "LC_ALL": "C", "LANGUAGE": ""},
         )
     except (OSError, subprocess.TimeoutExpired):
         return ""

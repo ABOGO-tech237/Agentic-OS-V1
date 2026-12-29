@@ -35,7 +35,7 @@ def _run(cmd: list[str], timeout: float = 8.0) -> subprocess.CompletedProcess[st
         capture_output=True,
         text=True,
         timeout=timeout,
-        env=os.environ.copy(),
+        env={**os.environ, "LC_ALL": "C", "LANGUAGE": ""},
     )
 
 

@@ -271,6 +271,7 @@ def _active_window_class() -> str:
             capture_output=True,
             text=True,
             timeout=2,
+            env={**os.environ, "LC_ALL": "C", "LANGUAGE": ""},
         )
         window_id = (proc.stdout or "").strip()
         if proc.returncode != 0 or not window_id:
@@ -282,6 +283,7 @@ def _active_window_class() -> str:
             capture_output=True,
             text=True,
             timeout=2,
+            env={**os.environ, "LC_ALL": "C", "LANGUAGE": ""},
         )
         if listed.returncode == 0:
             try:
@@ -302,6 +304,7 @@ def _active_window_class() -> str:
             capture_output=True,
             text=True,
             timeout=2,
+            env={**os.environ, "LC_ALL": "C", "LANGUAGE": ""},
         )
         raw = (prop.stdout or "").strip()
         if "=" in raw:
