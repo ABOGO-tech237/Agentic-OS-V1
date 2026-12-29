@@ -4,16 +4,29 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 python3 "$ROOT/tests/test_agentic_core.py"
+chat_log=$(mktemp)
+chat_rc=0
 if command -v xvfb-run >/dev/null 2>&1; then
-  xvfb-run -a python3 "$ROOT/tests/test_agentic_chat.py"
+  xvfb-run -a python3 "$ROOT/tests/test_agentic_chat.py" >"$chat_log" 2>&1 || chat_rc=$?
 elif [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]]; then
-  python3 "$ROOT/tests/test_agentic_chat.py"
+  python3 "$ROOT/tests/test_agentic_chat.py" >"$chat_log" 2>&1 || chat_rc=$?
 else
-  python3 "$ROOT/tests/test_agentic_chat.py"
+  python3 "$ROOT/tests/test_agentic_chat.py" >"$chat_log" 2>&1 || chat_rc=$?
 fi
+cat "$chat_log"
+if [[ "$chat_rc" -ne 0 ]]; then
+  rm -f "$chat_log"
+  exit "$chat_rc"
+fi
+if grep -q 'test_window_sends_user_prompt_once .*skipped' "$chat_log"; then
+  echo "le test C1 a été ignoré" >&2
+  rm -f "$chat_log"
+  exit 1
+fi
+rm -f "$chat_log"
 bash "$ROOT/build/package-agentic-chat.sh" "$ROOT/out/debs-v22-selftest"
-test -f "$ROOT/out/debs-v22-selftest/agentic-chat_2.4.13_all.deb"
-chat_listing=$(dpkg-deb -c "$ROOT/out/debs-v22-selftest/agentic-chat_2.4.13_all.deb")
+test -f "$ROOT/out/debs-v22-selftest/agentic-chat_2.4.14_all.deb"
+chat_listing=$(dpkg-deb -c "$ROOT/out/debs-v22-selftest/agentic-chat_2.4.14_all.deb")
 if grep -q 'icons/hicolor/.*/agentic-chat\.\(svg\|png\)$' <<<"$chat_listing"; then
   echo "l'ancienne icône agentic-chat sur tuile est encore dans le paquet" >&2
   exit 1

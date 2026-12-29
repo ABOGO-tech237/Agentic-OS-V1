@@ -221,6 +221,14 @@ class MarkdownAndAttachTests(unittest.TestCase):
             with self.assertRaises(ChatError) as oversized:
                 load_attachment(huge)
             self.assertIn("volumineux", oversized.exception.message)
+            many = Path(tmp) / "trop.odt"
+            with zipfile.ZipFile(many, "w") as archive:
+                archive.writestr("content.xml", "<doc><p>ok</p></doc>")
+                for index in range(256):
+                    archive.writestr(f"extra-{index}.txt", "x")
+            with self.assertRaises(ChatError) as crowded:
+                load_attachment(many)
+            self.assertIn("entrées", crowded.exception.message)
 
     def test_odt_and_docx_are_read(self) -> None:
         import zipfile
@@ -342,6 +350,11 @@ class ControllerTests(unittest.TestCase):
         conv.send("bonjour")
         self.assertGreaterEqual(len(seen), 2)
         self.assertEqual(seen[0], seen[-1])
+        first = seen[-1]
+        conv.current_id = "autre-conversation"
+        with self.assertRaises(ChatError):
+            conv.send("bonjour")
+        self.assertNotEqual(seen[-1], first)
 
     def test_cancel_before_first_token_closes_socket(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -736,8 +749,12 @@ class CaptureAndSendTests(unittest.TestCase):
             gi.require_version("Gdk", "4.0")
             from gi.repository import Adw, Gdk, Gtk
         except (ImportError, ValueError):
+            if os.environ.get("CI"):
+                self.fail("GTK4 / Libadwaita indisponibles")
             self.skipTest("GTK4 / Libadwaita indisponibles")
         if not Gtk.init_check() or Gdk.Display.get_default() is None:
+            if os.environ.get("CI"):
+                self.fail("affichage GTK indisponible")
             self.skipTest("affichage GTK indisponible")
         Adw.init()
         from agentic_chat.window import ChatWindow

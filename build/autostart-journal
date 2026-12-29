@@ -134,7 +134,7 @@ if [[ "${1:-}" == "--self-test" ]]; then
   fi
   out=$(AGENTIC_EMIT_STDOUT=1 AGENTIC_AUTOSTART_READY=1 \
     AGENTIC_AUTOSTART_STATE=active AGENTIC_AUTOSTART_HEALTH=200 "$0")
-  if ! printf '%s\n' "$out" | grep -qx 'AGENTIC_OS_CI_PROBE=skipped'; then
+  if ! grep -qx 'AGENTIC_OS_CI_PROBE=skipped' <<<"$out"; then
     echo "marqueur de sonde absent : $out" >&2
     exit 1
   fi
@@ -189,8 +189,27 @@ if ! session_ready; then
       emit "AGENTIC_OS_SESSION_DIAG $line"
     done || true
   done
+  emit "AGENTIC_OS_SESSION_DIAG loginctl list-sessions"
+  timeout 5 loginctl list-sessions --no-legend 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done || true
   emit "AGENTIC_OS_SESSION_DIAG systemctl --failed"
   timeout 5 systemctl --failed --no-pager --no-legend 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done || true
+  live_user=$(ps -eo user=,comm= | awk '$2=="xfce4-session" || $2=="xfce4-panel" {print $1; exit}')
+  if [[ -n "${live_user:-}" && "$live_user" != root ]]; then
+    live_uid=$(id -u "$live_user")
+    emit "AGENTIC_OS_SESSION_DIAG systemctl --user user=$live_user"
+    timeout 5 runuser -u "$live_user" -- env XDG_RUNTIME_DIR="/run/user/$live_uid" LC_ALL=C LANGUAGE='' \
+      systemctl --user --failed --no-pager --no-legend 2>&1 | while IFS= read -r line; do
+      emit "AGENTIC_OS_SESSION_DIAG $line"
+    done || true
+  else
+    emit "AGENTIC_OS_SESSION_DIAG systemctl --user indisponible"
+  fi
+  emit "AGENTIC_OS_SESSION_DIAG ps"
+  ps -ef | grep -E 'xfce|lightdm|Xorg' | grep -v grep | while IFS= read -r line; do
     emit "AGENTIC_OS_SESSION_DIAG $line"
   done || true
   emit "AGENTIC_OS_SESSION_DIAG agentic-office-apparmor"

@@ -125,7 +125,7 @@ class Panel:
         ids: list[str] = []
         for item in self.values(f"/panels/{panel}/plugin-ids"):
             if not item.isdigit():
-                continue
+                raise ValueError(f"identifiant de greffon non numérique : {item}")
             ids.append(item)
         return ids
 
@@ -292,9 +292,9 @@ def agentic_empty(panel: Panel, plugin_id: str, owned: set[str]) -> bool:
     items = launcher_items(panel, plugin_id)
     if items:
         return False
-    # L'ancien ∞ publié en v0.3.0 occupe le greffon 17. Un autre identifiant
-    # n'est retiré que s'il figure déjà dans le dock-state du profil.
-    known = plugin_id in owned or plugin_id == "17"
+    # Un lanceur vide n'est retiré que s'il figure dans le dock-state,
+    # y compris l'ancien ∞ d'identifiant 17.
+    known = plugin_id in owned
     if not known:
         return False
     directory = panel_dir() / f"launcher-{plugin_id}"
@@ -489,7 +489,12 @@ def convert_legacy(panel: Panel, plugin_id: str) -> bool:
             replaced.append(item)
     if not done:
         replaced.append(CHAT)
-    return panel.set_items(plugin_id, replaced)
+    if not panel.set_items(plugin_id, replaced):
+        return False
+    leftover = directory / "emperor-ia.desktop"
+    if leftover.is_file() and "emperor-ia.desktop" not in replaced:
+        leftover.unlink()
+    return True
 
 
 def drop_legacy_items(panel: Panel, plugin_id: str) -> list[str] | None:
@@ -544,8 +549,11 @@ def infer_first_pass(panel: Panel, ids: list[str], removed: set[str]) -> tuple[s
         removed.add("separator")
     # Un compte déjà intégré a reçu Docs, Sheets et Slides. S'il en manque
     # un et qu'il n'y a pas launchers-removed, on ne le recrée pas.
-    marker = config_home() / "agentic-office" / "desktop-integrated"
-    if marker.is_file() and not marker.is_symlink():
+    markers = (
+        config_home() / "agentic-office" / "desktop-integrated",
+        config_home() / "agentic-office" / "desktop-integrated-v2",
+    )
+    if any(marker.is_file() and not marker.is_symlink() for marker in markers):
         present_office = present_office_names(panel, ids)
         for name in OFFICE:
             offered.add(name)
@@ -554,7 +562,7 @@ def infer_first_pass(panel: Panel, ids: list[str], removed: set[str]) -> tuple[s
     return offered, removed
 
 
-def apply(force: bool = False) -> int:
+def apply() -> int:
     lock = acquire_lock()
     if lock is None:
         return 0
@@ -570,8 +578,6 @@ def apply(force: bool = False) -> int:
         if not ids:
             log("plugin-ids de panel-2 illisible, dock inchangé")
             return 1
-        if force:
-            log("passage forcé")
         before = list(ids)
         state = load_state()
         first = state is None
@@ -696,14 +702,14 @@ def present_office_names(panel: Panel, ids: list[str]) -> set[str]:
 def main() -> int:
     args = sys.argv[1:]
     if args and args[0] in {"-h", "--help"}:
-        print("agentic-dock [--force]")
+        print("agentic-dock")
         return 0
-    unknown = [item for item in args if item not in {"--force", "--autostart"}]
+    unknown = [item for item in args if item != "--autostart"]
     if unknown:
         log("option inconnue : " + " ".join(unknown))
         return 1
     try:
-        return apply(force="--force" in args)
+        return apply()
     except Exception as exc:  # noqa: BLE001
         log(str(exc))
         return 1

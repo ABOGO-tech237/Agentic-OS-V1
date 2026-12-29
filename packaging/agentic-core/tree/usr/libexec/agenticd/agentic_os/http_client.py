@@ -47,7 +47,7 @@ def _shutdown_sock(sock: Any) -> None:
         pass
     try:
         sock.close()
-    except OSError:
+    except (OSError, AttributeError):
         pass
 
 
@@ -58,7 +58,47 @@ def stream_cancelled(request_id: str) -> bool:
         return request_id in _PENDING_CANCEL
 
 
+def _close_quietly(closer: Any) -> None:
+    if closer is None:
+        return
+    close = getattr(closer, "close", None)
+    if close is None:
+        return
+    try:
+        close()
+    except (OSError, AttributeError, ValueError):
+        pass
+
+
+def _live_sock(conn: Any, response: Any = None, fallback: Any = None) -> Any:
+    sock = getattr(conn, "sock", None) if conn is not None else None
+    if sock is not None:
+        return sock
+    if fallback is not None:
+        return fallback
+    fp = getattr(response, "fp", None)
+    raw = getattr(fp, "raw", None)
+    return getattr(raw, "_sock", None)
+
+
 def close_stream(request_id: str) -> None:
+    """Ferme le flux. Ne marque pas la requête comme annulée."""
+    if not request_id:
+        return
+    with _STREAMS_LOCK:
+        item = _STREAMS.pop(request_id, None)
+    if item is None:
+        return
+    sock = item.get("sock")
+    if sock is None:
+        sock = _live_sock(item.get("conn"), item.get("response"))
+    _shutdown_sock(sock)
+    _close_quietly(item.get("response"))
+    _close_quietly(item.get("conn"))
+
+
+def cancel_stream(request_id: str) -> None:
+    """Annulation demandée par l'utilisateur : le prochain essai ne doit pas reprendre ce flux."""
     if not request_id:
         return
     with _STREAMS_LOCK:
@@ -67,46 +107,7 @@ def close_stream(request_id: str) -> None:
             extra = list(_PENDING_CANCEL)[:-128]
             for item_id in extra:
                 _PENDING_CANCEL.discard(item_id)
-        item = _STREAMS.pop(request_id, None)
-    if item is None:
-        return
-    _shutdown_sock(item.get("sock"))
-    response = item.get("response")
-    if response is not None:
-        try:
-            response.close()
-        except OSError:
-            pass
-    conn = item.get("conn")
-    if conn is not None:
-        try:
-            conn.close()
-        except OSError:
-            pass
-
-
-def cancel_local_generation(base_url: str = "http://127.0.0.1:8088/v1") -> None:
-    """Demande l'arrêt de la tâche llama-server, sans faire échouer l'annulation."""
-    parsed = urlparse(base_url)
-    host = parsed.hostname or "127.0.0.1"
-    port = parsed.port or 8088
-    if host not in {"127.0.0.1", "localhost", "::1"}:
-        return
-    for path in ("/slots/0?action=cancel", "/slots/0?action=erase"):
-        conn: http.client.HTTPConnection | None = None
-        try:
-            conn = http.client.HTTPConnection(host, port, timeout=0.4)
-            conn.request("POST", path)
-            response = conn.getresponse()
-            response.read()
-        except OSError:
-            return
-        finally:
-            if conn is not None:
-                try:
-                    conn.close()
-                except OSError:
-                    pass
+    close_stream(request_id)
 
 
 def _register_stream(request_id: str, conn: Any, sock: Any, response: Any = None) -> None:
@@ -258,12 +259,12 @@ def request_sse(
     response = None
     try:
         conn, parsed = _connect(url, timeout)
-        _register_stream(request_id, conn, conn.sock)
+        _register_stream(request_id, conn, _live_sock(conn))
         if (should_stop and should_stop()) or stream_cancelled(request_id):
             return
         conn.request("POST", _request_target(parsed), body=data, headers=req_headers)
         response = conn.getresponse()
-        _register_stream(request_id, conn, conn.sock, response)
+        _register_stream(request_id, conn, _live_sock(conn, response), response)
         if 300 <= response.status < 400:
             raise AgenticError(
                 "Le fournisseur a renvoyé une redirection, refusée.",
@@ -276,7 +277,13 @@ def request_sse(
         while True:
             if should_stop and should_stop():
                 break
-            raw = response.readline()
+            try:
+                raw = response.readline()
+            except AttributeError:
+                # close_stream a pu fermer le descripteur pendant la lecture.
+                if stream_cancelled(request_id) or (should_stop and should_stop()):
+                    return
+                break
             if not raw:
                 break
             line = raw.decode("utf-8", errors="replace").strip()

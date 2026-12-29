@@ -26,7 +26,7 @@ from .config import ROLES, load_config, save_user_overlay
 from .errors import AgenticError
 from .paths import data_dir, db_path, port_path, socket_path, token_path
 from .profiles import ProfileManager, open_controller
-from .http_client import cancel_local_generation, close_stream, request_json
+from .http_client import cancel_stream, request_json
 from .redact import redact_obj, redact_text
 from .router import Router
 from .secrets import SecretStore, open_store, require_key, status_payload
@@ -184,8 +184,7 @@ class App:
             request_id = str(body.get("request_id") or "")
             if request_id:
                 self._remember_cancel(request_id)
-                close_stream(request_id)
-                self._cancel_local_generation()
+                cancel_stream(request_id)
             return 200, {"ok": True, "cancelled": bool(request_id)}
         if method == "GET" and route == "/v1/catalog":
             return 200, {"ok": True, **self.catalog()}
@@ -349,14 +348,20 @@ class App:
                     code="config",
                 )
             overlay_spec["base_url"] = base_url.rstrip("/")
-            previous = str(self.config["providers"][provider].get("base_url") or "")
-            if _url_host(previous) and _url_host(previous) != _url_host(base_url):
+            new_host = _url_host(base_url)
+            bound = self._key_hosts.get(provider, "")
+            has_key = False
+            try:
+                has_key = self.secrets.has_key(provider)
+            except AgenticError:
+                has_key = False
+            if has_key and new_host and (not bound or bound != new_host):
                 if not body.get("confirm_host_change"):
                     raise AgenticError(
                         "L'hôte du fournisseur a changé. Confirmez avant de réutiliser la clé.",
                         code="hote",
                     )
-                self._key_hosts[provider] = _url_host(base_url)
+                self._key_hosts[provider] = new_host
         if not overlay_spec:
             raise AgenticError(
                 "Indiquez un modèle ou une URL de fournisseur.",
@@ -375,6 +380,20 @@ class App:
         ephemeral = (ephemeral_key or "").strip()
         if adapter != "local_llama" and not ephemeral:
             require_key(self.secrets, provider)
+        key = ephemeral or None
+        host = _url_host(str(spec.get("base_url") or ""))
+        stored_host = self._key_hosts.get(provider, "")
+        has_stored = False
+        if not key:
+            try:
+                has_stored = self.secrets.has_key(provider)
+            except AgenticError:
+                has_stored = False
+        if has_stored and (not stored_host or not host or stored_host != host):
+            raise AgenticError(
+                "L'hôte du fournisseur a changé. La clé du trousseau n'est pas réutilisée sans confirmation.",
+                code="hote",
+            )
         if os.environ.get("AGENTICD_PROBE", "") == "mock":
             return {
                 "ok": True,
@@ -383,14 +402,6 @@ class App:
                 "verified": True,
                 "reachable": True,
             }
-        key = ephemeral or None
-        host = _url_host(str(spec.get("base_url") or ""))
-        stored_host = self._key_hosts.get(provider, "")
-        if not key and stored_host and host and stored_host != host:
-            raise AgenticError(
-                "L'hôte du fournisseur a changé. La clé du trousseau n'est pas réutilisée sans confirmation.",
-                code="hote",
-            )
         if not key and (adapter != "local_llama" or str(spec.get("auth") or "required") != "optional"):
             try:
                 key = self.secrets.get_key(provider)
@@ -514,11 +525,12 @@ class App:
     def _persist_user(self, cid: str | None, user_text: str, request_id: str = "") -> None:
         if not cid or not user_text:
             return
-        if request_id and request_id in self._persisted_requests:
+        dedup = f"{cid}\0{request_id}" if request_id else ""
+        if dedup and dedup in self._persisted_requests:
             return
         self.db.add_message(cid, "user", user_text)
-        if request_id:
-            self._persisted_requests.add(request_id)
+        if dedup:
+            self._persisted_requests.add(dedup)
             self._trim_request_ids()
 
     def _persist_assistant(self, cid: str | None, reply: dict[str, Any]) -> None:
@@ -650,10 +662,6 @@ class App:
         # enregistrer le message utilisateur une seconde fois.
         self._cancelled.discard(request_id)
 
-    def _cancel_local_generation(self) -> None:
-        spec = (self.config.get("providers") or {}).get("local") or {}
-        cancel_local_generation(str(spec.get("base_url") or "http://127.0.0.1:8088/v1"))
-
     def _trim_request_ids(self) -> None:
         for bucket in (self._cancelled, self._persisted_requests):
             if len(bucket) > 256:
@@ -673,9 +681,14 @@ class App:
             return 200, {"ok": True, **status_payload(self.secrets, provider)}
         if method == "DELETE" and not action:
             deleted = self.secrets.delete_key(provider)
+            self._key_hosts.pop(provider, None)
             return 200, {"ok": True, "provider": provider, "deleted": deleted}
         if method == "GET" and action in {"", "status"}:
-            return 200, {"ok": True, **status_payload(self.secrets, provider)}
+            payload = status_payload(self.secrets, provider)
+            host = self._key_hosts.get(provider, "")
+            payload["key_host"] = host
+            payload["key_host_known"] = bool(host)
+            return 200, {"ok": True, **payload}
         if method == "POST" and action == "verify":
             present = self.secrets.has_key(provider)
             if not present:
@@ -764,8 +777,7 @@ class Handler(BaseHTTPRequestHandler):
             sock = self.connection
             while not stop.wait(0.15):
                 if request_id and request_id in self.server.app._cancelled:
-                    close_stream(request_id)
-                    self.server.app._cancel_local_generation()
+                    cancel_stream(request_id)
                     continue
                 try:
                     ready, _, _ = select.select([sock], [], [], 0)
@@ -782,8 +794,7 @@ class Handler(BaseHTTPRequestHandler):
                 if peek == b"":
                     if request_id:
                         self.server.app._remember_cancel(request_id)
-                        close_stream(request_id)
-                        self.server.app._cancel_local_generation()
+                        cancel_stream(request_id)
                     return
 
         watcher = None
@@ -798,8 +809,7 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, OSError):
             if request_id:
                 self.server.app._remember_cancel(request_id)
-                close_stream(request_id)
-                self.server.app._cancel_local_generation()
+                cancel_stream(request_id)
         finally:
             stop.set()
             close = getattr(events, "close", None)

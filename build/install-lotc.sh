@@ -60,7 +60,7 @@ if ! chroot "$ROOTFS" test -x /usr/bin/llama-server; then
 fi
 ver_out=$(chroot "$ROOTFS" /usr/bin/emperor-ia --version)
 printf '%s\n' "$ver_out"
-if [[ "$ver_out" != "emperor-ia 0.3.4" ]]; then
+if [[ "$ver_out" != "emperor-ia 0.3.5" ]]; then
   log "version emperor-ia inattendue : $ver_out"
   exit 1
 fi

@@ -42,6 +42,12 @@ if [ "$1" = "configure" ]; then
         fi
       fi
     done
+    if [ -r /sys/kernel/security/apparmor/profiles ] \
+      && [ -x /usr/libexec/emperor-ia/load-apparmor ]; then
+      if ! /usr/libexec/emperor-ia/load-apparmor; then
+        echo "emperor-ia: l'état AppArmor n'a pas été publié" >&2
+      fi
+    fi
   fi
   mkdir -p /etc/systemd/system /etc/systemd/user/default.target.wants
   ln -sfn /dev/null /etc/systemd/system/llama-server.service

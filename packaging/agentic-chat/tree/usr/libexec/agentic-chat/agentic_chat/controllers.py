@@ -230,12 +230,17 @@ class ConversationController:
             and not item.get("pending")
         ]
         history.append({"role": "user", "content": prompt})
-        if self._pending_request_id and self._pending_prompt == prompt:
+        if (
+            self._pending_request_id
+            and self._pending_prompt == prompt
+            and getattr(self, "_pending_conversation", None) == self.current_id
+        ):
             request_id = self._pending_request_id
         else:
             request_id = f"chat-{token}-{id(self)}"
         self._pending_request_id = request_id
         self._pending_prompt = prompt
+        self._pending_conversation = self.current_id
         self._request_id = request_id
         body: dict[str, Any] = {
             "role": role,

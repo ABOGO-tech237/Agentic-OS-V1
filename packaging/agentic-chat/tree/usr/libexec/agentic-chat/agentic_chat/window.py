@@ -50,6 +50,7 @@ class ChatWindow(Adw.ApplicationWindow):
         self.connect("close-request", self._on_close)
         self.connect("map", self._on_map)
         self._centered = False
+        self.set_opacity(0)
 
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
@@ -657,6 +658,7 @@ class ChatWindow(Adw.ApplicationWindow):
             wid = self._chat_window_id()
             if not wid:
                 self._centered = False
+                GLib.timeout_add(150, self._center_on_workarea)
                 return False
             env = self._c_env()
             area = subprocess.run(
@@ -721,8 +723,10 @@ class ChatWindow(Adw.ApplicationWindow):
                 timeout=2,
                 env=env,
             )
+            self.set_opacity(1)
         except Exception as exc:  # noqa: BLE001
             print(f"agentic-chat: centrage impossible ({exc})", file=sys.stderr)
+            self.set_opacity(1)
         return False
 
     def _window_geometry(self) -> tuple[int, int, int, int] | None:

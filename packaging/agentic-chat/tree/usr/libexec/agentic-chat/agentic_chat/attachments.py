@@ -36,6 +36,7 @@ MAX_TEXT = 400_000
 MAX_IMAGE = 4_000_000
 MAX_OFFICE_UNCOMPRESSED = 20_000_000
 MAX_OFFICE_RATIO = 100
+MAX_OFFICE_ENTRIES = 256
 
 
 def _magic(header: bytes) -> str:
@@ -67,12 +68,25 @@ def _office_text(path: Path) -> str:
         with zipfile.ZipFile(path) as archive:
             total = 0
             compressed = 0
-            for info in archive.infolist():
-                total += max(info.file_size, 0)
-                compressed += max(info.compress_size, 0)
-                if info.file_size > MAX_OFFICE_UNCOMPRESSED or total > MAX_OFFICE_UNCOMPRESSED:
+            entries = archive.infolist()
+            if len(entries) > MAX_OFFICE_ENTRIES:
+                raise ChatError(
+                    f"Le document {path.name} contient trop d'entrées.",
+                    code="piece",
+                )
+            for info in entries:
+                size = max(info.file_size, 0)
+                packed = max(info.compress_size, 0)
+                total += size
+                compressed += packed
+                if size > MAX_OFFICE_UNCOMPRESSED or total > MAX_OFFICE_UNCOMPRESSED:
                     raise ChatError(
                         f"Le document {path.name} est trop volumineux une fois décompressé.",
+                        code="piece",
+                    )
+                if packed > 0 and size > 1_000_000 and (size / packed) > MAX_OFFICE_RATIO:
+                    raise ChatError(
+                        f"Le document {path.name} a un taux de compression refusé.",
                         code="piece",
                     )
             if compressed > 0 and total > 1_000_000 and (total / compressed) > MAX_OFFICE_RATIO:

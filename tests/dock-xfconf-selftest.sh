@@ -72,6 +72,14 @@ if got != ["11", "12"]:
 got = mod.parse_xfconf_values("La valeur est un tableau de 7 éléments :\n\n11\n12\n13\n14\n15\n16\n17\n")
 if got != ["11", "12", "13", "14", "15", "16", "17"]:
     raise SystemExit(f"en-tête xfconf français mal lu : {got}")
+panel = mod.Panel.__new__(mod.Panel)
+panel.values = lambda prop: ["11", "pas-un-id", "12"]
+try:
+    panel.plugin_ids("panel-2")
+except ValueError:
+    pass
+else:
+    raise SystemExit("une entrée non numérique a été ignorée")
 print("ok lecture des tableaux xfconf")
 PY
 
@@ -368,7 +376,10 @@ run_chat
 run_office
 assert_order "v0.3.0 intact" "11 12 13 14 15 18 19 20 16 17"
 assert_one_chat
-test -f "$PANEL/launcher-17/emperor-ia.desktop"
+if [[ -f "$PANEL/launcher-17/emperor-ia.desktop" ]]; then
+  echo "emperor-ia.desktop est resté dans launcher-17 après la conversion" >&2
+  exit 1
+fi
 test -f "$PANEL/launcher-17/agentic-chat.desktop"
 
 # 5. v0.3.0, ancien assistant retiré : Chat ne revient pas.
@@ -503,6 +514,89 @@ run_chat
 run_office
 assert_absent "desktop-integrated sans slides" "$slides"
 echo "ok desktop-integrated : $(read_ids /panels/panel-2/plugin-ids)"
+
+# 8e. desktop-integrated-v2 seul : Slides n'est pas recréé.
+reset_profile
+run_chat
+run_office
+slides=$(python3 - "$PANEL" <<'PY'
+import sys
+from pathlib import Path
+panel = Path(sys.argv[1])
+for directory in sorted(panel.glob("launcher-*")):
+    if (directory / "agentic-slides.desktop").is_file():
+        print(directory.name.split("-", 1)[1])
+        break
+PY
+)
+ids=$(read_ids /panels/panel-2/plugin-ids)
+kept=()
+for id in $ids; do
+  [[ "$id" == "$slides" ]] && continue
+  kept+=("$id")
+done
+write_ids /panels/panel-2/plugin-ids "${kept[@]}"
+rm -f "$XDG_CONFIG_HOME/agentic-os/dock-state" \
+  "$XDG_CONFIG_HOME/agentic-office/desktop-integrated"
+mkdir -p "$XDG_CONFIG_HOME/agentic-office"
+printf '1\n' >"$XDG_CONFIG_HOME/agentic-office/desktop-integrated-v2"
+snapshot_users
+run_chat
+run_office
+assert_absent "desktop-integrated-v2 sans slides" "$slides"
+echo "ok desktop-integrated-v2 : $(read_ids /panels/panel-2/plugin-ids)"
+
+# 8f. Un lanceur vide d'identifiant 17 n'est retiré que s'il est dans dock-state.
+reset_profile
+xfconf-query -c xfce4-panel -p /plugins/plugin-17 -n -t string -s launcher >/dev/null 2>&1 || true
+xfconf-query -c xfce4-panel -p /plugins/plugin-17/items -r >/dev/null 2>&1 || true
+rm -rf "$PANEL/launcher-17"
+write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16 17
+mkdir -p "$XDG_CONFIG_HOME/agentic-os"
+printf '%s\n' '{"offered":[],"removed":[],"owned":[]}' >"$XDG_CONFIG_HOME/agentic-os/dock-state"
+run_chat
+got=$(read_ids /panels/panel-2/plugin-ids)
+case " $got " in
+  *" 17 "*) ;;
+  *) echo "le lanceur vide 17 a été retiré sans être dans dock-state : $got" >&2; exit 1 ;;
+esac
+printf '%s\n' '{"offered":[],"removed":[],"owned":["17"]}' >"$XDG_CONFIG_HOME/agentic-os/dock-state"
+run_chat
+got=$(read_ids /panels/panel-2/plugin-ids)
+case " $got " in
+  *" 17 "*) echo "le lanceur vide 17 enregistré est resté : $got" >&2; exit 1 ;;
+esac
+echo "ok lanceur vide 17"
+
+# 8g. Une entrée non numérique fait échouer le dock avant toute écriture.
+python3 - "$ROOT" "$XDG_CONFIG_HOME/agentic-os/dock-state" <<'PY'
+import importlib.machinery
+import importlib.util
+import sys
+from pathlib import Path
+path = Path(sys.argv[1]) / "packaging/agentic-core/tree/usr/libexec/agentic-os/agentic-dock"
+state = Path(sys.argv[2])
+before = state.read_bytes() if state.is_file() else None
+loader = importlib.machinery.SourceFileLoader("agentic_dock_e5", str(path))
+spec = importlib.util.spec_from_loader(loader.name, loader)
+mod = importlib.util.module_from_spec(spec)
+loader.exec_module(mod)
+real = mod.Panel.values
+
+def values(self, prop):
+    if prop.endswith("/plugin-ids"):
+        return ["11", "abc", "16"]
+    return real(self, prop)
+
+mod.Panel.values = values
+rc = mod.apply()
+if rc != 1:
+    raise SystemExit(f"plugin-ids non numérique a rendu {rc}")
+after = state.read_bytes() if state.is_file() else None
+if after != before:
+    raise SystemExit("dock-state a été écrit malgré l'entrée non numérique")
+print("ok entrée non numérique")
+PY
 
 # 9. Lanceur groupé emperor-ia + Firefox.
 reset_profile
@@ -916,9 +1010,25 @@ assert_order "office tardif" "11 12 13 14 15 18 19 20 16 17"
 echo "ok office tardif"
 
 echo "dock-xfconf-selftest ok"
-if [[ -z "${DOCK_SELFTEST_LOCALE:-}" ]] && locale -a 2>/dev/null | grep -qi '^fr_FR\.utf-\?8$'; then
-  echo "relance du selftest dock sous fr_FR.UTF-8"
-  DOCK_SELFTEST_LOCALE=fr LANG=fr_FR.UTF-8 LANGUAGE=fr LC_ALL=fr_FR.UTF-8 \
-    bash "$ROOT/tests/dock-xfconf-selftest.sh"
+if [[ "${DOCK_SELFTEST_LOCALE:-}" == fr ]]; then
+  header=$(LC_ALL=fr_FR.UTF-8 LANGUAGE=fr xfconf-query -c xfce4-panel -p /panels/panel-2/plugin-ids || true)
+  case "$header" in
+    *"La valeur est un tableau"*) ;;
+    *)
+      echo "xfconf-query n'a pas produit l'en-tête français : $header" >&2
+      exit 1
+      ;;
+  esac
+  echo "ok en-tête xfconf français"
+fi
+if [[ -z "${DOCK_SELFTEST_LOCALE:-}" ]]; then
+  if locale -a 2>/dev/null | grep -qi '^fr_FR\.utf-\?8$'; then
+    echo "relance du selftest dock sous fr_FR.UTF-8"
+    DOCK_SELFTEST_LOCALE=fr LANG=fr_FR.UTF-8 LANGUAGE=fr LC_ALL=fr_FR.UTF-8 \
+      bash "$ROOT/tests/dock-xfconf-selftest.sh"
+  elif [[ -n "${CI:-}" ]]; then
+    echo "fr_FR.UTF-8 est absent : le selftest dock français ne peut pas être sauté" >&2
+    exit 1
+  fi
 fi
 EOS

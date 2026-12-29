@@ -98,26 +98,27 @@ class WelcomeController:
         self.model = PROVIDER_MODELS.get(provider, self.model)
         return self.provider
 
-    def current_provider_url(self) -> str:
-        try:
-            catalog = self.client.catalog()
-        except WelcomeError:
-            return ""
-        for item in catalog.get("providers") or []:
-            if isinstance(item, dict) and item.get("id") == self.provider:
-                return str(item.get("base_url") or "")
-        return ""
+    def key_binding(self) -> tuple[bool, str, bool]:
+        """Présence de la clé et hôte auquel elle est liée, sans lire la clé."""
+        status = self.client.secret_status(self.provider)
+        present = bool(status.get("present"))
+        host = str(status.get("key_host") or "").strip().lower()
+        known = bool(status.get("key_host_known")) and bool(host)
+        return present, host, known
 
     def host_change_needs_confirm(self, base_url: str) -> bool:
-        previous = (urlparse(self.current_provider_url()).hostname or "").lower()
         chosen = (urlparse(base_url).hostname or "").lower()
-        if not previous or not chosen or previous == chosen:
+        if not chosen:
             return False
-        # Premier réglage : l'hôte encore celui du paquet n'a pas été choisi
-        # par l'utilisateur. On n'affiche rien.
-        if previous == "api.openai.com" and not self.host_confirmed:
+        try:
+            present, previous, known = self.key_binding()
+        except WelcomeError:
+            return True
+        if not present:
             return False
-        return True
+        if not known:
+            return True
+        return previous != chosen
 
     def apply_endpoint(self, confirm_host_change: bool = False) -> None:
         if self.provider != "openai_compat" or not self.endpoint:
@@ -132,9 +133,10 @@ class WelcomeController:
             self.provider,
             base_url=self.endpoint,
             model=self.model,
-            confirm_host_change=True,
+            confirm_host_change=confirm_host_change,
         )
-        self.host_confirmed = True
+        if confirm_host_change:
+            self.host_confirmed = True
 
     def set_endpoint(self, url: str) -> str:
         text = (url or "").strip()
@@ -190,11 +192,12 @@ class WelcomeController:
                         code="config",
                     )
                 self.apply_endpoint()
-            present = False
-            try:
-                present = bool(self.client.secret_status(self.provider).get("present"))
-            except WelcomeError:
-                present = self.secret_present
+            present = self.secret_present
+            if not present:
+                try:
+                    present = bool(self.client.secret_status(self.provider).get("present"))
+                except WelcomeError:
+                    present = False
             if not present:
                 raise WelcomeError(
                     "Enregistrez une clé API avant d'activer ce profil.",

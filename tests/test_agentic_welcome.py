@@ -58,6 +58,8 @@ class FakeClient:
         self.secrets: dict[str, str] = {}
         self.roles: dict[str, tuple[str, str]] = {}
         self.providers: dict[str, dict[str, str]] = {}
+        self.key_hosts: dict[str, str] = {}
+        self.last_confirm = False
         self.local_active = True
         self.local_enabled = True
 
@@ -119,10 +121,23 @@ class FakeClient:
         return {"ok": True, "profile": self.profile, "providers": providers}
 
     def secret_status(self, provider: str) -> dict:
-        return {"ok": True, "provider": provider, "present": provider in self.secrets}
+        host = getattr(self, "key_hosts", {}).get(provider, "")
+        return {
+            "ok": True,
+            "provider": provider,
+            "present": provider in self.secrets,
+            "key_host": host,
+            "key_host_known": bool(host),
+        }
 
     def secret_set(self, provider: str, key: str) -> dict:
         self.secrets[provider] = key
+        host = (self.providers.get(provider) or {}).get("base_url") or "https://api.openai.com/v1"
+        if not hasattr(self, "key_hosts"):
+            self.key_hosts = {}
+        from urllib.parse import urlparse
+
+        self.key_hosts[provider] = (urlparse(host).hostname or "").lower()
         return {"ok": True, "provider": provider, "present": True}
 
     def secret_probe(self, provider: str, key: str = "") -> dict:
@@ -230,7 +245,9 @@ class ControllerTests(unittest.TestCase):
         self.ctl.set_endpoint("https://llm.example/v1")
         self.assertFalse(self.ctl.host_change_needs_confirm(self.ctl.endpoint))
         self.ctl.apply_endpoint()
-        self.assertTrue(self.client.last_confirm)
+        self.assertFalse(self.client.last_confirm)
+        self.client.secrets["openai_compat"] = SECRET
+        self.client.key_hosts = {"openai_compat": "llm.example"}
         self.ctl.set_endpoint("https://autre.example/v1")
         self.assertTrue(self.ctl.host_change_needs_confirm(self.ctl.endpoint))
         with self.assertRaises(WelcomeError) as caught:
@@ -238,7 +255,40 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "hote")
         self.assertIn("La clé sera envoyée à autre.example. Continuer ?", caught.exception.message)
         self.ctl.apply_endpoint(confirm_host_change=True)
+        self.assertTrue(self.client.last_confirm)
         self.assertEqual(self.client.providers["openai_compat"]["base_url"], "https://autre.example/v1")
+
+    def test_catalog_failure_still_requires_confirm_before_host_change(self) -> None:
+        self.ctl.choose_profile("api")
+        self.ctl.choose_provider("openai_compat")
+        self.client.secrets["openai_compat"] = SECRET
+        self.client.key_hosts = {"openai_compat": "hote-a.example"}
+        self.client.providers["openai_compat"] = {"base_url": "https://hote-a.example/v1", "model": "gpt"}
+
+        def catalog() -> dict:
+            raise WelcomeError("catalogue indisponible", code="reseau")
+
+        self.client.catalog = catalog  # type: ignore[method-assign]
+        self.ctl.set_endpoint("https://hote-b.example/v1")
+        self.assertTrue(self.ctl.host_change_needs_confirm(self.ctl.endpoint))
+        with self.assertRaises(WelcomeError) as caught:
+            self.ctl.apply_endpoint()
+        self.assertEqual(caught.exception.code, "hote")
+        self.assertFalse(self.client.last_confirm)
+        self.assertEqual(self.client.providers["openai_compat"]["base_url"], "https://hote-a.example/v1")
+
+    def test_reopened_welcome_confirms_when_key_is_bound_to_openai(self) -> None:
+        self.ctl.choose_profile("api")
+        self.ctl.choose_provider("openai_compat")
+        self.client.secrets["openai_compat"] = SECRET
+        self.client.key_hosts = {"openai_compat": "api.openai.com"}
+        self.ctl.host_confirmed = False
+        self.ctl.set_endpoint("https://llm.example/v1")
+        self.assertTrue(self.ctl.host_change_needs_confirm(self.ctl.endpoint))
+        with self.assertRaises(WelcomeError) as caught:
+            self.ctl.apply_endpoint()
+        self.assertEqual(caught.exception.code, "hote")
+        self.assertFalse(getattr(self.client, "last_confirm", False))
 
 
 class DaemonIntegrationTests(unittest.TestCase):

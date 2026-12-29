@@ -5,6 +5,7 @@ Before=systemd-user-sessions.service
 
 [Service]
 Type=oneshot
+TimeoutStartSec=30s
 ExecStart=/usr/libexec/emperor-ia/load-apparmor
 RemainAfterExit=yes
 

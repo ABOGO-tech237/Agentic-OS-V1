@@ -36,7 +36,7 @@ if ! chroot "$ROOTFS" test -x /usr/bin/agentic-welcome; then
 fi
 ver_out=$(chroot "$ROOTFS" /usr/bin/agentic-welcome --version)
 printf '%s\n' "$ver_out"
-if [[ "$ver_out" != "agentic-welcome 2.6.8" ]]; then
+if [[ "$ver_out" != "agentic-welcome 2.6.9" ]]; then
   log "version agentic-welcome inattendue : $ver_out"
   exit 1
 fi

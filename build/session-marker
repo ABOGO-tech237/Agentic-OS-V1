@@ -80,8 +80,27 @@ dump_session_diag() {
       emit "AGENTIC_OS_SESSION_DIAG $line"
     done || true
   done
+  emit "AGENTIC_OS_SESSION_DIAG loginctl list-sessions"
+  timeout 5 loginctl list-sessions --no-legend 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done || true
   emit "AGENTIC_OS_SESSION_DIAG systemctl --failed"
   timeout 5 systemctl --failed --no-pager --no-legend 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done || true
+  live_user=$(ps -eo user=,comm= | awk '$2=="xfce4-session" || $2=="xfce4-panel" {print $1; exit}')
+  if [ -n "${live_user:-}" ] && [ "$live_user" != root ]; then
+    live_uid=$(id -u "$live_user")
+    emit "AGENTIC_OS_SESSION_DIAG systemctl --user user=$live_user"
+    timeout 5 runuser -u "$live_user" -- env XDG_RUNTIME_DIR="/run/user/$live_uid" LC_ALL=C LANGUAGE='' \
+      systemctl --user --failed --no-pager --no-legend 2>&1 | while IFS= read -r line; do
+      emit "AGENTIC_OS_SESSION_DIAG $line"
+    done || true
+  else
+    emit "AGENTIC_OS_SESSION_DIAG systemctl --user indisponible"
+  fi
+  emit "AGENTIC_OS_SESSION_DIAG ps"
+  ps -ef | grep -E 'xfce|lightdm|Xorg' | grep -v grep | while IFS= read -r line; do
     emit "AGENTIC_OS_SESSION_DIAG $line"
   done || true
   emit "AGENTIC_OS_SESSION_DIAG agentic-office-apparmor"
@@ -258,7 +277,10 @@ PY
   fi
   if ! grep -q 'journalctl -b -u lightdm' "$0" \
     || ! grep -q 'xsession-errors' "$0" \
+    || ! grep -q 'loginctl list-sessions' "$0" \
     || ! grep -q 'systemctl --failed' "$0" \
+    || ! grep -q 'systemctl --user' "$0" \
+    || ! grep -q "xfce|lightdm|Xorg" "$0" \
     || ! grep -q 'agentic-office-apparmor.service' "$0"; then
     echo "journal de session absent du marqueur" >&2
     exit 1

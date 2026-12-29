@@ -127,9 +127,9 @@ class WelcomeWindow(Adw.ApplicationWindow):
         self._testing = False
         self.connect("map", self._center_on_primary)
         self.connect("realize", self._center_on_primary)
-        self.connect("notify::default-width", self._center_on_primary)
-        self.connect("notify::default-height", self._center_on_primary)
         self._center_tries = 0
+        self._center_done = False
+        self._center_retry_pending = False
 
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
@@ -284,6 +284,10 @@ class WelcomeWindow(Adw.ApplicationWindow):
         self.key_entry = Gtk.PasswordEntry()
         self.key_entry.set_show_peek_icon(True)
         self.key_entry.set_property("placeholder-text", "Collez la clé API")
+        self.key_entry.set_focusable(True)
+        key_click = Gtk.GestureClick()
+        key_click.connect("pressed", self._on_key_pressed)
+        self.key_entry.add_controller(key_click)
         key_group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         key_group.append(_label("Clé API"))
         key_group.append(self.key_entry)
@@ -451,10 +455,13 @@ class WelcomeWindow(Adw.ApplicationWindow):
             self._set_status(exc.message, error=True)
 
     def _center_on_primary(self, *_args: object) -> None:
-        # Un recentrage ne doit pas relever l'accueil au-dessus d'une modale.
-        # Dès que la modale disparaît, le centrage est rejoué.
+        # Un seul centrage. Une modale ouverte reporte ce centrage une fois.
+        if self._center_done:
+            return
         if modal_dialog_open():
-            GLib.timeout_add(400, self._center_retry)
+            if not self._center_retry_pending:
+                self._center_retry_pending = True
+                GLib.timeout_add(400, self._center_retry)
             return
         try:
             display = Gdk.Display.get_default()
@@ -470,7 +477,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
             geo = monitor.get_geometry()
             surface = self.get_surface()
             if surface is None:
-                return
+                raise RuntimeError("surface indisponible")
             gi.require_version("GdkX11", "4.0")
             from gi.repository import GdkX11
 
@@ -540,14 +547,17 @@ class WelcomeWindow(Adw.ApplicationWindow):
                 if placed and (abs(int(placed.get("X", x)) - x) > 2 or abs(int(placed.get("Y", y)) - y) > 2):
                     raise RuntimeError("la fenêtre n'est pas encore centrée")
                 self._center_tries = 0
+                self._center_done = True
         except Exception as exc:
             self._center_tries += 1
             print(f"agentic-welcome: centrage impossible ({exc})", file=sys.stderr)
-            if self._center_tries < 5:
+            if self._center_tries < 5 and not self._center_retry_pending:
+                self._center_retry_pending = True
                 GLib.timeout_add(150, self._center_retry)
             return
 
     def _center_retry(self) -> bool:
+        self._center_retry_pending = False
         self._center_on_primary()
         return False
 
@@ -564,10 +574,19 @@ class WelcomeWindow(Adw.ApplicationWindow):
         else:
             self.test_spinner.stop()
 
+    def _on_key_pressed(self, _gesture: Gtk.GestureClick, _n: int, _x: float, _y: float) -> None:
+        self.key_entry.grab_focus()
+
+    def _publish_test(self, status: str, error: str, token: int) -> None:
+        GLib.idle_add(self._after_test, status, error, token)
+
     def _on_test(self, _btn: Gtk.Button) -> None:
         if self._testing:
             return
         pending_key = self.key_entry.get_text().strip()
+        if not pending_key and not self.controller.secret_present:
+            self._set_status("Saisissez une clé API", error=True)
+            return
         try:
             if self.controller.provider == "openai_compat":
                 self.controller.set_endpoint(self.endpoint_entry.get_text())
@@ -593,7 +612,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
             except Exception as exc:  # noqa: BLE001
                 error = str(exc) or "Le test de connexion a échoué."
             finally:
-                GLib.idle_add(self._after_test, status, error, token)
+                self._publish_test(status, error, token)
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -615,7 +634,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
                 except Exception as exc:  # noqa: BLE001
                     error = str(exc)
                 finally:
-                    GLib.idle_add(self._after_test, status, error, self._test_token)
+                    self._publish_test(status, error, self._test_token)
 
             threading.Thread(target=worker, daemon=True).start()
 
@@ -675,8 +694,11 @@ class WelcomeWindow(Adw.ApplicationWindow):
                     if self.controller.provider == "openai_compat":
                         self.controller.set_endpoint(self.endpoint_entry.get_text())
                         self.controller.apply_endpoint()
-                    if self.key_entry.get_text().strip():
-                        self.controller.save_key(self.key_entry.get_text())
+                    typed = self.key_entry.get_text().strip()
+                    if not typed and not self.controller.secret_present:
+                        raise WelcomeError("Saisissez une clé API", code="cle_absente")
+                    if typed:
+                        self.controller.save_key(typed)
                         self.key_entry.set_text("")
                     self.controller.apply()
                     self.show_page("fin")

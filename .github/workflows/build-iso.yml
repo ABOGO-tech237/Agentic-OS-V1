@@ -359,6 +359,12 @@ jobs:
             done
           } >> "$GITHUB_STEP_SUMMARY"
           for fw in bios uefi uefi-sb offline noci; do
+            echo "===== diagnostics session ${fw} ====="
+            if grep -q 'AGENTIC_OS_SESSION_DIAG_BEGIN' "results/serial-${fw}.log" 2>/dev/null; then
+              awk '/AGENTIC_OS_SESSION_DIAG_BEGIN/,/AGENTIC_OS_SESSION_DIAG_END/' "results/serial-${fw}.log"
+            else
+              echo "(diagnostics de session absents ${fw})"
+            fi
             echo "===== tail -n 80 serial-${fw}.log ====="
             tail -n 80 "results/serial-${fw}.log" 2>/dev/null || echo "(journal série ${fw} absent)"
             echo "===== marqueurs ${fw} ====="

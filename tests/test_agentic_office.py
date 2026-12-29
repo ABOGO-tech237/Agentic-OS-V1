@@ -392,7 +392,7 @@ class MockHttpOfficeTests(unittest.TestCase):
 
 class PackageTests(unittest.TestCase):
     def test_built_oxt_if_present(self) -> None:
-        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.5.14_all.deb"
+        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.5.15_all.deb"
         if not oxt.is_file():
             self.skipTest("paquet non construit")
         # Contrôle effectué par le selftest shell ; ici on relit l'oxt du stage si besoin.
@@ -474,11 +474,33 @@ class SidebarAndBridgeTests(unittest.TestCase):
             result = subprocess.run(["sh", str(script)], env=env, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertLess(__import__("time").time() - started, 1.5)
+        with tempfile.TemporaryDirectory() as tmp:
+            profiles = Path(tmp) / "profiles"
+            profiles.write_text("autre-profil (enforce)\n", encoding="utf-8")
+            clock = Path(tmp) / "clock"
+            clock.write_text("0\n", encoding="utf-8")
+            fake_bin = Path(tmp) / "bin"
+            fake_bin.mkdir()
+            systemctl = fake_bin / "systemctl"
+            systemctl.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            systemctl.chmod(0o755)
+            env = os.environ.copy()
+            env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
+            env["AGENTIC_APPARMOR_PROFILES"] = str(profiles)
+            env["AGENTIC_APPARMOR_WAIT_SEC"] = "20"
+            env["AGENTIC_APPARMOR_FAKE_CLOCK"] = str(clock)
+            started = __import__("time").time()
+            result = subprocess.run(["sh", str(script)], env=env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(clock.read_text(encoding="utf-8").strip(), "20")
+            self.assertLess(__import__("time").time() - started, 2)
         unit = (
             REPO / "packaging/agentic-office/tree/usr/lib/systemd/system/agentic-office-apparmor.service"
         ).read_text(encoding="utf-8")
         self.assertIn("After=apparmor.service sysinit.target", unit)
         self.assertIn("Before=systemd-user-sessions.service", unit)
+        self.assertIn("TimeoutStartSec=30s", unit)
+        self.assertIn("ExecStart=-/usr/libexec/agentic-office/load-apparmor", unit)
         self.assertNotIn("display-manager.service", unit)
         postinst = (REPO / "packaging/agentic-office/debian/postinst").read_text(encoding="utf-8")
         self.assertIn("/sys/kernel/security/apparmor/profiles", postinst)

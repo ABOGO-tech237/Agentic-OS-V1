@@ -292,10 +292,39 @@ def local_key_path() -> Path:
     return Path.home() / ".local/share/emperor-ia/api-key"
 
 
+def local_server_started(base_url: str) -> bool:
+    """Vrai si le serveur local répond. Un refus de connexion veut dire arrêté."""
+    import urllib.error
+    import urllib.request
+    from urllib.parse import urlparse
+
+    parsed = urlparse(base_url)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or 8088
+    url = f"http://{host}:{port}/health"
+    try:
+        with urllib.request.urlopen(url, timeout=1.5) as response:
+            return int(getattr(response, "status", 200) or 200) < 500
+    except urllib.error.HTTPError:
+        return True
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return False
+
+
+def require_local_server(base_url: str) -> None:
+    if not local_server_started(base_url):
+        raise AgenticError(
+            "Le modèle local n'est pas démarré.",
+            code="local",
+            status=503,
+        )
+
+
 class LocalLlamaAdapter(Adapter):
     name = "local_llama"
 
     def complete(self, provider, spec, payload, store):
+        require_local_server(str(spec.get("base_url") or "http://127.0.0.1:8088/v1"))
         keyfile = local_key_path()
         if not keyfile.is_file():
             raise AgenticError(
@@ -341,6 +370,7 @@ class LocalLlamaAdapter(Adapter):
         }
 
     def stream(self, provider, spec, payload, store):
+        require_local_server(str(spec.get("base_url") or "http://127.0.0.1:8088/v1"))
         keyfile = local_key_path()
         if not keyfile.is_file():
             raise AgenticError(

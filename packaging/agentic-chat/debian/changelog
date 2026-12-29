@@ -1,3 +1,13 @@
+agentic-chat (2.4.14) resolute; urgency=medium
+
+  * Un document ODT ou DOCX est refusé s'il contient trop
+    d'entrées ou si une entrée dépasse le taux de compression.
+  * Le request_id réutilisé après un échec reste lié à la
+    conversation où l'envoi a commencé.
+  * La fenêtre Chat reste invisible jusqu'à son centrage.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 00:10:00 +0000
+
 agentic-chat (2.4.13) resolute; urgency=medium
 
   * Au premier affichage, la fenêtre Chat est centrée sur la zone

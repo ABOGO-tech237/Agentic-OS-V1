@@ -431,6 +431,19 @@ class RouterTests(unittest.TestCase):
             )
         self.assertIn("Quota dépassé", ctx.exception.message)
 
+    def test_local_model_stopped_message(self) -> None:
+        from agentic_os.adapters import LocalLlamaAdapter
+
+        adapter = LocalLlamaAdapter()
+        with self.assertRaises(AgenticError) as caught:
+            adapter.complete(
+                "local",
+                {"base_url": "http://127.0.0.1:9/v1", "model": "emperor-ia"},
+                {"messages": [{"role": "user", "content": "bonjour"}]},
+                self.store,
+            )
+        self.assertEqual(caught.exception.message, "Le modèle local n'est pas démarré.")
+
     def test_local_llama_adapter(self) -> None:
         keyfile = Path(tempfile.mkdtemp()) / "api-key"
         keyfile.write_text("local-test-key\n", encoding="utf-8")
@@ -1109,13 +1122,18 @@ class ProviderHostGuardTests(unittest.TestCase):
         )
         with self.assertRaises(AgenticError):
             app._chat({"prompt": "encore", "conversation_id": conv["id"], "request_id": "rid-err"})
-        self.assertIn("rid-err", app._persisted_requests)
+        self.assertIn(f"{conv['id']}\0rid-err", app._persisted_requests)
         with self.assertRaises(AgenticError):
             app._chat({"prompt": "encore", "conversation_id": conv["id"], "request_id": "rid-err"})
         stored = db.get_conversation(conv["id"])
         users = [item["content"] for item in stored["messages"] if item["role"] == "user"]
         self.assertEqual(users.count("encore"), 1)
         self.assertEqual(users.count("bonjour"), 1)
+        other = db.create_conversation("autre")
+        app._persist_user(other["id"], "encore", "rid-err")
+        stored_other = db.get_conversation(other["id"])
+        other_users = [item["content"] for item in stored_other["messages"] if item["role"] == "user"]
+        self.assertEqual(other_users.count("encore"), 1)
         db.close()
         tmp.cleanup()
 
@@ -1267,9 +1285,23 @@ class ProviderHostGuardTests(unittest.TestCase):
                 app.probe_provider("openai")
             self.assertEqual(probe.exception.code, "hote")
             self.assertNotIn(SECRET, str(probe.exception))
+            status = app._secrets("GET", "/v1/secrets/openai/status", {})[1]
+            self.assertEqual(status.get("key_host"), "api.openai.com")
+            self.assertNotIn(SECRET, str(status))
+            app.config["providers"]["openai"]["base_url"] = "https://evil.example/v1"
+            app._key_hosts.pop("openai", None)
+            with self.assertRaises(AgenticError) as unknown:
+                app.probe_provider("openai")
+            self.assertEqual(unknown.exception.code, "hote")
         finally:
             env.__exit__(None, None, None)
             tmp.cleanup()
+
+    def test_normal_stream_close_is_not_a_cancel(self) -> None:
+        from agentic_os.http_client import close_stream, stream_cancelled
+
+        close_stream("fin-normale")
+        self.assertFalse(stream_cancelled("fin-normale"))
 
 
 if __name__ == "__main__":

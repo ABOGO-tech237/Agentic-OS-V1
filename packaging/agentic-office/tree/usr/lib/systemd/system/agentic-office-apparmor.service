@@ -5,7 +5,7 @@ Before=systemd-user-sessions.service
 
 [Service]
 Type=oneshot
-TimeoutStartSec=120s
+TimeoutStartSec=30s
 ExecStart=-/usr/libexec/agentic-office/load-apparmor
 RemainAfterExit=yes
 

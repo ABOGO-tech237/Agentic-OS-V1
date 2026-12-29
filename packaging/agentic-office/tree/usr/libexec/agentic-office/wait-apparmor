@@ -13,6 +13,14 @@ while [ "$i" -lt "$limit" ]; do
     exit 0
   fi
   i=$((i + 1))
-  sleep 1
+  if [ -n "${AGENTIC_APPARMOR_FAKE_CLOCK:-}" ]; then
+    now=0
+    if [ -f "$AGENTIC_APPARMOR_FAKE_CLOCK" ]; then
+      now=$(cat "$AGENTIC_APPARMOR_FAKE_CLOCK")
+    fi
+    echo $((now + 1)) > "$AGENTIC_APPARMOR_FAKE_CLOCK"
+  else
+    sleep 1
+  fi
 done
 exit 0
