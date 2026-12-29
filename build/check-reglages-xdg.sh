@@ -444,12 +444,17 @@ build_debs() {
   local src=$WORK/src-ancien dst=$WORK/debs-ancien
   mkdir -p "$WORK/debs-nouveau" "$src" "$dst"
   bash "$REPO_ROOT/build/package-emperor.sh" "$WORK/debs-nouveau" >"$WORK/build-nouveau.log" 2>&1
-  cp "$WORK/debs-nouveau/emperor-themes_0.2.1_all.deb" "$WORK/nouveau_0.2.0.deb"
-  reversion "$WORK/nouveau_0.2.0.deb" 0.2.1 "$WORK/nouveau_0.2.1.deb"
+  cp "$WORK/debs-nouveau/emperor-themes_0.2.1_all.deb" "$WORK/nouveau_0.2.1.deb"
+  reversion "$WORK/nouveau_0.2.1.deb" 0.2.0 "$WORK/nouveau_0.2.0.deb"
   # 21ee6d2 par git archive si le commit est accessible, sinon sources
   # courantes + copies figées (voir build/essais/reglages-21ee6d2/).
   preparer_sources_anciennes "$src"
   ajouter_reglage_voulu "$src/packaging/emperor-themes/tree/usr/libexec/agentic-os/apply-pinto-theme"
+  # agentic-dock.desktop a été ajouté après 21ee6d2. On le pose aussi dans
+  # l'ancien paquet, pour que toute autre différence de /etc/xdg échoue encore.
+  mkdir -p "$src/packaging/emperor-themes/tree/etc/xdg/autostart"
+  cp "$REPO_ROOT/packaging/emperor-themes/tree/etc/xdg/autostart/agentic-dock.desktop" \
+    "$src/packaging/emperor-themes/tree/etc/xdg/autostart/agentic-dock.desktop"
   bash "$src/build/package-emperor.sh" "$dst" >"$WORK/build-ancien.log" 2>&1
   cp "$dst/emperor-themes_0.2.0_all.deb" "$WORK/ancien_0.2.0.deb"
 }

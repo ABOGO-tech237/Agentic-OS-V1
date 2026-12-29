@@ -161,6 +161,12 @@ build_old_debs() {
     # Copie temporaire de travail : le preinst du nouveau paquet n'existe pas
     # dans l'ancien, on le retire de cette copie.
     rm -f "$src/packaging/emperor-themes/debian/preinst"
+    # Le clone CI est superficiel : le repli part des sources courantes,
+    # dont emperor-themes est en 0.2.1. L'ancien paquet de cet autotest
+    # reste 0.2.0, et le constructeur copié doit l'accepter.
+    sed -i 's/^Version: .*/Version: 0.2.0/' "$src/packaging/emperor-themes/debian/control"
+    sed -i 's/&& "$version" != "0.2.1"/\&\& "$version" != "0.2.0"/' "$src/build/package-emperor.sh"
+    sed -i 's/deb_version=0.2.1/deb_version=0.2.0/' "$src/build/package-emperor.sh"
     # Le postinst actuel remet la copie du preinst ; l'ancien ne le fait pas.
     python3 - "$src/packaging/emperor-themes/debian/postinst" <<'PYPOST'
 import sys
@@ -578,8 +584,8 @@ done
 
 mkdir -p "$WORK/debs-nouveau"
 bash "$REPO_ROOT/build/package-emperor.sh" "$WORK/debs-nouveau" >"$WORK/build-nouveau.log" 2>&1
-cp "$WORK/debs-nouveau/emperor-themes_0.2.1_all.deb" "$WORK/nouveau_0.2.0.deb"
-reversion "$WORK/nouveau_0.2.0.deb" 0.2.1 "$WORK/nouveau_0.2.1.deb"
+cp "$WORK/debs-nouveau/emperor-themes_0.2.1_all.deb" "$WORK/nouveau_0.2.1.deb"
+reversion "$WORK/nouveau_0.2.1.deb" 0.2.0 "$WORK/nouveau_0.2.0.deb"
 build_old_debs
 reversion "$WORK/ancien_0.2.0.deb" 0.2.1 "$WORK/ancien_0.2.1.deb"
 note "ancien paquet : $OLD_SOURCE"

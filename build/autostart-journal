@@ -175,6 +175,29 @@ while [[ "$waited" -lt "$limit" ]]; do
 done
 if ! session_ready; then
   emit "AGENTIC_OS_CI_PROBE=skipped"
+  emit "AGENTIC_OS_SESSION_DIAG_BEGIN"
+  emit "AGENTIC_OS_SESSION_DIAG journalctl -b -u lightdm"
+  timeout 8 journalctl -b -u lightdm --no-pager -n 80 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done
+  for diag in /home/*/.xsession-errors /root/.xsession-errors \
+    /var/log/lightdm/lightdm.log /var/log/lightdm/x-0.log
+  do
+    [[ -f "$diag" ]] || continue
+    emit "AGENTIC_OS_SESSION_DIAG file=$diag"
+    timeout 3 tail -n 80 "$diag" 2>&1 | while IFS= read -r line; do
+      emit "AGENTIC_OS_SESSION_DIAG $line"
+    done
+  done
+  emit "AGENTIC_OS_SESSION_DIAG systemctl --failed"
+  timeout 5 systemctl --failed --no-pager --no-legend 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done
+  emit "AGENTIC_OS_SESSION_DIAG agentic-office-apparmor"
+  timeout 5 systemctl status agentic-office-apparmor.service --no-pager -l 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done
+  emit "AGENTIC_OS_SESSION_DIAG_END"
   emit "AGENTIC_OS_SESSION_ABSENT session non ouverte avant 1200 s"
   release_autostart
   exit 0

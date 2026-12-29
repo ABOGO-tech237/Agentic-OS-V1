@@ -40,6 +40,11 @@ preparer_sources_anciennes() {
       gzip -dc "$FIGE_DIR/$fige" > "$src/$chemin"
       chmod 755 "$src/$chemin"
     done
+    # emperor-themes courant est 0.2.1. L'ancien paquet de ces autotests
+    # reste 0.2.0, y compris quand le clone CI n'a pas le commit 21ee6d2.
+    sed -i 's/^Version: .*/Version: 0.2.0/' "$src/packaging/emperor-themes/debian/control"
+    sed -i 's/&& "$version" != "0.2.1"/\&\& "$version" != "0.2.0"/' "$src/build/package-emperor.sh"
+    sed -i 's/deb_version=0.2.1/deb_version=0.2.0/' "$src/build/package-emperor.sh"
     OLD_SOURCE="sources courantes + copies figées de ${OLD_REF:0:7} ($FIGE_DIR)"
     if [[ -n "${CHECK_REGLAGES_OLD_FALLBACK:-}" ]]; then
       OLD_SOURCE="$OLD_SOURCE, forcé par CHECK_REGLAGES_OLD_FALLBACK"

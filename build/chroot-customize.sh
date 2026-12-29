@@ -50,6 +50,10 @@ if [[ "${1:-}" == "--self-test" ]]; then
     echo "l'autotest lit encore son propre texte" >&2
     exit 1
   fi
+  if ! grep -q "emperor-themes_0.2.1_all.deb" "$0"; then
+    echo "le chroot n'installe pas emperor-themes 0.2.1" >&2
+    exit 1
+  fi
   echo "chroot-customize autotest ok"
   exit 0
 fi
@@ -69,9 +73,19 @@ if [[ ! -d "$ROOTFS/etc" || ! -d "$DEBS" ]]; then
   exit 1
 fi
 
-mapfile -t DEB_FILES < <(find "$DEBS" -maxdepth 1 -type f \( -name 'emperor-*_0.2.0_all.deb' -o -name 'agentic-os-identity_0.2.0_all.deb' \) | sort)
+mapfile -t DEB_FILES < <(find "$DEBS" -maxdepth 1 -type f \( \
+  -name 'emperor-menu_0.2.0_all.deb' \
+  -o -name 'emperor-config_0.2.0_all.deb' \
+  -o -name 'emperor-updater_0.2.0_all.deb' \
+  -o -name 'emperor-themes_0.2.1_all.deb' \
+  -o -name 'agentic-os-identity_0.2.0_all.deb' \
+\) | sort)
 if [[ "${#DEB_FILES[@]}" -ne 5 ]]; then
   log "quatre paquets emperor-* et agentic-os-identity attendus, ${#DEB_FILES[@]} trouvés"
+  exit 1
+fi
+if [[ ! -f "$DEBS/emperor-themes_0.2.1_all.deb" ]]; then
+  log "paquet emperor-themes 0.2.1 absent de $DEBS"
   exit 1
 fi
 if [[ ! -f "$DEBS/agentic-os-identity_0.2.0_all.deb" ]]; then

@@ -62,6 +62,35 @@ session_visible() {
   return 0
 }
 
+# En cas d'échec de session, le journal part sur la série : LightDM,
+# les erreurs de session, les unités en échec et le service AppArmor.
+dump_session_diag() {
+  emit "AGENTIC_OS_SESSION_DIAG_BEGIN"
+  emit "AGENTIC_OS_SESSION_DIAG journalctl -b -u lightdm"
+  timeout 8 journalctl -b -u lightdm --no-pager -n 80 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done
+  for diag in /home/*/.xsession-errors /root/.xsession-errors \
+    /var/log/lightdm/lightdm.log /var/log/lightdm/x-0.log \
+    /var/log/lightdm/seat0-greeter.log
+  do
+    [ -f "$diag" ] || continue
+    emit "AGENTIC_OS_SESSION_DIAG file=$diag"
+    timeout 3 tail -n 80 "$diag" 2>&1 | while IFS= read -r line; do
+      emit "AGENTIC_OS_SESSION_DIAG $line"
+    done
+  done
+  emit "AGENTIC_OS_SESSION_DIAG systemctl --failed"
+  timeout 5 systemctl --failed --no-pager --no-legend 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done
+  emit "AGENTIC_OS_SESSION_DIAG agentic-office-apparmor"
+  timeout 5 systemctl status agentic-office-apparmor.service --no-pager -l 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done
+  emit "AGENTIC_OS_SESSION_DIAG_END"
+}
+
 run_probes() {
   if [ -x /usr/local/sbin/agentic-os-lotb-probe ]; then
     /usr/local/sbin/agentic-os-lotb-probe | while IFS= read -r line; do
@@ -227,7 +256,25 @@ PY
     echo "retenue d'autostart CI absente" >&2
     exit 1
   fi
+  if ! grep -q 'journalctl -b -u lightdm' "$0" \
+    || ! grep -q 'xsession-errors' "$0" \
+    || ! grep -q 'systemctl --failed' "$0" \
+    || ! grep -q 'agentic-office-apparmor.service' "$0"; then
+    echo "journal de session absent du marqueur" >&2
+    exit 1
+  fi
+  diag=$(AGENTIC_EMIT_STDOUT=1 "$0" --dump-diag)
+  if ! printf '%s\n' "$diag" | grep -qx 'AGENTIC_OS_SESSION_DIAG_BEGIN' \
+    || ! printf '%s\n' "$diag" | grep -qx 'AGENTIC_OS_SESSION_DIAG_END'; then
+    echo "dump de session incomplet : $diag" >&2
+    exit 1
+  fi
   echo "session-marker autotest ok"
+  exit 0
+fi
+
+if [ "${1:-}" = "--dump-diag" ]; then
+  dump_session_diag
   exit 0
 fi
 
@@ -271,6 +318,7 @@ while [ "$waited" -lt "$limit" ]; do
   fi
 done
 emit "AGENTIC_OS_LIGHTDM=$(lightdm_state)"
+dump_session_diag
 run_probes
 release_assistant
 emit "AGENTIC_OS_SESSION_ABSENT"
