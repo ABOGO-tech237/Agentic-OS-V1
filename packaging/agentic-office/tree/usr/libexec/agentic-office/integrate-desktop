@@ -145,6 +145,27 @@ launcher_dir_has() {
   return 1
 }
 
+drop_foreign_plugin_ids() {
+  local panel_name=$1
+  local -a ids=() kept=() foreign=()
+  local id other skip
+  mapfile -t ids < <(plugin_ids "$panel_name")
+  mapfile -t foreign < <(other_panel_ids "$panel_name")
+  for id in "${ids[@]+"${ids[@]}"}"; do
+    skip=0
+    for other in "${foreign[@]+"${foreign[@]}"}"; do
+      if [[ "$id" == "$other" ]]; then
+        skip=1
+        break
+      fi
+    done
+    [[ "$skip" -eq 0 ]] && kept+=("$id")
+  done
+  if [[ ${#kept[@]} -ne ${#ids[@]} && ${#kept[@]} -gt 0 ]]; then
+    write_plugin_ids "$panel_name" "${kept[@]}"
+  fi
+}
+
 other_panel_ids() {
   local panel
   for panel in $(xfconf-query -c xfce4-panel -p /panels -l 2>/dev/null | sed -n 's#^/panels/\(panel-[0-9]*\)/.*#\1#p' | sort -u); do
@@ -153,20 +174,39 @@ other_panel_ids() {
   done
 }
 
+stamp_write() {
+  local path=$1
+  python3 - "$path" <<'PY'
+import os
+import sys
+path = sys.argv[1]
+flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
+fd = os.open(path, flags, 0o600)
+os.close(fd)
+PY
+}
+
 reload_panel_once() {
   # Un seul rechargement, après la dernière épingle, quel que soit l'ordre Chat/Office.
-  local runtime="${XDG_RUNTIME_DIR:-/tmp}"
-  local stamp_dir="$runtime/agentic-dock-reload-${UID:-$(id -u)}"
+  # Sans XDG_RUNTIME_DIR, aucun témoin n'est écrit : pas de repli dans /tmp.
   local chat="${AGENTIC_CHAT_INTEGRATE:-/usr/libexec/agentic-chat/integrate-desktop}"
-  mkdir -p "$stamp_dir"
-  : >"$stamp_dir/office.done"
-  if [[ -x "$chat" && ! -f "$stamp_dir/chat.done" ]]; then
-    return 0
+  local runtime="${XDG_RUNTIME_DIR:-}"
+  if [[ -n "$runtime" && -d "$runtime" && ! -L "$runtime" ]]; then
+    local stamp_dir="$runtime/agentic-dock-reload-${UID:-$(id -u)}"
+    if [[ -L "$stamp_dir" ]]; then
+      return 0
+    fi
+    mkdir -p "$stamp_dir"
+    stamp_write "$stamp_dir/office.done" || return 0
+    local chat_v2="${XDG_CONFIG_HOME:-$HOME/.config}/agentic-chat/desktop-integrated-v2"
+    if [[ -x "$chat" && ! -f "$chat_v2" && ! -f "$stamp_dir/chat.done" ]]; then
+      return 0
+    fi
+    if [[ -f "$stamp_dir/reloaded" && ! -L "$stamp_dir/reloaded" ]]; then
+      return 0
+    fi
+    stamp_write "$stamp_dir/reloaded" || return 0
   fi
-  if [[ -f "$stamp_dir/reloaded" ]]; then
-    return 0
-  fi
-  : >"$stamp_dir/reloaded"
   if command -v xfce4-panel >/dev/null 2>&1; then
     timeout 5 xfce4-panel -r >/dev/null 2>&1 || true
   fi
@@ -209,9 +249,8 @@ reorder_agentic_launchers() {
       break
     fi
   done
-  [[ -n "$infinity" ]] || infinity=${ids[-1]}
   for id in "${ids[@]+"${ids[@]}"}"; do
-    [[ "$id" == "$infinity" ]] && continue
+    [[ -n "$infinity" && "$id" == "$infinity" ]] && continue
     kind=$(plugin_type "$id")
     if [[ "$seen_sep" -eq 0 && "$kind" == "separator" ]]; then
       seen_sep=1
@@ -228,11 +267,26 @@ reorder_agentic_launchers() {
       after+=("$id")
     fi
   done
+  local -a ordered=()
+  local name
+  for name in agentic-docs.desktop agentic-sheets.desktop agentic-slides.desktop; do
+    for id in "${movable[@]+"${movable[@]}"}"; do
+      launcher_has_desktop "$id" "$name" && ordered+=("$id")
+    done
+  done
   if [[ "$seen_sep" -eq 0 ]]; then
-    write_plugin_ids "$panel_name" "${before[@]}" "${movable[@]}" "$infinity"
+    if [[ -n "$infinity" ]]; then
+      write_plugin_ids "$panel_name" "${before[@]}" "${ordered[@]}" "$infinity"
+    else
+      write_plugin_ids "$panel_name" "${before[@]}" "${ordered[@]}"
+    fi
     return 0
   fi
-  write_plugin_ids "$panel_name" "${before[@]}" "${movable[@]}" "${after[@]}" "$infinity"
+  if [[ -n "$infinity" ]]; then
+    write_plugin_ids "$panel_name" "${before[@]}" "${ordered[@]}" "${after[@]}" "$infinity"
+  else
+    write_plugin_ids "$panel_name" "${before[@]}" "${ordered[@]}" "${after[@]}"
+  fi
 }
 
 agentic_desktop_names() {
@@ -275,12 +329,34 @@ dedupe_dock_launchers() {
   fi
 }
 
+slot_holds_expected_launcher() {
+  local plugin_id=$1
+  local file
+  local dir="$PANEL_DIR/launcher-${plugin_id}"
+  [[ -d "$dir" ]] || return 0
+  local found=0
+  for file in "$dir"/*.desktop; do
+    [[ -f "$file" ]] || continue
+    found=1
+    desktop_matches "$file" agentic-chat.desktop && return 0
+    desktop_matches "$file" agentic-docs.desktop && return 0
+    desktop_matches "$file" agentic-sheets.desktop && return 0
+    desktop_matches "$file" agentic-slides.desktop && return 0
+    grep -q '^X-XFCE-Source=file:///usr/share/applications/emperor-ia.desktop' "$file" && return 0
+  done
+  [[ "$found" -eq 0 ]]
+}
+
 rewrite_launcher() {
   local plugin_id=$1
   local desktop_name=$2
   local src=$3
   local dir="$PANEL_DIR/launcher-${plugin_id}"
   [[ -f "$src" ]] || return 0
+  # N'écrase un slot 17-20 que s'il est vide ou porte déjà un lanceur Agentic.
+  if [[ "$plugin_id" =~ ^(17|18|19|20)$ ]] && ! slot_holds_expected_launcher "$plugin_id"; then
+    return 1
+  fi
   mkdir -p "$dir"
   rm -f "$dir"/*.desktop
   cp "$src" "$dir/$desktop_name"
@@ -309,8 +385,49 @@ desktop_source_for() {
 }
 
 canonicalize_agentic_slots() {
+  # L'ordre du dock est celui de plugin-ids. Aucun numéro de greffon n'est imposé,
+  # et aucun .desktop utilisateur n'est réécrit ni supprimé.
+  return 0
+}
+
+remember_office_launchers() {
+  local seen_file="$MARKER_DIR/launchers-seen"
+  local name
+  for name in agentic-docs.desktop agentic-sheets.desktop agentic-slides.desktop; do
+    if already_pinned "$name"; then
+      grep -qx "$name" "$seen_file" 2>/dev/null || printf '%s\n' "$name" >>"$seen_file"
+    fi
+  done
+}
+
+office_removed_by_user() {
+  local desktop_name=$1
+  local seen_file="$MARKER_DIR/launchers-seen"
+  local removed="$MARKER_DIR/launchers-removed"
+  grep -qx "$desktop_name" "$removed" 2>/dev/null && return 0
+  if grep -qx "$desktop_name" "$seen_file" 2>/dev/null && ! already_pinned "$desktop_name"; then
+    printf '%s\n' "$desktop_name" >>"$removed"
+    return 0
+  fi
+  return 1
+}
+
+pin_missing_office_launchers() {
+  local name
+  for name in agentic-docs.desktop agentic-sheets.desktop agentic-slides.desktop; do
+    if already_pinned "$name"; then
+      continue
+    fi
+    if office_removed_by_user "$name"; then
+      continue
+    fi
+    pin_one "$name"
+  done
+}
+
+canonicalize_agentic_slots_removed() {
   local panel_name=$1
-  local -a slots=(agentic-chat.desktop:17 agentic-docs.desktop:18 agentic-sheets.desktop:19 agentic-slides.desktop:20)
+  local -a slots=()
   local spec desktop slot current src
   local -a ids=()
   local id
@@ -322,7 +439,7 @@ canonicalize_agentic_slots() {
     src=$(desktop_source_for "$desktop" "$panel_name" || true)
     [[ -n "$src" ]] || continue
     if [[ "$current" != "$slot" ]]; then
-      rewrite_launcher "$slot" "$desktop" "$src"
+      rewrite_launcher "$slot" "$desktop" "$src" || continue
       mapfile -t ids < <(plugin_ids "$panel_name")
       local -a next=()
       local replaced=0
@@ -392,19 +509,21 @@ dock_order_ok() {
 }
 
 repair_dock_v2() {
-  [[ -f "$MARKER_V2" ]] && return 0
   local panel_name
   panel_name=$(dock_panel || true)
   if [[ -z "${panel_name}" || "$panel_name" == "panel-1" ]]; then
     return 0
   fi
+  drop_foreign_plugin_ids "$panel_name"
   restore_orphan_launchers "$panel_name"
+  pin_missing_office_launchers
   dedupe_dock_launchers "$panel_name"
-  canonicalize_agentic_slots "$panel_name"
-  reorder_agentic_launchers "$panel_name"
-  if dock_order_ok "$panel_name"; then
-    printf 'ok\n' >"$MARKER_V2"
+  # Un ordre déjà valide, y compris un ordre personnalisé, n'est pas réécrit.
+  if ! dock_order_ok "$panel_name"; then
+    reorder_agentic_launchers "$panel_name"
   fi
+  remember_office_launchers
+  printf 'ok\n' >"$MARKER_V2"
 }
 
 plugin_ids() {
@@ -445,6 +564,19 @@ already_pinned() {
   return 1
 }
 
+dock_list_truncated() {
+  local panel_name=$1
+  local -a ids=()
+  local id
+  mapfile -t ids < <(plugin_ids "$panel_name")
+  local have_base=0
+  for id in "${ids[@]+"${ids[@]}"}"; do
+    [[ "$id" == "11" ]] && have_base=1
+  done
+  # L'absence du seul séparateur est un retrait volontaire : on ne le rattache pas.
+  [[ "$have_base" -eq 0 || ${#ids[@]} -lt 6 ]]
+}
+
 restore_orphan_launchers() {
   local panel_name=$1
   local -a ids=()
@@ -452,6 +584,10 @@ restore_orphan_launchers() {
   local id dir changed=0
   mapfile -t ids < <(plugin_ids "$panel_name")
   mapfile -t foreign < <(other_panel_ids "$panel_name")
+  # Ne pas rattacher un lanceur retiré volontairement dont le dossier est resté.
+  if ! dock_list_truncated "$panel_name"; then
+    return 0
+  fi
   for dir in "$PANEL_DIR"/launcher-*; do
     [[ -d "$dir" ]] || continue
     id=${dir##*-}
@@ -521,7 +657,7 @@ restore_orphan_launchers() {
         fi
       fi
     done
-    mapfile -t ids < <(printf '%s\n' "${ids[@]}" | awk '/^[0-9]+$/' | sort -n | uniq)
+    mapfile -t ids < <(printf '%s\n' "${ids[@]}" | awk '/^[0-9]+$/ && !vu[$0]++')
   fi
   if [[ "$changed" -eq 1 && ${#ids[@]} -gt 0 ]]; then
     write_plugin_ids "$panel_name" "${ids[@]}"
@@ -645,7 +781,8 @@ mkdir -p "$(dirname "$LOCK_FILE")"
 exec 9>"$LOCK_FILE"
 flock 9
 if [[ -f "$MARKER" && "${1:-}" != "--force" ]]; then
-  if [[ ! -f "$MARKER_V2" ]]; then
+  panel_name=$(dock_panel || true)
+  if [[ ! -f "$MARKER_V2" ]] || { [[ -n "${panel_name}" ]] && ! dock_order_ok "$panel_name"; }; then
     repair_dock_v2
     reload_panel_once
   fi
@@ -655,16 +792,15 @@ panel_name=$(dock_panel || true)
 if [[ -z "${panel_name}" || "$panel_name" == "panel-1" ]]; then
   exit 0
 fi
+drop_foreign_plugin_ids "$panel_name"
 restore_orphan_launchers "$panel_name"
 pin_one agentic-docs.desktop
 pin_one agentic-sheets.desktop
 pin_one agentic-slides.desktop
 dedupe_dock_launchers "$panel_name"
-canonicalize_agentic_slots "$panel_name"
 reorder_agentic_launchers "$panel_name"
+remember_office_launchers
 reload_panel_once
 printf 'ok\n' >"$MARKER"
-if dock_order_ok "$panel_name"; then
-  printf 'ok\n' >"$MARKER_V2"
-fi
+printf 'ok\n' >"$MARKER_V2"
 exit 0

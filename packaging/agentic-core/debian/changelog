@@ -1,3 +1,12 @@
+agentic-core (2.3.7) resolute; urgency=medium
+
+  * Computer Use : la fenêtre active X11 et sa classe servent au
+    contrôle ; un désaccord avec le nœud focalisé, ou un focus_window
+    vers une fenêtre sensible, demande une validation.
+  * Le bandeau de contrôle a des coins de 8 px en rendu RGBA.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 17:00:00 +0000
+
 agentic-core (2.3.6) resolute; urgency=medium
 
   * Computer Use : AppFinder reconnu par son titre réel, Alt+F3

@@ -123,6 +123,9 @@ class WelcomeWindow(Adw.ApplicationWindow):
         self.profile_buttons: dict[str, Gtk.Button] = {}
         self._testing = False
         self.connect("map", self._center_on_primary)
+        self.connect("realize", self._center_on_primary)
+        self.connect("notify::default-width", self._center_on_primary)
+        self.connect("notify::default-height", self._center_on_primary)
 
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
@@ -285,6 +288,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         save = Gtk.Button(label="Enregistrer la clé")
         save.connect("clicked", self._on_save_key)
+        self.save_btn = save
         test = Gtk.Button(label="Tester la connexion")
         test.connect("clicked", self._on_test)
         self.test_btn = test
@@ -409,23 +413,27 @@ class WelcomeWindow(Adw.ApplicationWindow):
             self._set_status(exc.message, error=True)
 
     def _center_on_primary(self, *_args: object) -> None:
-        display = Gdk.Display.get_default()
-        if display is None:
-            return
-        monitor = None
-        monitors = display.get_monitors()
-        if monitors.get_n_items() > 0:
-            monitor = monitors.get_item(0)
-        if monitor is None:
-            return
-        geo = monitor.get_geometry()
-        width, height = self.get_default_size()
-        x = int(geo.x + max(0, (geo.width - width) // 2))
-        y = int(geo.y + max(0, (geo.height - height) // 2))
-        surface = self.get_surface()
-        if surface is None:
-            return
         try:
+            display = Gdk.Display.get_default()
+            if display is None:
+                return
+            monitor = display.get_primary_monitor()
+            if monitor is None:
+                monitors = display.get_monitors()
+                if monitors.get_n_items() > 0:
+                    monitor = monitors.get_item(0)
+            if monitor is None:
+                return
+            geo = monitor.get_geometry()
+            width = int(self.get_width() or 0)
+            height = int(self.get_height() or 0)
+            if width < 2 or height < 2:
+                width, height = self.get_default_size()
+            x = int(geo.x + max(0, (geo.width - width) // 2))
+            y = int(geo.y + max(0, (geo.height - height) // 2))
+            surface = self.get_surface()
+            if surface is None:
+                return
             gi.require_version("GdkX11", "4.0")
             from gi.repository import GdkX11
 
@@ -442,6 +450,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
     def _set_testing(self, active: bool) -> None:
         self._testing = active
         self.test_btn.set_sensitive(not active)
+        self.save_btn.set_sensitive(not active)
         self.back_btn.set_sensitive(not active)
         self.next_btn.set_sensitive(not active)
         self.test_spinner.set_visible(active)
@@ -473,7 +482,10 @@ class WelcomeWindow(Adw.ApplicationWindow):
                 status = self.controller.status
             except WelcomeError as exc:
                 error = exc.message
-            GLib.idle_add(self._after_test, status, error)
+            except Exception as exc:  # noqa: BLE001
+                error = str(exc)
+            finally:
+                GLib.idle_add(self._after_test, status, error)
 
         threading.Thread(target=worker, daemon=True).start()
 

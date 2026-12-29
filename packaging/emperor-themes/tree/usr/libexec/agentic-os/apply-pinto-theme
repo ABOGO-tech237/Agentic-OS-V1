@@ -6,6 +6,9 @@
 set -euo pipefail
 ROOT=${1:-/}
 ROOT=${ROOT%/}
+if [[ -z "$ROOT" ]]; then
+  ROOT=/
+fi
 # Une session utilisateur ne doit pas écrire dans /etc : xfconf y refuse
 # ensuite xsettings.xml (Permission non accordée).
 if [[ "$ROOT" == "/" && "$(id -u)" -ne 0 ]]; then

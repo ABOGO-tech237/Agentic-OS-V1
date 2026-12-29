@@ -25,7 +25,23 @@ CHANGED_MSG = (
 )
 
 _BUSY = threading.Lock()
+_BUSY_TOKEN = 0
 _PENDING_MAIN: list[Callable[[], None]] = []
+
+
+def _acquire_busy() -> int | None:
+    global _BUSY_TOKEN
+    if not _BUSY.acquire(blocking=False):
+        return None
+    _BUSY_TOKEN += 1
+    return _BUSY_TOKEN
+
+
+def _release_busy(token: int | None) -> None:
+    if token is None:
+        return
+    if token == _BUSY_TOKEN and _BUSY.locked():
+        _BUSY.release()
 
 
 class _Prefetched:
@@ -101,15 +117,16 @@ def _writer_range_fingerprint(doc: Any) -> tuple[Any, ...]:
             offset = len(probe.getString() or "")
             return ("docs", "", offset, offset)
         rng = selection.getByIndex(0)
-        text = raw.getText()
-
-        def _offset(point: Any) -> int:
-            probe = text.createTextCursor()
-            probe.gotoStart(False)
-            probe.gotoRange(point, True)
-            return len(probe.getString() or "")
-
-        return ("docs", str(rng.getString() or ""), _offset(rng.getStart()), _offset(rng.getEnd()))
+        # La sélection peut être hors du texte principal (en-tête, cadre).
+        # compareRegionStarts/Ends compare dans le texte qui porte la plage.
+        text = rng.getText()
+        anchor = text.getStart()
+        return (
+            "docs",
+            str(rng.getString() or ""),
+            int(text.compareRegionStarts(anchor, rng.getStart())),
+            int(text.compareRegionEnds(anchor, rng.getEnd())),
+        )
     except Exception:
         return ("docs", str(doc.selected_text() or ""))
 
@@ -256,6 +273,13 @@ def _target_still_valid(ctx: Any, job: dict[str, Any]) -> bool:
         return False
 
 
+def flush_pending_main() -> None:
+    pending = list(_PENDING_MAIN)
+    _PENDING_MAIN.clear()
+    for callback in pending:
+        callback()
+
+
 def _clear_status(on_status: Callable[[str], None] | None) -> None:
     if on_status:
         on_status("")
@@ -269,10 +293,7 @@ def run_command(
 ) -> Any:
     held = False
     try:
-        pending = list(_PENDING_MAIN)
-        _PENDING_MAIN.clear()
-        for callback in pending:
-            callback()
+        flush_pending_main()
         if name == "panel":
             show_message(
                 ctx,
@@ -303,7 +324,8 @@ def run_command(
             return _execute(ctx, name, completer, prompt)
 
         job = _snapshot(ctx, name, prompt)
-        if not _BUSY.acquire(blocking=False):
+        busy_token = _acquire_busy()
+        if busy_token is None:
             show_error(ctx, OfficeError("Une action Agentic IA est déjà en cours."))
             return None
         held = True
@@ -334,7 +356,7 @@ def run_command(
                     show_error(ctx, exc if isinstance(exc, OfficeError) else OfficeError(str(exc)))
                 finally:
                     _clear_status(on_status)
-                    _BUSY.release()
+                    _release_busy(busy_token)
 
             if not _invoke_main(ctx, finish):
                 def report_failure() -> None:
@@ -347,15 +369,12 @@ def run_command(
                         )
                     finally:
                         _clear_status(on_status)
-                        if _BUSY.locked():
-                            _BUSY.release()
+                        _release_busy(busy_token)
 
                 if not _invoke_main(ctx, report_failure):
-                    _PENDING_MAIN.append(report_failure)
-                    # Le message sera affiché au prochain passage sur le fil principal.
-                    # Le verrou est rendu pour ne pas bloquer le panneau.
-                    if _BUSY.locked():
-                        _BUSY.release()
+                    # Les deux AsyncCallback ont échoué : le panneau redevient
+                    # utilisable tout de suite, avec le message d'échec.
+                    report_failure()
 
         threading.Thread(target=worker, name="agentic-office-ia", daemon=True).start()
         held = False
@@ -366,5 +385,5 @@ def run_command(
         return None
     finally:
         if held:
-            _BUSY.release()
+            _release_busy(busy_token if "busy_token" in locals() else None)
             _clear_status(on_status)

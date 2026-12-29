@@ -29,7 +29,7 @@ def main() -> int:
     if not Gtk.init_check():
         return 0
 
-    win = Gtk.Window(title="Agentic OS — contrôle de l'écran")
+    win = Gtk.Window(title="Agentic OS — contrôle de l’écran")
     win.set_decorated(False)
     win.set_default_size(460, 40)
     win.set_keep_above(True)
@@ -39,15 +39,42 @@ def main() -> int:
     win.set_focus_on_map(False)
     win.set_type_hint(Gdk.WindowTypeHint.NOTIFICATION)
     win.set_resizable(False)
+    win.set_app_paintable(True)
+    screen = Gdk.Screen.get_default()
+    visual = screen.get_rgba_visual() if screen is not None else None
+    if visual is not None:
+        win.set_visual(visual)
+
+    def draw_rounded(widget: Gtk.Widget, cr: object) -> bool:
+        width = widget.get_allocated_width()
+        height = widget.get_allocated_height()
+        radius = 8
+        cr.set_source_rgba(0, 0, 0, 0)
+        cr.set_operator(1)  # CAIRO_OPERATOR_SOURCE
+        cr.paint()
+        cr.set_operator(2)  # CAIRO_OPERATOR_OVER
+        cr.set_source_rgb(0x1C / 255, 0x1C / 255, 0x22 / 255)
+        cr.arc(radius, radius, radius, 3.1416, 4.7124)
+        cr.arc(width - radius, radius, radius, 4.7124, 6.2832)
+        cr.arc(width - radius, height - radius, radius, 0, 1.5708)
+        cr.arc(radius, height - radius, radius, 1.5708, 3.1416)
+        cr.close_path()
+        cr.fill_preserve()
+        cr.set_source_rgb(1, 0x2A / 255, 0x35 / 255)
+        cr.set_line_width(2)
+        cr.stroke()
+        return False
+
+    win.connect("draw", draw_rounded)
 
     css = Gtk.CssProvider()
     css.load_from_data(
         b"""
-        window { background-color: #141418; }
+        window { background-color: transparent; }
         .braise-bar {
-          background-color: #1C1C22;
+          background-color: transparent;
           color: #ececf1;
-          border: 2px solid #FF2A35;
+          border: none;
           border-radius: 8px;
           padding: 6px 12px;
           font-weight: 700;
@@ -59,7 +86,7 @@ def main() -> int:
         Gtk.StyleContext.add_provider_for_screen(
             screen, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
-    label = Gtk.Label(label="Agent en contrôle de l'écran  ·  Ctrl+Alt+Échap pour arrêter")
+    label = Gtk.Label(label="Agent en contrôle de l’écran  ·  Ctrl+Alt+Échap pour arrêter")
     label.get_style_context().add_class("braise-bar")
     win.add(label)
 

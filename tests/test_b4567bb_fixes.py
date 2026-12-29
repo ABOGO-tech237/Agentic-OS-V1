@@ -4,8 +4,10 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -54,14 +56,29 @@ class ComputerUseWindowTests(unittest.TestCase):
         }
         self.assertIn("Liste des applications", focused_window_name(tree))
         self.assertTrue(sensitive_context({"type": "key", "keys": "Return"}, tree))
+        self.assertTrue(
+            sensitive_context({"type": "focus_window", "title": "Liste des applications"}, tree)
+        )
+        self.assertTrue(sensitive_context({"type": "focus_window", "title": "Terminal"}, tree))
 
 
 class OfficeRuntimeTests(unittest.TestCase):
     def test_busy_uses_show_error_only(self) -> None:
         source = (OFFICE / "agentic_office/runtime.py").read_text(encoding="utf-8")
-        busy = source.split("if not _BUSY.acquire", 1)[1].split("held = True", 1)[0]
+        busy = source.split("busy_token = _acquire_busy()", 1)[1].split("held = True", 1)[0]
         self.assertIn("show_error", busy)
         self.assertNotIn("on_status", busy)
+
+    def test_late_busy_release_keeps_new_action_lock(self) -> None:
+        import agentic_office.runtime as runtime
+
+        first = runtime._acquire_busy()
+        runtime._release_busy(first)
+        second = runtime._acquire_busy()
+        runtime._release_busy(first)
+        self.assertTrue(runtime._BUSY.locked())
+        runtime._release_busy(second)
+        self.assertFalse(runtime._BUSY.locked())
 
     def test_writer_and_calc_fingerprints_include_range_and_sheet(self) -> None:
         writer = WriterDoc(text="abc def", selection="def")
@@ -74,23 +91,121 @@ class OfficeRuntimeTests(unittest.TestCase):
 
     def test_async_callback_failure_is_queued_for_main_thread(self) -> None:
         source = (OFFICE / "agentic_office/runtime.py").read_text(encoding="utf-8")
-        self.assertIn("_PENDING_MAIN", source)
-        self.assertIn("report_failure", source)
+        self.assertIn("_release_busy", source)
+        self.assertIn("report_failure()", source)
 
 
 class PackagingTests(unittest.TestCase):
-    def test_apparmor_postinst_loads_profile_without_recreating_old_file(self) -> None:
-        postinst = (REPO / "packaging/agentic-office/debian/postinst").read_text(encoding="utf-8")
-        self.assertIn("apparmor_parser", postinst)
-        self.assertIn("/etc/apparmor.d/local/libreoffice-soffice", postinst)
-        self.assertNotIn("usr.lib.libreoffice.program.soffice.bin", postinst)
+    def test_load_apparmor_uses_ubuntu_profile_name(self) -> None:
         loader = REPO / "packaging/agentic-office/tree/usr/libexec/agentic-office/load-apparmor"
-        self.assertTrue(loader.is_file())
-        self.assertIn("libreoffice-soffice", loader.read_text(encoding="utf-8"))
-        unit = (
-            REPO / "packaging/agentic-office/tree/usr/lib/systemd/system/agentic-office-apparmor.service"
-        ).read_text(encoding="utf-8")
-        self.assertIn("load-apparmor", unit)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "apparmor.d"
+            bindir = Path(tmp) / "bin"
+            root.mkdir()
+            bindir.mkdir()
+            (root / "disable").mkdir()
+            (root / "libreoffice-soffice.bin").write_text("profile libreoffice-soffice flags=(complain) {}\n", encoding="utf-8")
+            log = Path(tmp) / "parser.log"
+            parser = bindir / "apparmor_parser"
+            parser.write_text(
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >>\"$AGENTIC_PARSER_LOG\"\nexit 0\n",
+                encoding="utf-8",
+            )
+            parser.chmod(0o755)
+            env = os.environ.copy()
+            env["AGENTIC_APPARMOR_ROOT"] = str(root)
+            env["AGENTIC_PARSER_LOG"] = str(log)
+            env["AGENTIC_APPARMOR_PARSER"] = str(parser)
+            loaded = subprocess.run(["sh", str(loader)], env=env, text=True, capture_output=True)
+            self.assertEqual(loaded.returncode, 0, loaded.stderr)
+            recorded = log.read_text(encoding="utf-8")
+            self.assertIn("libreoffice-soffice.bin", recorded)
+            self.assertNotIn("/libreoffice-soffice ", recorded + " ")
+
+            log.write_text("", encoding="utf-8")
+            (root / "libreoffice-soffice.bin").unlink()
+            missing = subprocess.run(["sh", str(loader)], env=env, text=True, capture_output=True)
+            self.assertEqual(missing.returncode, 0, missing.stderr)
+            self.assertIn("aucun profil", missing.stderr)
+            self.assertEqual(log.read_text(encoding="utf-8"), "")
+
+            (root / "usr.lib.libreoffice.program.soffice.bin").write_text("profile\n", encoding="utf-8")
+            (root / "disable" / "usr.lib.libreoffice.program.soffice.bin").symlink_to(
+                root / "usr.lib.libreoffice.program.soffice.bin"
+            )
+            disabled = subprocess.run(["sh", str(loader)], env=env, text=True, capture_output=True)
+            self.assertEqual(disabled.returncode, 0, disabled.stderr)
+            self.assertIn("désactivé", disabled.stderr)
+            self.assertEqual(log.read_text(encoding="utf-8"), "")
+
+    def test_install_v24_apparmor_block_three_cases(self) -> None:
+        source = INSTALL.read_text(encoding="utf-8")
+        start = source.index("# BEGIN apparmor-profile-check")
+        end = source.index("# END apparmor-profile-check")
+        block = source[start:end]
+        self.assertIn("libreoffice-soffice.bin", block)
+        self.assertNotIn("apparmor_parser -Q /etc/apparmor.d/libreoffice-soffice\n", block)
+
+        def run_case(profile: str | None, parser_ok: bool) -> subprocess.CompletedProcess[str]:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp) / "root"
+                bindir = Path(tmp) / "bin"
+                (root / "etc/apparmor.d").mkdir(parents=True)
+                bindir.mkdir()
+                if profile is not None:
+                    (root / "etc/apparmor.d/libreoffice-soffice.bin").write_text(profile, encoding="utf-8")
+                parser = bindir / "apparmor_parser"
+                parser.write_text(
+                    "#!/bin/sh\n"
+                    "printf '%s\\n' \"$*\" >>\"$AGENTIC_PARSER_LOG\"\n"
+                    f"exit {0 if parser_ok else 1}\n",
+                    encoding="utf-8",
+                )
+                parser.chmod(0o755)
+                chroot = bindir / "chroot"
+                chroot.write_text(
+                    "#!/bin/sh\n"
+                    "root=$1\n"
+                    "shift\n"
+                    "if [ \"$1\" = apparmor_parser ]; then\n"
+                    "  shift\n"
+                    "  exec \"$AGENTIC_FAKE_PARSER\" \"$@\"\n"
+                    "fi\n"
+                    "exit 127\n",
+                    encoding="utf-8",
+                )
+                chroot.chmod(0o755)
+                script = Path(tmp) / "check.sh"
+                script.write_text(
+                    "#!/usr/bin/env bash\n"
+                    "set -euo pipefail\n"
+                    "log() { printf '%s\\n' \"$*\"; }\n"
+                    f"ROOTFS={root}\n"
+                    f"{block}\n",
+                    encoding="utf-8",
+                )
+                env = os.environ.copy()
+                env["PATH"] = f"{bindir}:{env.get('PATH', '')}"
+                env["AGENTIC_FAKE_PARSER"] = str(parser)
+                env["AGENTIC_PARSER_LOG"] = str(Path(tmp) / "parser.log")
+                result = subprocess.run(["bash", str(script)], env=env, text=True, capture_output=True)
+                result.parser_log = Path(tmp).joinpath("parser.log").read_text(encoding="utf-8") if Path(tmp, "parser.log").exists() else ""
+                return result
+
+        valid = run_case("profile libreoffice-soffice flags=(complain) {}\n", True)
+        self.assertEqual(valid.returncode, 0, valid.stdout + valid.stderr)
+        self.assertIn("/etc/apparmor.d/libreoffice-soffice.bin", valid.parser_log)
+        self.assertNotIn("/etc/apparmor.d/libreoffice-soffice ", valid.parser_log + " ")
+
+        invalid = run_case("this is not a profile\n", False)
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn("existe mais ne compile pas", invalid.stdout + invalid.stderr)
+        self.assertIn("libreoffice-soffice.bin", invalid.stdout + invalid.stderr)
+
+        missing = run_case(None, True)
+        self.assertEqual(missing.returncode, 0, missing.stdout + missing.stderr)
+        self.assertIn("absent", missing.stdout + missing.stderr)
+        self.assertEqual(missing.parser_log, "")
 
     def test_broken_xml_has_no_python_traceback(self) -> None:
         source = INSTALL.read_text(encoding="utf-8")
@@ -131,6 +246,10 @@ class PackagingTests(unittest.TestCase):
         self.assertIn("threading.Thread", welcome)
         self.assertIn("self.back_btn.set_sensitive(not active)", welcome)
         self.assertIn("_center_on_primary", welcome)
+        self.assertIn("get_primary_monitor", welcome)
+        self.assertIn("self.save_btn.set_sensitive(not active)", welcome)
+        self.assertIn("finally:", welcome)
+        self.assertIn('connect("realize"', welcome)
 
     def test_core_depends_on_gtk3(self) -> None:
         control = (REPO / "packaging/agentic-core/debian/control").read_text(encoding="utf-8")

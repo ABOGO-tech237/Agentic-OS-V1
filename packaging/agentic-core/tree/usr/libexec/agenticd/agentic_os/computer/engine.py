@@ -91,8 +91,43 @@ def _is_window(node: dict[str, Any]) -> bool:
     return str(node.get("role") or "").lower() in {"frame", "window", "dialog"}
 
 
+def _run_x11(args: list[str]) -> str:
+    if os.environ.get("AGENTICD_COMPUTER") == "mock":
+        return ""
+    try:
+        proc = subprocess.run(  # noqa: S603
+            args,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    if proc.returncode != 0:
+        return ""
+    return (proc.stdout or "").strip()
+
+
+def active_x11_window() -> dict[str, str]:
+    """Fenêtre active X11 : identifiant, titre et classe réelle."""
+    window_id = _run_x11(["xdotool", "getactivewindow"])
+    if not window_id:
+        return {}
+    name = _run_x11(["xdotool", "getwindowname", window_id])
+    klass = _run_x11(["xdotool", "getwindowclassname", window_id])
+    if not klass:
+        raw = _run_x11(["xprop", "-id", window_id, "WM_CLASS"])
+        if "=" in raw:
+            klass = raw.split("=", 1)[1].replace('"', " ").strip()
+    return {"id": window_id, "name": name, "class": klass}
+
+
 def focused_window_name(tree: dict[str, Any]) -> str:
     """Nom de la fenêtre parente active, même si l'enfant focalisé n'a pas de titre."""
+    active = active_x11_window()
+    if active.get("name") or active.get("class"):
+        return " ".join(part for part in (active.get("name"), active.get("class")) if part)
 
     def visit(node: dict[str, Any], ancestors: list[dict[str, Any]]) -> str:
         chain = ancestors + [node]
@@ -179,19 +214,76 @@ def _launch_dialog(approval: dict[str, Any], secret: str) -> None:
         proc.stdin.close()
 
 
+def tree_focused_window(tree: dict[str, Any]) -> str:
+    """Fenêtre FOCUSED de l'arbre AT-SPI, sans consulter X11."""
+
+    def visit(node: dict[str, Any], ancestors: list[dict[str, Any]]) -> str:
+        chain = ancestors + [node]
+        if node.get("focused") or node.get("active"):
+            for parent in reversed(chain):
+                if _is_window(parent) and (parent.get("active") or parent.get("focused") or parent.get("name")):
+                    label = str(parent.get("name") or "").strip()
+                    klass = str(parent.get("class") or "").strip()
+                    combined = " ".join(part for part in (label, klass) if part)
+                    if combined:
+                        return combined
+        for child in node.get("children") or []:
+            if isinstance(child, dict):
+                found = visit(child, chain)
+                if found:
+                    return found
+        return ""
+
+    return visit(tree, [])
+
+
+def windows_disagree(tree: dict[str, Any]) -> bool:
+    active = active_x11_window()
+    if not active:
+        return False
+    focused = tree_focused_window(tree)
+    if not focused:
+        return True
+    active_blob = " ".join(part for part in (active.get("name"), active.get("class")) if part)
+    if not active_blob:
+        return True
+    focused_l = focused.lower()
+    active_l = active_blob.lower()
+    if focused_l in active_l or active_l in focused_l:
+        return False
+    active_name = str(active.get("name") or "").lower()
+    return not (active_name and active_name in focused_l)
+
+
 def sensitive_context(action: dict[str, Any], tree: dict[str, Any]) -> bool:
     kind = str(action.get("type") or "")
+    title = str(action.get("title") or "")
+    if kind == "focus_window":
+        return bool(title and SENSITIVE_WINDOW_RE.search(title))
     if kind not in {"click", "double_click", "type", "key", "right_click"}:
         return False
+    if windows_disagree(tree):
+        return True
     name = focused_window_name(tree)
+    active = active_x11_window()
+    if active:
+        active_blob = " ".join(part for part in (active.get("name"), active.get("class")) if part)
+        if active_blob and SENSITIVE_WINDOW_RE.search(active_blob):
+            return True
+        if active_blob and not name:
+            name = active_blob
     if not name:
         return True
     if SENSITIVE_WINDOW_RE.search(name):
         return True
-    title = str(action.get("title") or "")
     if title and SENSITIVE_WINDOW_RE.search(title):
         return True
-    window_class = str(tree.get("window_class") or action.get("window_class") or "")
+    window_class = str(
+        tree.get("window_class")
+        or action.get("window_class")
+        or active.get("class")
+        or ""
+    )
     return bool(window_class and SENSITIVE_WINDOW_RE.search(window_class))
 
 

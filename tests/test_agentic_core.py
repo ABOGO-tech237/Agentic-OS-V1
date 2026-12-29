@@ -845,6 +845,10 @@ class BlockingReviewTests(unittest.TestCase):
         finally:
             trap.shutdown()
             server.shutdown()
+            trap.server_close()
+            server.server_close()
+            trap_thread.join(timeout=2)
+            thread.join(timeout=2)
             env.__exit__(None, None, None)
             tmp.cleanup()
 

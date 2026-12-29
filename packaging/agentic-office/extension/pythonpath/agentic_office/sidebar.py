@@ -235,10 +235,14 @@ class _ResizeFill(unohelper.Base, XWindowListener):
                 pass
 
     def windowMoved(self, event: Any) -> None:  # noqa: N802
-        return
+        from .runtime import flush_pending_main
+
+        flush_pending_main()
 
     def windowShown(self, event: Any) -> None:  # noqa: N802
-        return
+        from .runtime import flush_pending_main
+
+        flush_pending_main()
 
     def windowHidden(self, event: Any) -> None:  # noqa: N802
         return

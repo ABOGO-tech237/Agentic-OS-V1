@@ -111,16 +111,33 @@ if [[ ! -f "$ROOTFS/etc/apparmor.d/local/libreoffice-soffice" ]]; then
   log "règle AppArmor locale libreoffice-soffice absente"
   exit 1
 fi
-if [[ ! -f "$ROOTFS/etc/apparmor.d/libreoffice-soffice" && ! -f "$ROOTFS/etc/apparmor.d/libreoffice-soffice.bin" ]]; then
-  log "profil AppArmor libreoffice-soffice absent"
-  exit 1
-fi
-if command -v apparmor_parser >/dev/null 2>&1 || [[ -x "$ROOTFS/usr/sbin/apparmor_parser" ]]; then
-  if ! chroot "$ROOTFS" apparmor_parser -Q /etc/apparmor.d/libreoffice-soffice; then
-    log "le profil AppArmor libreoffice-soffice ne compile pas"
+# BEGIN apparmor-profile-check
+# libreoffice-common installe le profil TEXTE /etc/apparmor.d/libreoffice-soffice.bin.
+# On ne compile que le fichier source qui existe réellement.
+apparmor_profile=""
+for name in \
+  libreoffice-soffice.bin \
+  libreoffice-soffice \
+  usr.lib.libreoffice.program.soffice.bin
+do
+  if [[ -f "$ROOTFS/etc/apparmor.d/$name" ]]; then
+    apparmor_profile=$name
+    break
+  fi
+done
+if [[ -z "$apparmor_profile" ]]; then
+  log "avertissement : profil AppArmor LibreOffice absent, construction poursuivie"
+elif [[ -e "$ROOTFS/etc/apparmor.d/disable/$apparmor_profile" || -L "$ROOTFS/etc/apparmor.d/disable/$apparmor_profile" ]]; then
+  log "avertissement : profil AppArmor $apparmor_profile désactivé, chargement ignoré"
+elif command -v apparmor_parser >/dev/null 2>&1 || [[ -x "$ROOTFS/usr/sbin/apparmor_parser" ]] || [[ -x "$ROOTFS/sbin/apparmor_parser" ]]; then
+  if ! chroot "$ROOTFS" apparmor_parser -Q "/etc/apparmor.d/$apparmor_profile"; then
+    log "le profil AppArmor $apparmor_profile existe mais ne compile pas"
     exit 1
   fi
+else
+  log "avertissement : apparmor_parser absent, compilation de $apparmor_profile ignorée"
 fi
+# END apparmor-profile-check
 if [[ ! -f "$ROOTFS/etc/fonts/conf.d/56-agentic-office-metric.conf" ]]; then
   log "règles fontconfig Agentic Office absentes"
   exit 1

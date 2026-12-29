@@ -1,19 +1,53 @@
 #!/bin/sh
 # Charge le profil LibreOffice dans le noyau. Le postinst du chroot ne peut
-# pas le faire : securityfs n'y est pas monté.
-set -e
+# pas le faire : securityfs n'y est pas monté. Le profil Ubuntu reste en
+# mode complain pour la v2. Ce script ne fait jamais échouer le boot.
+root="${AGENTIC_APPARMOR_ROOT:-/etc/apparmor.d}"
 parser=""
-if [ -x /usr/sbin/apparmor_parser ]; then
+if [ -n "${AGENTIC_APPARMOR_PARSER:-}" ] && [ -x "$AGENTIC_APPARMOR_PARSER" ]; then
+  parser=$AGENTIC_APPARMOR_PARSER
+elif [ -x /usr/sbin/apparmor_parser ]; then
   parser=/usr/sbin/apparmor_parser
 elif [ -x /sbin/apparmor_parser ]; then
   parser=/sbin/apparmor_parser
-else
-  echo "apparmor_parser absent" >&2
-  exit 1
+elif command -v apparmor_parser >/dev/null 2>&1; then
+  parser=$(command -v apparmor_parser)
 fi
-if [ -f /etc/apparmor.d/libreoffice-soffice ]; then
-  "$parser" -Q /etc/apparmor.d/libreoffice-soffice
-  exec "$parser" -r /etc/apparmor.d/libreoffice-soffice
+
+profile=""
+for name in \
+  libreoffice-soffice.bin \
+  libreoffice-soffice \
+  usr.lib.libreoffice.program.soffice.bin
+do
+  if [ -e "$root/$name" ]; then
+    profile="$root/$name"
+    break
+  fi
+done
+
+if [ -z "$profile" ]; then
+  echo "agentic-office: aucun profil AppArmor LibreOffice, chargement ignoré" >&2
+  exit 0
 fi
-echo "profil libreoffice-soffice absent" >&2
-exit 1
+
+base=$(basename "$profile")
+if [ -e "$root/disable/$base" ] || [ -L "$root/disable/$base" ]; then
+  echo "agentic-office: profil $base désactivé, chargement ignoré" >&2
+  exit 0
+fi
+
+if [ -z "$parser" ]; then
+  echo "agentic-office: apparmor_parser absent, chargement ignoré" >&2
+  exit 0
+fi
+
+if ! "$parser" -Q "$profile" >/dev/null 2>&1; then
+  echo "agentic-office: le profil $base ne compile pas" >&2
+  exit 0
+fi
+if ! "$parser" -r "$profile" >/dev/null 2>&1; then
+  echo "agentic-office: le profil $base n'a pas pu être chargé" >&2
+  exit 0
+fi
+exit 0

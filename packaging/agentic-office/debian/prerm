@@ -1,0 +1,9 @@
+#!/bin/sh
+# Retire le lien systemd du service AppArmor à la désinstallation.
+set -e
+
+if [ "$1" = "remove" ] || [ "$1" = "deconfigure" ]; then
+  rm -f /etc/systemd/system/multi-user.target.wants/agentic-office-apparmor.service
+fi
+
+exit 0

@@ -69,6 +69,8 @@ def parse_node(raw: Any, depth: int = 0, counter: list[int] | None = None) -> di
         "class": str(raw.get("class") or raw.get("wm_class") or "")[:MAX_TEXT],
         "children": [],
     }
+    if raw.get("window_class") and depth == 0:
+        node["window_class"] = str(raw.get("window_class") or "")[:MAX_TEXT]
     if depth >= MAX_DEPTH or counter[0] >= MAX_NODES:
         return node
     children = raw.get("children") or []
@@ -252,7 +254,50 @@ def collect_live(max_nodes: int = MAX_NODES) -> dict[str, Any]:
         return node
 
     tree = convert(desktop, 0)
-    return parse_tree(tree)
+    parsed = parse_tree(tree)
+    parsed["window_class"] = _active_window_class()
+    return parsed
+
+
+def _active_window_class() -> str:
+    if os.environ.get("AGENTICD_COMPUTER") == "mock":
+        return ""
+    try:
+        import subprocess
+
+        proc = subprocess.run(  # noqa: S603
+            ["xdotool", "getactivewindow"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+        window_id = (proc.stdout or "").strip()
+        if proc.returncode != 0 or not window_id:
+            return ""
+        named = subprocess.run(  # noqa: S603
+            ["xdotool", "getwindowclassname", window_id],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+        klass = (named.stdout or "").strip()
+        if named.returncode == 0 and klass:
+            return klass[:MAX_TEXT]
+        prop = subprocess.run(  # noqa: S603
+            ["xprop", "-id", window_id, "WM_CLASS"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+        raw = (prop.stdout or "").strip()
+        if "=" in raw:
+            return raw.split("=", 1)[1].replace('"', " ").strip()[:MAX_TEXT]
+    except Exception:
+        return ""
+    return ""
 
 
 def load_tree(source: Any | None = None) -> dict[str, Any]:

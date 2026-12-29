@@ -35,13 +35,29 @@ if [ "$1" = "configure" ]; then
     elif [ -x /sbin/apparmor_parser ]; then
       parser=/sbin/apparmor_parser
     fi
-    if [ -n "$parser" ] && [ -f /etc/apparmor.d/libreoffice-soffice ]; then
-      # Compile et met le profil en cache. Le chargement noyau est rejoué au boot
-      # par agentic-office-apparmor.service : le chroot n'a pas securityfs.
-      if ! "$parser" -Q /etc/apparmor.d/libreoffice-soffice >/dev/null 2>&1; then
-        echo "agentic-office: le profil libreoffice-soffice ne compile pas" >&2
+    profile=""
+    for name in \
+      libreoffice-soffice.bin \
+      libreoffice-soffice \
+      usr.lib.libreoffice.program.soffice.bin
+    do
+      if [ -e "/etc/apparmor.d/$name" ]; then
+        profile="/etc/apparmor.d/$name"
+        break
       fi
-      "$parser" -r -W /etc/apparmor.d/libreoffice-soffice >/dev/null 2>&1 || true
+    done
+    if [ -z "$profile" ]; then
+      echo "agentic-office: aucun profil AppArmor LibreOffice, chargement ignoré" >&2
+    elif [ -e "/etc/apparmor.d/disable/$(basename "$profile")" ] \
+      || [ -L "/etc/apparmor.d/disable/$(basename "$profile")" ]; then
+      echo "agentic-office: profil $(basename "$profile") désactivé, chargement ignoré" >&2
+    elif [ -n "$parser" ]; then
+      # Compile et met le profil en cache. Le mode complain Ubuntu est conservé.
+      # Le chargement noyau est rejoué au boot par agentic-office-apparmor.service.
+      if ! "$parser" -Q "$profile" >/dev/null 2>&1; then
+        echo "agentic-office: le profil $(basename "$profile") ne compile pas" >&2
+      fi
+      "$parser" -r -W "$profile" >/dev/null 2>&1 || true
     fi
   fi
   if [ -d /etc/systemd/system/multi-user.target.wants ] \
