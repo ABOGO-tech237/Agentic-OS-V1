@@ -6,12 +6,10 @@
 set -euo pipefail
 ROOT=${1:-/}
 ROOT=${ROOT%/}
-if [[ -z "$ROOT" ]]; then
-  ROOT=/
-fi
+# « / » devient vide : les chemins restent /etc/..., sans double slash.
 # Une session utilisateur ne doit pas écrire dans /etc : xfconf y refuse
 # ensuite xsettings.xml (Permission non accordée).
-if [[ "$ROOT" == "/" && "$(id -u)" -ne 0 ]]; then
+if [[ -z "$ROOT" && "$(id -u)" -ne 0 ]]; then
   echo "apply-pinto-theme: session utilisateur, /etc n'est pas modifié" >&2
   exit 0
 fi
