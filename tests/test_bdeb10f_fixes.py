@@ -312,8 +312,9 @@ class OfficeRuntimeTests(unittest.TestCase):
         source = (OFFICE / "agentic_office/runtime.py").read_text(encoding="utf-8")
         self.assertIn("threading.Thread", source)
         self.assertIn("AsyncCallback", source)
+        self.assertIn("Génération en cours", source)
         sidebar = (OFFICE / "agentic_office/sidebar.py").read_text(encoding="utf-8")
-        self.assertIn("Génération en cours", sidebar)
+        self.assertIn("on_status", sidebar)
 
     def test_apparmor_and_indicator_strings(self) -> None:
         postinst = (REPO / "packaging/agentic-office/debian/postinst").read_text(encoding="utf-8")

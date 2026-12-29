@@ -30,11 +30,18 @@ SYSTEM_KEYS = {
     "ctrl+alt+backspace",
     "super+l",
     "alt+f4",
+    "ctrl+alt+t",
+    "alt+f2",
+    "super+t",
+    "super+d",
+    "alt+tab",
+    *(f"ctrl+alt+f{n}" for n in range(1, 13)),
 }
 PASTE_KEYS = {
     "ctrl+v",
     "ctrl+shift+v",
     "shift+insert",
+    "ctrl+shift+insert",
 }
 MOD_ORDER = ("ctrl", "alt", "shift", "super")
 MOD_ALIASES = {
@@ -109,7 +116,8 @@ ALLOWED_FIELDS = {
 SENSITIVE_WINDOW_RE = re.compile(
     r"(?i)(terminal|xfce4-terminal|xterm|konsole|keepass|bitwarden|seahorse|"
     r"mots de passe|password|polkit|pkexec|authentification|authentication|"
-    r"synaptic|gparted|users-admin|software-properties)"
+    r"synaptic|gparted|users-admin|software-properties|"
+    r"xfce4-appfinder|appfinder|whisker|exécuter|executer|run dialog|run command)"
 )
 
 
@@ -224,6 +232,11 @@ def classify(
         return "read"
     if DESTRUCTIVE_RE.search(blob) or keys in SYSTEM_KEYS:
         return "destructive"
+    typed = str(action.get("text") or "")
+    if sensitive_context and (
+        keys == "return" or "\n" in typed or "\r" in typed
+    ):
+        return "sensitive"
     if password_target or sensitive_context or kind in SENSITIVE or keys in PASTE_KEYS:
         return "sensitive"
     if kind in SAFE:

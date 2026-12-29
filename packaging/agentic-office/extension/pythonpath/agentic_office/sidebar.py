@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .panel_state import busy_controls
+
 import unohelper  # type: ignore
 from com.sun.star.awt import XActionListener, XWindowListener  # type: ignore
 from com.sun.star.lang import XComponent, XServiceInfo  # type: ignore
@@ -343,11 +345,36 @@ def _build_window(ctx: Any, parent: Any, frame: Any) -> tuple[Any, int]:
     )
     tracked.append((c_status, y_status, 22, 0))
 
+    action_ctrls: list[Any] = []
+    primary_ctrl = None
+    for command, _label, is_primary in actions:
+        ctrl = container.getControl(command.replace(".", "_"))
+        if ctrl is None:
+            continue
+        action_ctrls.append(ctrl)
+        if is_primary:
+            primary_ctrl = ctrl
+    action_ctrls.append(ctrl_cfg)
+
     def _set_status(text: str) -> None:
+        busy = bool(text)
+        style = busy_controls(busy)
         try:
             c_status.getModel().setPropertyValue("Label", text)
         except Exception:
             pass
+        for ctrl in action_ctrls:
+            try:
+                ctrl.setEnable(bool(style["enabled"]))
+            except Exception:
+                pass
+        if primary_ctrl is not None:
+            try:
+                model = primary_ctrl.getModel()
+                model.setPropertyValue("BackgroundColor", int(style["primary_bg"]))
+                model.setPropertyValue("TextColor", int(style["primary_fg"]))
+            except Exception:
+                pass
 
     for command, _label, _primary in actions:
         ctrl = container.getControl(command.replace(".", "_"))
@@ -372,6 +399,4 @@ class _Click(unohelper.Base, XActionListener):
     def actionPerformed(self, event: Any) -> None:  # noqa: N802
         from .runtime import run_command
 
-        if self.on_status:
-            self.on_status("Génération en cours…")
         run_command(self.ctx, self.command, on_status=self.on_status)

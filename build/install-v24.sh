@@ -91,16 +91,14 @@ if ! grep -q 'MS Word 2007 XML' "$ROOTFS/etc/skel/.config/libreoffice/4/user/reg
   exit 1
 fi
 if ! python3 - "$ROOTFS/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu" <<'PY'
+import re
 import sys
 from xml.etree import ElementTree as ET
 ET.parse(sys.argv[1])
-text = open(sys.argv[1], encoding="utf-8").read()
-start = text.find("<oor:items")
-if start < 0:
-    raise SystemExit("balise oor:items absente du profil skel")
-opening = text[start:].split(">", 1)[0]
-if opening.count("xmlns:oor=") != 1:
-    raise SystemExit("xmlns:oor dupliqué dans le profil skel")
+raw = open(sys.argv[1], encoding="utf-8").read()
+match = re.search(r"<oor:items\b[^>]*>", raw)
+if not match or match.group(0).count("xmlns:oor=") != 1:
+    raise SystemExit("xmlns:oor absent ou dupliqué dans le profil skel")
 PY
 then
   log "le profil LibreOffice skel n'est pas un XML valide"

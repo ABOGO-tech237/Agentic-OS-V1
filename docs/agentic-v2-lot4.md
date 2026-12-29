@@ -10,7 +10,7 @@ Agentic Docs, Agentic Sheets et Agentic Slides s'appuient sur LibreOffice des ar
 - enregistrement par défaut `.docx`, `.xlsx`, `.pptx` ;
 - substitutions `fontconfig` : Carlito pour Calibri, Caladea pour Cambria, Liberation pour Arial, Times New Roman et Courier New.
 
-Le profil est livré dans `/usr/share/agentic-office/registrymodifications.xcu` et copié dans `/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu` pour les comptes neufs. La couche système `/usr/lib/libreoffice/share/registry/data/zz-agentic-office.xcu` est celle que LibreOffice applique réellement. Pour les profils existants, `migrate-lo-profile` retire une seule fois les clés en conflit afin que cette couche reprenne la main, sans fusionner le profil ; les choix personnels (langue, format d'enregistrement) sont conservés. L'ancien `/etc/libreoffice/registry/zz-agentic-office.xcd` n'est plus livré. Le profil utilisateur reste prioritaire si un format a déjà été choisi.
+Le profil est livré dans `/usr/share/agentic-office/registrymodifications.xcu` et fusionné par `merge-lo-profile` dans `/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu` pour les comptes neufs. La couche système `/usr/lib/libreoffice/share/registry/data/zz-agentic-office.xcu` est celle que LibreOffice applique réellement. Pour les profils existants, `migrate-lo-profile` retire une seule fois les clés en conflit afin que cette couche reprenne la main, sans fusionner le profil ; les choix personnels (langue, format d'enregistrement) sont conservés. L'ancien `/etc/libreoffice/registry/zz-agentic-office.xcd` n'est plus livré. Le profil utilisateur reste prioritaire si un format a déjà été choisi.
 
 ## Modèles
 
@@ -40,6 +40,6 @@ Si le daemon est indisponible ou si une clé API manque, le message est en fran�
 
 ## Paquet
 
-`agentic-office` 2.5.0, Architecture all, GPL-3. Dépendances : `libreoffice-gtk3`, `libreoffice-style-colibre`, `libreoffice-writer`, `libreoffice-calc`, `libreoffice-impress`, `libreoffice-l10n-fr`, `python3-uno`, `fonts-crosextra-carlito`, `fonts-crosextra-caladea`, `fonts-liberation`. Ni Snap ni Flatpak.
+`agentic-office` 2.5.2, Architecture all, GPL-3. Dépendances : `libreoffice-gtk3`, `libreoffice-style-colibre`, `libreoffice-writer`, `libreoffice-calc`, `libreoffice-impress`, `libreoffice-l10n-fr`, `python3-uno`, `fonts-crosextra-carlito`, `fonts-crosextra-caladea`, `fonts-liberation`. Ni Snap ni Flatpak.
 
 Les tests `tests/agentic-office-selftest.sh` tournent dans `security-checks.yml`.

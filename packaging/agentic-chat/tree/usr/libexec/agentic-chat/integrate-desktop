@@ -8,6 +8,7 @@ set -euo pipefail
 
 MARKER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/agentic-chat"
 MARKER="$MARKER_DIR/desktop-integrated"
+MARKER_V2="$MARKER_DIR/desktop-integrated-v2"
 APP_DIR="${AGENTIC_APPLICATIONS_DIR:-/usr/share/applications}"
 DESKTOP_SRC="$APP_DIR/agentic-chat.desktop"
 DESKTOP_NAME="agentic-chat.desktop"
@@ -112,7 +113,7 @@ plugin_type() {
 
 other_panel_ids() {
   local panel
-  for panel in $(xfconf-query -c xfce4-panel -p /panels -l 2>/dev/null | awk -F/ '/panel-[0-9]+$/ {print $NF}'); do
+  for panel in $(xfconf-query -c xfce4-panel -p /panels -l 2>/dev/null | sed -n 's#^/panels/\(panel-[0-9][0-9]*\)/.*#\1#p' | sort -u); do
     [[ "$panel" == "$1" ]] && continue
     xfconf-query -c xfce4-panel -p "/panels/${panel}/plugin-ids" 2>/dev/null | awk '/^[0-9]+$/ {print $1}'
   done
@@ -276,13 +277,77 @@ append_plugin_id() {
 }
 
 reload_panel_once() {
-  local stamp="${XDG_RUNTIME_DIR:-/tmp}/agentic-panel-reloaded-${UID:-$(id -u)}"
-  [[ -f "$stamp" ]] && return 0
-  if pgrep -x xfce4-panel >/dev/null 2>&1 && command -v xfce4-panel >/dev/null 2>&1; then
-    xfce4-panel -r >/dev/null 2>&1 || true
+  # Office recharge une seule fois après les deux intégrations, s'il est installé.
+  local office="${AGENTIC_OFFICE_INTEGRATE:-/usr/libexec/agentic-office/integrate-desktop}"
+  if [[ -x "$office" ]]; then
+    return 0
   fi
-  mkdir -p "$(dirname "$stamp")"
-  : >"$stamp"
+  if command -v xfce4-panel >/dev/null 2>&1; then
+    timeout 5 xfce4-panel -r >/dev/null 2>&1 || true
+  fi
+}
+
+launcher_is_agentic() {
+  local plugin_id=$1
+  local items item
+  items=$(xfconf-query -c xfce4-panel -p "/plugins/plugin-${plugin_id}/items" 2>/dev/null || true)
+  while IFS= read -r item; do
+    case "$item" in
+      agentic-chat.desktop|agentic-docs.desktop|agentic-sheets.desktop|agentic-slides.desktop)
+        return 0
+        ;;
+    esac
+  done <<<"$items"
+  local dir="$PANEL_DIR/launcher-${plugin_id}"
+  [[ -f "$dir/agentic-chat.desktop" || -f "$dir/agentic-docs.desktop" || -f "$dir/agentic-sheets.desktop" || -f "$dir/agentic-slides.desktop" ]]
+}
+
+reorder_agentic_launchers() {
+  local panel_name=$1
+  local -a ids=()
+  local -a before=()
+  local -a after=()
+  local -a movable=()
+  local id kind seen_sep=0 infinity=""
+  mapfile -t ids < <(plugin_ids "$panel_name")
+  [[ ${#ids[@]} -gt 0 ]] || return 0
+  infinity=${ids[-1]}
+  for id in "${ids[@]+"${ids[@]}"}"; do
+    kind=$(plugin_type "$id")
+    if [[ "$seen_sep" -eq 0 && "$kind" == "separator" ]]; then
+      seen_sep=1
+      after+=("$id")
+      continue
+    fi
+    if [[ "$id" != "$infinity" ]] && launcher_is_agentic "$id"; then
+      movable+=("$id")
+      continue
+    fi
+    if [[ "$seen_sep" -eq 0 ]]; then
+      before+=("$id")
+    else
+      after+=("$id")
+    fi
+  done
+  if [[ "$seen_sep" -eq 0 ]]; then
+    write_plugin_ids "$panel_name" "${before[@]}" "${movable[@]}"
+    return 0
+  fi
+  write_plugin_ids "$panel_name" "${before[@]}" "${movable[@]}" "${after[@]}"
+}
+
+repair_dock_v2() {
+  [[ -f "$MARKER_V2" ]] && return 0
+  local panel_name
+  panel_name=$(dock_panel || true)
+  if [[ -z "${panel_name}" || "$panel_name" == "panel-1" ]]; then
+    return 0
+  fi
+  replace_legacy_chat
+  restore_orphan_launchers "$panel_name"
+  pin_dock
+  reorder_agentic_launchers "$panel_name"
+  printf 'ok\n' >"$MARKER_V2"
 }
 
 pin_dock() {
@@ -316,7 +381,7 @@ pin_dock() {
 # (logo officiel sans tuile). Les copies de l'assistant d'accueil passent à
 # Icon=preferences-desktop-user. Une icône personnalisée par l'utilisateur
 # n'est jamais modifiée. Le marqueur évite de rejouer la migration.
-ICON_MIGRATION_MARKER="$MARKER_DIR/icons-migrated-r13"
+ICON_MIGRATION_MARKER="$MARKER_DIR/icons-migrated-r16"
 
 desktop_dirs() {
   local dir
@@ -390,6 +455,7 @@ migrate_profile_icons() {
 
 if [[ "${1:-}" == "--force" ]]; then
   rm -f "$MARKER"
+  rm -f "$MARKER_V2"
 fi
 
 wait_for_ci_capture() {
@@ -428,9 +494,18 @@ exec 9>"$LOCK_FILE"
 flock 9
 if [[ -f "$MARKER" && "${1:-}" != "--force" ]]; then
   replace_legacy_chat
+  if [[ ! -f "$MARKER_V2" ]]; then
+    repair_dock_v2
+    reload_panel_once
+  fi
   exit 0
 fi
 pin_dock
-reload_panel_once
-printf 'ok\n' >"$MARKER"
+panel_name=$(dock_panel || true)
+if [[ -n "${panel_name}" && "$panel_name" != "panel-1" ]]; then
+  reorder_agentic_launchers "$panel_name"
+  printf 'ok\n' >"$MARKER"
+  printf 'ok\n' >"$MARKER_V2"
+  reload_panel_once
+fi
 exit 0

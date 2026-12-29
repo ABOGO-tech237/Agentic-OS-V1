@@ -67,12 +67,14 @@ def write_atomic(root: ET.Element, target: Path) -> None:
     # ElementTree émet déjà xmlns:oor, et un second attribut rend le XML invalide.
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=".registrymodifications.", dir=str(target.parent))
+    os.fchmod(fd, 0o644)
     os.close(fd)
     tmp = Path(tmp_name)
     try:
         ET.ElementTree(root).write(tmp, encoding="UTF-8", xml_declaration=True)
         text = repair_duplicate_xmlns(tmp.read_text(encoding="utf-8"))
-        opening = text.split(">", 1)[0]
+        match = re.search(r"<oor:items\b[^>]*>", text)
+        opening = match.group(0) if match else ""
         missing = []
         if "xmlns:xs=" not in opening:
             missing.append(f'xmlns:xs="{XS}"')
@@ -82,7 +84,9 @@ def write_atomic(root: ET.Element, target: Path) -> None:
             text = text.replace("<oor:items", "<oor:items " + " ".join(missing), 1)
             text = repair_duplicate_xmlns(text)
         tmp.write_text(text, encoding="utf-8")
+        os.chmod(tmp, 0o644)
         os.replace(tmp, target)
+        os.chmod(target, 0o644)
     finally:
         if tmp.exists():
             tmp.unlink()

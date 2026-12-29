@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 from typing import Any, Callable
 
@@ -19,6 +20,10 @@ PROMPTED = {
     "slides.build": "Consigne pour les diapositives",
 }
 
+CHANGED_MSG = (
+    "Le document ou la sélection a changé pendant la génération. Relancez la commande."
+)
+
 _BUSY = threading.Lock()
 
 
@@ -30,7 +35,7 @@ class _Prefetched:
         return self.text
 
 
-def _invoke_main(ctx: Any, fn: Callable[[], None]) -> None:
+def _invoke_main(ctx: Any, fn: Callable[[], None]) -> bool:
     """Réinjecte un appel sur le fil principal UNO (AsyncCallback)."""
     try:
         import unohelper  # type: ignore
@@ -44,20 +49,62 @@ def _invoke_main(ctx: Any, fn: Callable[[], None]) -> None:
             "com.sun.star.awt.AsyncCallback", ctx
         )
         callback.addCallback(_Cb(), None)
-        return
-    except Exception:
-        pass
+        return True
+    except Exception as exc:  # noqa: BLE001
+        sys.stderr.write(f"agentic-office: AsyncCallback indisponible ({exc})\n")
+        return False
+
+
+def _document_token(raw: Any) -> tuple[Any, ...]:
+    url = ""
+    uid = ""
     try:
-        import uno  # type: ignore
-
-        uno.invoke(fn, ())
-        return
+        url = str(raw.getURL() or "")
     except Exception:
-        fn()
+        url = ""
+    try:
+        uid = str(raw.getRuntimeUID() or "")
+    except Exception:
+        uid = ""
+    return (id(raw), url, uid)
 
 
-def _execute(ctx: Any, name: str, completer: Any | None, prompt: str) -> Any:
-    doc = wrap_document(current_document(ctx))
+def _same_document(left: Any, right: Any) -> bool:
+    if left is right:
+        return True
+    left_token = _document_token(left)
+    right_token = _document_token(right)
+    if left_token[2] and left_token[2] == right_token[2]:
+        return True
+    if left_token[1] and left_token[1] == right_token[1]:
+        return True
+    return False
+
+
+def _selection_fingerprint(doc: Any, name: str) -> tuple[Any, ...]:
+    if name.startswith("docs."):
+        try:
+            return ("docs", str(doc.selected_text() or ""))
+        except Exception:
+            return ("docs", "")
+    if name.startswith("sheets."):
+        values = getattr(doc, "range_values", None) or []
+        frozen = tuple(tuple(str(cell) for cell in row) for row in values)
+        return (
+            "sheets",
+            str(getattr(doc, "selection", "") or ""),
+            str(getattr(doc, "selected_formula", "") or ""),
+            frozen,
+        )
+    if name.startswith("slides."):
+        slides = getattr(doc, "slides", None) or []
+        return ("slides", len(slides), str(getattr(doc, "selection", "") or ""))
+    return (name,)
+
+
+def _execute(ctx: Any, name: str, completer: Any | None, prompt: str, doc: Any | None = None) -> Any:
+    if doc is None:
+        doc = wrap_document(current_document(ctx))
     bridge = completer or DaemonBridge()
     if name == "docs.write":
         return commands.docs_write(doc, bridge, prompt)
@@ -85,8 +132,15 @@ def _execute(ctx: Any, name: str, completer: Any | None, prompt: str) -> Any:
 
 
 def _snapshot(ctx: Any, name: str, prompt: str) -> dict[str, Any]:
-    doc = wrap_document(current_document(ctx))
-    job: dict[str, Any] = {"name": name, "prompt": prompt, "doc": doc}
+    raw = current_document(ctx)
+    doc = wrap_document(raw)
+    job: dict[str, Any] = {
+        "name": name,
+        "prompt": prompt,
+        "doc": doc,
+        "raw_doc": raw,
+        "fingerprint": _selection_fingerprint(doc, name),
+    }
     if name == "docs.write":
         job["source"] = commands._require(prompt)
         job["system_key"] = "DOCS_WRITE"
@@ -146,12 +200,33 @@ def _complete_job(job: dict[str, Any], completer: Any) -> str:
     return completer.complete(str(job["source"]), system)
 
 
+def _target_still_valid(ctx: Any, job: dict[str, Any]) -> bool:
+    try:
+        current = current_document(ctx)
+    except Exception:
+        return False
+    raw = job.get("raw_doc")
+    if raw is None or not _same_document(current, raw):
+        return False
+    try:
+        wrapped = wrap_document(current)
+        return _selection_fingerprint(wrapped, str(job["name"])) == job.get("fingerprint")
+    except Exception:
+        return False
+
+
+def _clear_status(on_status: Callable[[str], None] | None) -> None:
+    if on_status:
+        on_status("")
+
+
 def run_command(
     ctx: Any,
     name: str,
     completer: Any | None = None,
     on_status: Callable[[str], None] | None = None,
 ) -> Any:
+    held = False
     try:
         if name == "panel":
             show_message(
@@ -169,6 +244,7 @@ def run_command(
         if name in PROMPTED:
             prompt = ask_text(ctx, "Agentic IA", PROMPTED[name])
             if not prompt:
+                _clear_status(on_status)
                 return None
         sync = completer is not None
         if not sync:
@@ -181,11 +257,14 @@ def run_command(
         if sync:
             return _execute(ctx, name, completer, prompt)
 
+        job = _snapshot(ctx, name, prompt)
         if not _BUSY.acquire(blocking=False):
             if on_status:
                 on_status("Une action Agentic IA est déjà en cours.")
+            else:
+                show_error(ctx, OfficeError("Une action Agentic IA est déjà en cours."))
             return None
-        job = _snapshot(ctx, name, prompt)
+        held = True
         if on_status:
             on_status("Génération en cours…")
         bridge = DaemonBridge()
@@ -205,17 +284,36 @@ def run_command(
                             ctx,
                             error if isinstance(error, OfficeError) else OfficeError(str(error)),
                         )
+                    elif not _target_still_valid(ctx, job):
+                        show_error(ctx, OfficeError(CHANGED_MSG, code="selection"))
                     else:
-                        _execute(ctx, name, _Prefetched(text), prompt)
-                    if on_status:
-                        on_status("")
+                        _execute(ctx, name, _Prefetched(text), prompt, doc=job["doc"])
+                except Exception as exc:  # noqa: BLE001
+                    show_error(ctx, exc if isinstance(exc, OfficeError) else OfficeError(str(exc)))
                 finally:
+                    _clear_status(on_status)
                     _BUSY.release()
 
-            _invoke_main(ctx, finish)
+            if not _invoke_main(ctx, finish):
+                try:
+                    show_error(
+                        ctx,
+                        OfficeError(
+                            "Le résultat n'a pas pu être appliqué dans LibreOffice. Relancez la commande."
+                        ),
+                    )
+                finally:
+                    _clear_status(on_status)
+                    _BUSY.release()
 
         threading.Thread(target=worker, name="agentic-office-ia", daemon=True).start()
+        held = False
         return None
     except Exception as exc:
         show_error(ctx, exc if isinstance(exc, OfficeError) else OfficeError(str(exc)))
+        _clear_status(on_status)
         return None
+    finally:
+        if held:
+            _BUSY.release()
+            _clear_status(on_status)

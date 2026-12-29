@@ -5,6 +5,7 @@ set -euo pipefail
 
 MARKER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/agentic-office"
 MARKER="$MARKER_DIR/desktop-integrated"
+MARKER_V2="$MARKER_DIR/desktop-integrated-v2"
 PROFILE_SRC="/usr/share/agentic-office/registrymodifications.xcu"
 PROFILE_SKEL="/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu"
 PROFILE_DST="${XDG_CONFIG_HOME:-$HOME/.config}/libreoffice/4/user/registrymodifications.xcu"
@@ -35,7 +36,7 @@ seed_profile() {
 # Migration unique des copies de lanceurs Office déjà posées (dock, bureau) :
 # seules les lignes Icon= et StartupWMClass= sont réécrites, le reste est conservé.
 LAUNCHER_MARKER="$MARKER_DIR/launchers-migrated"
-LAUNCHER_MARKER_VERSION="braise-v2.5"
+LAUNCHER_MARKER_VERSION="braise-v2.5.1"
 
 migrate_launcher_copy() {
   local file=$1 icon=$2 wmclass=$3 old_icon=$4
@@ -124,20 +125,80 @@ plugin_type() {
 
 other_panel_ids() {
   local panel
-  for panel in $(xfconf-query -c xfce4-panel -p /panels -l 2>/dev/null | awk -F/ '/panel-[0-9]+$/ {print $NF}'); do
+  for panel in $(xfconf-query -c xfce4-panel -p /panels -l 2>/dev/null | sed -n 's#^/panels/\(panel-[0-9][0-9]*\)/.*#\1#p' | sort -u); do
     [[ "$panel" == "$1" ]] && continue
     xfconf-query -c xfce4-panel -p "/panels/${panel}/plugin-ids" 2>/dev/null | awk '/^[0-9]+$/ {print $1}'
   done
 }
 
 reload_panel_once() {
-  local stamp="${XDG_RUNTIME_DIR:-/tmp}/agentic-panel-reloaded-${UID:-$(id -u)}"
-  [[ -f "$stamp" ]] && return 0
-  if pgrep -x xfce4-panel >/dev/null 2>&1 && command -v xfce4-panel >/dev/null 2>&1; then
-    xfce4-panel -r >/dev/null 2>&1 || true
+  if command -v xfce4-panel >/dev/null 2>&1; then
+    timeout 5 xfce4-panel -r >/dev/null 2>&1 || true
   fi
-  mkdir -p "$(dirname "$stamp")"
-  : >"$stamp"
+}
+
+launcher_is_agentic() {
+  local plugin_id=$1
+  local items item
+  items=$(xfconf-query -c xfce4-panel -p "/plugins/plugin-${plugin_id}/items" 2>/dev/null || true)
+  while IFS= read -r item; do
+    case "$item" in
+      agentic-chat.desktop|agentic-docs.desktop|agentic-sheets.desktop|agentic-slides.desktop)
+        return 0
+        ;;
+    esac
+  done <<<"$items"
+  local dir="$PANEL_DIR/launcher-${plugin_id}"
+  [[ -f "$dir/agentic-chat.desktop" || -f "$dir/agentic-docs.desktop" || -f "$dir/agentic-sheets.desktop" || -f "$dir/agentic-slides.desktop" ]]
+}
+
+reorder_agentic_launchers() {
+  local panel_name=$1
+  local -a ids=()
+  local -a before=()
+  local -a after=()
+  local -a movable=()
+  local id kind seen_sep=0 infinity=""
+  mapfile -t ids < <(plugin_ids "$panel_name")
+  [[ ${#ids[@]} -gt 0 ]] || return 0
+  infinity=${ids[-1]}
+  for id in "${ids[@]+"${ids[@]}"}"; do
+    kind=$(plugin_type "$id")
+    if [[ "$seen_sep" -eq 0 && "$kind" == "separator" ]]; then
+      seen_sep=1
+      after+=("$id")
+      continue
+    fi
+    if [[ "$id" != "$infinity" ]] && launcher_is_agentic "$id"; then
+      movable+=("$id")
+      continue
+    fi
+    if [[ "$seen_sep" -eq 0 ]]; then
+      before+=("$id")
+    else
+      after+=("$id")
+    fi
+  done
+  if [[ "$seen_sep" -eq 0 ]]; then
+    write_plugin_ids "$panel_name" "${before[@]}" "${movable[@]}"
+    return 0
+  fi
+  write_plugin_ids "$panel_name" "${before[@]}" "${movable[@]}" "${after[@]}"
+}
+
+repair_dock_v2() {
+  [[ -f "$MARKER_V2" ]] && return 0
+  local panel_name
+  panel_name=$(dock_panel || true)
+  if [[ -z "${panel_name}" || "$panel_name" == "panel-1" ]]; then
+    return 0
+  fi
+  restore_orphan_launchers "$panel_name"
+  pin_one agentic-docs.desktop
+  pin_one agentic-sheets.desktop
+  pin_one agentic-slides.desktop
+  reorder_agentic_launchers "$panel_name"
+  printf 'ok\n' >"$MARKER_V2"
 }
 
 plugin_ids() {
@@ -327,6 +388,7 @@ wait_for_desktop() {
 
 if [[ "${1:-}" == "--force" ]]; then
   rm -f "$MARKER"
+  rm -f "$MARKER_V2"
   rm -f "$LAUNCHER_MARKER"
 fi
 
@@ -363,17 +425,22 @@ mkdir -p "$(dirname "$LOCK_FILE")"
 exec 9>"$LOCK_FILE"
 flock 9
 if [[ -f "$MARKER" && "${1:-}" != "--force" ]]; then
+  if [[ ! -f "$MARKER_V2" ]]; then
+    repair_dock_v2
+    reload_panel_once
+  fi
   exit 0
 fi
 panel_name=$(dock_panel || true)
 if [[ -z "${panel_name}" || "$panel_name" == "panel-1" ]]; then
-  printf 'ok\n' >"$MARKER"
   exit 0
 fi
 restore_orphan_launchers "$panel_name"
 pin_one agentic-docs.desktop
 pin_one agentic-sheets.desktop
 pin_one agentic-slides.desktop
+reorder_agentic_launchers "$panel_name"
 reload_panel_once
 printf 'ok\n' >"$MARKER"
+printf 'ok\n' >"$MARKER_V2"
 exit 0

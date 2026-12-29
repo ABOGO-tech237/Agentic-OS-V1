@@ -1,3 +1,10 @@
+agentic-core (2.3.4) resolute; urgency=medium
+
+  * Computer Use : raccourcis système, fenêtres Exécuter et collage
+    Ctrl+Maj+Inser classés avant exécution.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 14:00:00 +0000
+
 agentic-core (2.3.3) resolute; urgency=medium
 
   * Keysyms X pour Computer Use, overlay utilisateur invalide non bloquant,

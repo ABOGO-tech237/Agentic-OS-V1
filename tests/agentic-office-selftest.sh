@@ -18,8 +18,8 @@ run_gui python3 "$ROOT/tests/test_agentic_computer.py"
 unset AGENTICD_COMPUTER
 
 bash "$ROOT/build/package-agentic-office.sh" "$ROOT/out/debs-v24-selftest"
-test -f "$ROOT/out/debs-v24-selftest/agentic-office_2.5.1_all.deb"
-listing=$(dpkg-deb -c "$ROOT/out/debs-v24-selftest/agentic-office_2.5.1_all.deb")
+test -f "$ROOT/out/debs-v24-selftest/agentic-office_2.5.2_all.deb"
+listing=$(dpkg-deb -c "$ROOT/out/debs-v24-selftest/agentic-office_2.5.2_all.deb")
 grep -q 'usr/share/agentic-office/agentic-office.oxt$' <<<"$listing"
 grep -q 'usr/share/applications/agentic-docs.desktop$' <<<"$listing"
 grep -q 'panel-2' "$ROOT/packaging/agentic-office/tree/usr/libexec/agentic-office/integrate-desktop"
@@ -44,7 +44,7 @@ grep -q 'suivi-budget.ots$' <<<"$listing"
 grep -q 'presentation-sobre.otp$' <<<"$listing"
 
 stage=$(mktemp -d)
-dpkg-deb -x "$ROOT/out/debs-v24-selftest/agentic-office_2.5.1_all.deb" "$stage"
+dpkg-deb -x "$ROOT/out/debs-v24-selftest/agentic-office_2.5.2_all.deb" "$stage"
 python3 - "$stage/usr/share/agentic-office/agentic-office.oxt" <<'PY'
 import sys, zipfile
 from xml.etree import ElementTree as ET
@@ -150,5 +150,6 @@ bash "$ROOT/tests/agentic-core-selftest.sh"
 bash "$ROOT/tests/agentic-chat-selftest.sh"
 bash "$ROOT/tests/agentic-computer-selftest.sh"
 python3 "$ROOT/tests/test_bdeb10f_fixes.py"
+python3 "$ROOT/tests/test_3eafe31_fixes.py"
 rm -rf "$stage"
 echo "agentic-office-selftest ok"
