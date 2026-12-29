@@ -34,6 +34,8 @@ TEXT_SUFFIXES = {
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
 MAX_TEXT = 400_000
 MAX_IMAGE = 4_000_000
+MAX_OFFICE_UNCOMPRESSED = 20_000_000
+MAX_OFFICE_RATIO = 100
 
 
 def _magic(header: bytes) -> str:
@@ -63,7 +65,35 @@ def _office_text(path: Path) -> str:
     member = "content.xml" if path.suffix.lower() == ".odt" else "word/document.xml"
     try:
         with zipfile.ZipFile(path) as archive:
+            total = 0
+            compressed = 0
+            for info in archive.infolist():
+                total += max(info.file_size, 0)
+                compressed += max(info.compress_size, 0)
+                if info.file_size > MAX_OFFICE_UNCOMPRESSED or total > MAX_OFFICE_UNCOMPRESSED:
+                    raise ChatError(
+                        f"Le document {path.name} est trop volumineux une fois décompressé.",
+                        code="piece",
+                    )
+            if compressed > 0 and total > 1_000_000 and (total / compressed) > MAX_OFFICE_RATIO:
+                raise ChatError(
+                    f"Le document {path.name} a un taux de compression refusé.",
+                    code="piece",
+                )
+            info = archive.getinfo(member)
+            if info.file_size > MAX_OFFICE_UNCOMPRESSED:
+                raise ChatError(
+                    f"Le document {path.name} est trop volumineux une fois décompressé.",
+                    code="piece",
+                )
             raw = archive.read(member)
+            if len(raw) > MAX_OFFICE_UNCOMPRESSED:
+                raise ChatError(
+                    f"Le document {path.name} est trop volumineux une fois décompressé.",
+                    code="piece",
+                )
+    except ChatError:
+        raise
     except (OSError, KeyError, zipfile.BadZipFile) as exc:
         raise ChatError(
             f"Le document {path.name} n'est pas lisible en texte. "

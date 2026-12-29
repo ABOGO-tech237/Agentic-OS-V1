@@ -1,3 +1,12 @@
+emperor-ia (0.3.2) resolute; urgency=medium
+
+  * emperor-ia-apparmor.service précède systemd-user-sessions, pas
+    le gestionnaire de connexion. Le service utilisateur refuse de
+    lancer llama-server si le profil usr.bin.llama-server n'est pas
+    chargé. Hors chroot, une mise à jour recharge les profils.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:50:00 +0000
+
 emperor-ia (0.3.1) resolute; urgency=medium
 
   * emperor-ia-apparmor.service ne précède plus display-manager.

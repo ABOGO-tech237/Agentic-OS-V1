@@ -1,0 +1,13 @@
+#!/bin/sh
+# Refuse llama-server tant que son profil AppArmor n'est pas chargé.
+# GNU GPL v3.
+profiles=${AGENTIC_APPARMOR_PROFILES:-/sys/kernel/security/apparmor/profiles}
+if [ ! -r "$profiles" ]; then
+  echo "emperor-ia-server: AppArmor est illisible, llama-server n'est pas lancé" >&2
+  exit 1
+fi
+if ! grep -q 'usr.bin.llama-server' "$profiles" 2>/dev/null; then
+  echo "emperor-ia-server: le profil AppArmor usr.bin.llama-server n'est pas chargé, llama-server n'est pas lancé" >&2
+  exit 1
+fi
+exit 0

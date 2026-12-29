@@ -205,6 +205,23 @@ class MarkdownAndAttachTests(unittest.TestCase):
             self.assertEqual(item["kind"], "text")
             self.assertIn("bonjour", item["text"])
 
+    def test_office_zip_bomb_is_rejected(self) -> None:
+        import zipfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bomb = Path(tmp) / "bombe.odt"
+            with zipfile.ZipFile(bomb, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr("content.xml", "<doc><p>" + ("a" * 2_000_000) + "</p></doc>")
+            with self.assertRaises(ChatError) as caught:
+                load_attachment(bomb)
+            self.assertIn("compression", caught.exception.message)
+            huge = Path(tmp) / "enorme.docx"
+            with zipfile.ZipFile(huge, "w", compression=zipfile.ZIP_STORED) as archive:
+                archive.writestr("word/document.xml", "<doc><p>" + ("b" * 20_000_001) + "</p></doc>")
+            with self.assertRaises(ChatError) as oversized:
+                load_attachment(huge)
+            self.assertIn("volumineux", oversized.exception.message)
+
     def test_odt_and_docx_are_read(self) -> None:
         import zipfile
 
@@ -286,6 +303,46 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(users.count("second"), 1)
         self.assertNotIn("Pièce jointe", " ".join(str(item) for item in users))
 
+    def test_cancel_during_first_conversation_create_skips_send(self) -> None:
+        sent: list[dict] = []
+
+        class SlowCreate(FakeClient):
+            def create_conversation(self, title: str = "Conversation") -> dict:
+                conv.cancel_send()
+                return super().create_conversation(title)
+
+            def stream_chat(self, body: dict):
+                sent.append(body)
+                yield from super().stream_chat(body)
+
+        conv = ConversationController(SlowCreate())
+        with self.assertRaises(ChatError) as caught:
+            conv.send("bonjour")
+        self.assertEqual(caught.exception.code, "annule")
+        self.assertEqual(sent, [])
+
+    def test_failed_send_reuses_request_id(self) -> None:
+        seen: list[str] = []
+
+        class Flaky(FakeClient):
+            def stream_chat(self, body: dict):
+                seen.append(str(body.get("request_id") or ""))
+                if len(seen) == 1:
+                    raise ChatError("échec", code="reseau")
+                    yield  # pragma: no cover
+                yield from super().stream_chat(body)
+
+            def request(self, method: str, path: str, body: dict | None = None) -> dict:
+                seen.append(str((body or {}).get("request_id") or ""))
+                raise ChatError("échec", code="reseau")
+
+        conv = ConversationController(Flaky())
+        with self.assertRaises(ChatError):
+            conv.send("bonjour")
+        conv.send("bonjour")
+        self.assertGreaterEqual(len(seen), 2)
+        self.assertEqual(seen[0], seen[-1])
+
     def test_cancel_before_first_token_closes_socket(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             sock_path = str(Path(tmp) / "silent.sock")
@@ -326,6 +383,10 @@ class ControllerTests(unittest.TestCase):
             self.assertFalse(worker.is_alive())
             self.assertLess(time.time() - started, 1.5)
             self.assertEqual(errors, ["annule"])
+            source = (
+                REPO / "packaging/agentic-chat/tree/usr/libexec/agentic-chat/agentic_chat/client.py"
+            ).read_text(encoding="utf-8")
+            self.assertIn("sock.shutdown(socket.SHUT_RDWR)", source)
             server.close()
             for conn in accepted:
                 conn.close()
@@ -654,6 +715,84 @@ class CaptureAndSendTests(unittest.TestCase):
                 self.assertEqual(written.read_bytes(), b"png")
             finally:
                 os.environ["PATH"] = old
+
+    def _pump(self, win, predicate, timeout: float = 3.0) -> None:
+        from gi.repository import GLib
+
+        deadline = time.time() + timeout
+        context = GLib.MainContext.default()
+        while time.time() < deadline and not predicate():
+            while context.pending():
+                context.iteration(False)
+            time.sleep(0.01)
+        self.assertTrue(predicate())
+
+    def test_window_sends_user_prompt_once(self) -> None:
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            gi.require_version("Adw", "1")
+            gi.require_version("Gdk", "4.0")
+            from gi.repository import Adw, Gdk, Gtk
+        except (ImportError, ValueError):
+            self.skipTest("GTK4 / Libadwaita indisponibles")
+        if not Gtk.init_check() or Gdk.Display.get_default() is None:
+            self.skipTest("affichage GTK indisponible")
+        Adw.init()
+        from agentic_chat.window import ChatWindow
+
+        seen: list[dict] = []
+
+        class Recording(FakeClient):
+            def stream_chat(self, body: dict):
+                seen.append(body)
+                yield from super().stream_chat(body)
+
+        app = Adw.Application(application_id="org.agentic.Chat.OnceTest")
+        app.register(None)
+        client = Recording()
+        win = ChatWindow(app, ConversationController(client), SettingsController(client))
+        win.conversations.create("Une fois")
+        win.input.get_buffer().set_text("bonjour unique")
+        win._on_send()
+        self._pump(win, lambda: not win._busy)
+        users = [
+            item.get("content")
+            for item in (seen[-1].get("messages") or [])
+            if item.get("role") == "user"
+        ]
+        self.assertEqual(users.count("bonjour unique"), 1)
+        win.destroy()
+
+    def test_stop_after_finished_send_keeps_input(self) -> None:
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            gi.require_version("Adw", "1")
+            gi.require_version("Gdk", "4.0")
+            from gi.repository import Adw, Gdk, Gtk
+        except (ImportError, ValueError):
+            self.skipTest("GTK4 / Libadwaita indisponibles")
+        if not Gtk.init_check() or Gdk.Display.get_default() is None:
+            self.skipTest("affichage GTK indisponible")
+        Adw.init()
+        from agentic_chat.window import ChatWindow
+
+        app = Adw.Application(application_id="org.agentic.Chat.StopRace")
+        app.register(None)
+        client = FakeClient()
+        win = ChatWindow(app, ConversationController(client), SettingsController(client))
+        win.input.get_buffer().set_text("ne pas effacer")
+        win._busy = True
+        win._send_done = True
+        win._on_send_stop()
+        banner = win.error_banner.get_text() if win.error_banner.get_visible() else ""
+        self.assertNotIn("Envoi arrêté.", banner)
+        buf = win.input.get_buffer()
+        self.assertEqual(buf.get_text(buf.get_start_iter(), buf.get_end_iter(), True), "ne pas effacer")
+        win.destroy()
 
     def test_interrupted_stream_is_an_error(self) -> None:
         class SilentClient(FakeClient):

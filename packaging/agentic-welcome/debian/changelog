@@ -1,3 +1,12 @@
+agentic-welcome (2.6.7) resolute; urgency=medium
+
+  * Un service compatible OpenAI peut être configuré. Au premier
+    réglage, rien n'est demandé. Si l'hôte change ensuite, l'accueil
+    demande : « La clé sera envoyée à <hôte>. Continuer ? ».
+    Après l'attente d'une boîte modale, la fenêtre se recentre.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:55:00 +0000
+
 agentic-welcome (2.6.6) resolute; urgency=medium
 
   * L'autostart s'arrête dès que onboarding-done existe. L'accueil

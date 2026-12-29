@@ -1,3 +1,15 @@
+agentic-chat (2.4.12) resolute; urgency=medium
+
+  * Arrêter pendant la création de la première conversation empêche
+    l'envoi. Si la réponse est déjà terminée, Arrêter n'affiche pas
+    « Envoi arrêté. » et n'efface pas la saisie. Les documents ODT
+    et DOCX trop volumineux une fois décompressés sont refusés.
+    Un envoi échoué ou en attente de confirmation réutilise le même
+    identifiant. Au démarrage, la fenêtre Chat est reconnue par son
+    propre identifiant.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:50:00 +0000
+
 agentic-chat (2.4.11) resolute; urgency=medium
 
   * Arrêter coupe le socket même avant le premier jeton, sans repli

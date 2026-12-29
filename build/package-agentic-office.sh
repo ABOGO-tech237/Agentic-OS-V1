@@ -16,7 +16,7 @@ require_cmd dpkg-deb find md5sum awk python3
 src="$REPO_ROOT/packaging/agentic-office"
 name=agentic-office
 version=$(awk -F': ' '/^Version: / {print $2; exit}' "$src/debian/control")
-if [[ "$version" != "2.5.11" ]]; then
+if [[ "$version" != "2.5.12" ]]; then
   log "version inattendue pour agentic-office : $version"
   exit 1
 fi
@@ -66,7 +66,8 @@ chmod 755 \
   "$pkgroot/usr/libexec/agentic-office/migrate-lo-profile" \
   "$pkgroot/usr/libexec/agentic-office/merge-lo-profile" \
   "$pkgroot/usr/libexec/agentic-office/seed-profile" \
-  "$pkgroot/usr/libexec/agentic-office/load-apparmor"
+  "$pkgroot/usr/libexec/agentic-office/load-apparmor" \
+  "$pkgroot/usr/libexec/agentic-office/wait-apparmor"
 # Les anciens SVG sur tuile restent dans le dépôt, hors du paquet.
 rm -f "$pkgroot/usr/share/icons/hicolor/scalable/apps/agentic-docs.svg" \
   "$pkgroot/usr/share/icons/hicolor/scalable/apps/agentic-sheets.svg" \

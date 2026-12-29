@@ -392,7 +392,7 @@ class MockHttpOfficeTests(unittest.TestCase):
 
 class PackageTests(unittest.TestCase):
     def test_built_oxt_if_present(self) -> None:
-        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.5.11_all.deb"
+        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.5.12_all.deb"
         if not oxt.is_file():
             self.skipTest("paquet non construit")
         # Contrôle effectué par le selftest shell ; ici on relit l'oxt du stage si besoin.
@@ -461,6 +461,27 @@ class SidebarAndBridgeTests(unittest.TestCase):
             text = target.read_text(encoding="utf-8")
             self.assertIn("xmlns:xs=", text)
             self.assertIn("WarnAlienFormat", text)
+
+    def test_wait_apparmor_returns_when_profile_is_listed(self) -> None:
+        script = REPO / "packaging/agentic-office/tree/usr/libexec/agentic-office/wait-apparmor"
+        with tempfile.TemporaryDirectory() as tmp:
+            profiles = Path(tmp) / "profiles"
+            profiles.write_text("libreoffice-soffice (complain)\n", encoding="utf-8")
+            env = os.environ.copy()
+            env["AGENTIC_APPARMOR_PROFILES"] = str(profiles)
+            env["AGENTIC_APPARMOR_WAIT_SEC"] = "2"
+            started = __import__("time").time()
+            result = subprocess.run(["sh", str(script)], env=env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertLess(__import__("time").time() - started, 1.5)
+        unit = (
+            REPO / "packaging/agentic-office/tree/usr/lib/systemd/system/agentic-office-apparmor.service"
+        ).read_text(encoding="utf-8")
+        self.assertIn("After=apparmor.service sysinit.target", unit)
+        self.assertIn("Before=systemd-user-sessions.service", unit)
+        self.assertNotIn("display-manager.service", unit)
+        postinst = (REPO / "packaging/agentic-office/debian/postinst").read_text(encoding="utf-8")
+        self.assertIn("/sys/kernel/security/apparmor/profiles", postinst)
 
     def test_bridge_reads_per_user_loopback_port(self) -> None:
         from agentic_office.bridge import loopback_port

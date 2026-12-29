@@ -137,12 +137,20 @@ class DaemonClient:
     def set_role(self, role: str, provider: str, model: str) -> dict[str, Any]:
         return self.request("PUT", f"/v1/roles/{role}", {"provider": provider, "model": model})
 
-    def set_provider(self, provider: str, base_url: str = "", model: str = "") -> dict[str, Any]:
+    def set_provider(
+        self,
+        provider: str,
+        base_url: str = "",
+        model: str = "",
+        confirm_host_change: bool = False,
+    ) -> dict[str, Any]:
         body: dict[str, Any] = {}
         if base_url:
             body["base_url"] = base_url
         if model:
             body["model"] = model
+        if confirm_host_change:
+            body["confirm_host_change"] = True
         return self.request("PUT", f"/v1/providers/{provider}", body)
 
     def secret_status(self, provider: str) -> dict[str, Any]:

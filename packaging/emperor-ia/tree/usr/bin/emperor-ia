@@ -13,6 +13,26 @@ if [[ ! -f "$APP" ]]; then
   exit 1
 fi
 
+# Attendre au plus 20 s le profil, puis lancer quand même.
+wait_emperor_apparmor() {
+  local limit=${AGENTIC_APPARMOR_WAIT_SEC:-20}
+  local profiles=${AGENTIC_APPARMOR_PROFILES:-/sys/kernel/security/apparmor/profiles}
+  local i=0 sub
+  while [[ "$i" -lt "$limit" ]]; do
+    if [[ -r "$profiles" ]] && grep -q 'emperor-ia' "$profiles" 2>/dev/null; then
+      return 0
+    fi
+    sub=$(systemctl show -p SubState --value emperor-ia-apparmor.service 2>/dev/null || true)
+    if [[ "$sub" == "exited" ]]; then
+      return 0
+    fi
+    i=$((i + 1))
+    sleep 1
+  done
+  return 0
+}
+wait_emperor_apparmor || true
+
 if [[ "${EMPEROR_IA_CONFINED:-}" != "1" ]] && command -v aa-exec >/dev/null 2>&1; then
   if aa-status --enabled >/dev/null 2>&1; then
     if aa-exec -p emperor-ia -- /usr/bin/true >/dev/null 2>&1; then

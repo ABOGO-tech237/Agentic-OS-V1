@@ -3,12 +3,16 @@
 
 from __future__ import annotations
 
+import http.client
 import json
+import socket
+import ssl
 import threading
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator
 from typing import Any
+from urllib.parse import urlparse
 
 from .errors import (
     AgenticError,
@@ -19,6 +23,7 @@ from .errors import (
     unavailable_error,
 )
 
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
         raise AgenticError(
@@ -28,20 +33,148 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         )
 
 
-_STREAMS: dict[str, Any] = {}
+_STREAMS: dict[str, dict[str, Any]] = {}
+_PENDING_CANCEL: set[str] = set()
 _STREAMS_LOCK = threading.Lock()
 
 
-def close_stream(request_id: str) -> None:
-    with _STREAMS_LOCK:
-        response = _STREAMS.pop(request_id, None)
-    if response is None:
+def _shutdown_sock(sock: Any) -> None:
+    if sock is None:
         return
     try:
-        response.close()
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+    try:
+        sock.close()
     except OSError:
         pass
 
+
+def stream_cancelled(request_id: str) -> bool:
+    if not request_id:
+        return False
+    with _STREAMS_LOCK:
+        return request_id in _PENDING_CANCEL
+
+
+def close_stream(request_id: str) -> None:
+    if not request_id:
+        return
+    with _STREAMS_LOCK:
+        _PENDING_CANCEL.add(request_id)
+        if len(_PENDING_CANCEL) > 256:
+            extra = list(_PENDING_CANCEL)[:-128]
+            for item_id in extra:
+                _PENDING_CANCEL.discard(item_id)
+        item = _STREAMS.pop(request_id, None)
+    if item is None:
+        return
+    _shutdown_sock(item.get("sock"))
+    response = item.get("response")
+    if response is not None:
+        try:
+            response.close()
+        except OSError:
+            pass
+    conn = item.get("conn")
+    if conn is not None:
+        try:
+            conn.close()
+        except OSError:
+            pass
+
+
+def cancel_local_generation(base_url: str = "http://127.0.0.1:8088/v1") -> None:
+    """Demande l'arrêt de la tâche llama-server, sans faire échouer l'annulation."""
+    parsed = urlparse(base_url)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or 8088
+    if host not in {"127.0.0.1", "localhost", "::1"}:
+        return
+    for path in ("/slots/0?action=cancel", "/slots/0?action=erase"):
+        conn: http.client.HTTPConnection | None = None
+        try:
+            conn = http.client.HTTPConnection(host, port, timeout=0.4)
+            conn.request("POST", path)
+            response = conn.getresponse()
+            response.read()
+        except OSError:
+            return
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except OSError:
+                    pass
+
+
+def _register_stream(request_id: str, conn: Any, sock: Any, response: Any = None) -> None:
+    if not request_id:
+        return
+    kept_sock = sock
+    with _STREAMS_LOCK:
+        previous = _STREAMS.get(request_id) or {}
+        kept_sock = sock if sock is not None else previous.get("sock")
+        if request_id in _PENDING_CANCEL:
+            cancelled = True
+        else:
+            cancelled = False
+            _STREAMS[request_id] = {
+                "conn": conn,
+                "sock": kept_sock,
+                "response": response if response is not None else previous.get("response"),
+            }
+    if cancelled:
+        _shutdown_sock(kept_sock)
+        if conn is not None:
+            try:
+                conn.close()
+            except OSError:
+                pass
+
+
+def _connect(url: str, timeout: float) -> tuple[http.client.HTTPConnection, Any]:
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise AgenticError(
+            "L'adresse du fournisseur est invalide.",
+            code="reseau",
+            status=502,
+        )
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    if parsed.scheme == "https":
+        conn: http.client.HTTPConnection = http.client.HTTPSConnection(
+            parsed.hostname,
+            port,
+            timeout=timeout,
+            context=ssl.create_default_context(),
+        )
+    else:
+        conn = http.client.HTTPConnection(parsed.hostname, port, timeout=timeout)
+    conn.connect()
+    return conn, parsed
+
+
+def _request_target(parsed: Any) -> str:
+    path = parsed.path or "/"
+    if parsed.query:
+        return f"{path}?{parsed.query}"
+    return path
+
+
+def _raise_http(provider: str, status: int) -> None:
+    if status in {401, 403}:
+        raise auth_error(provider)
+    if status == 429:
+        raise quota_error(provider)
+    if status >= 500:
+        raise unavailable_error(provider)
+    raise AgenticError(
+        f"Le fournisseur {provider} a refusé la requête (HTTP {status}).",
+        code="http",
+        status=502,
+    )
 
 
 def _is_timeout(exc: BaseException) -> bool:
@@ -121,13 +254,25 @@ def request_sse(
         "Content-Type": "application/json",
         **headers,
     }
-    request = urllib.request.Request(url, data=data, headers=req_headers, method="POST")
+    conn: http.client.HTTPConnection | None = None
     response = None
     try:
-        response = urllib.request.build_opener(_NoRedirect).open(request, timeout=timeout)
-        if request_id:
-            with _STREAMS_LOCK:
-                _STREAMS[request_id] = response
+        conn, parsed = _connect(url, timeout)
+        _register_stream(request_id, conn, conn.sock)
+        if (should_stop and should_stop()) or stream_cancelled(request_id):
+            return
+        conn.request("POST", _request_target(parsed), body=data, headers=req_headers)
+        response = conn.getresponse()
+        _register_stream(request_id, conn, conn.sock, response)
+        if 300 <= response.status < 400:
+            raise AgenticError(
+                "Le fournisseur a renvoyé une redirection, refusée.",
+                code="reseau",
+                status=502,
+            )
+        if response.status >= 400:
+            response.read()
+            _raise_http(provider, response.status)
         while True:
             if should_stop and should_stop():
                 break
@@ -142,35 +287,29 @@ def request_sse(
                 if payload == "[DONE]":
                     break
                 yield payload
-    except urllib.error.HTTPError as exc:
-        if exc.code in {401, 403}:
-            raise auth_error(provider) from exc
-        if exc.code == 429:
-            raise quota_error(provider) from exc
-        if exc.code >= 500:
-            raise unavailable_error(provider) from exc
-        raise AgenticError(
-            f"Le fournisseur {provider} a refusé la requête (HTTP {exc.code}).",
-            code="http",
-            status=502,
-        ) from exc
-    except urllib.error.URLError as exc:
+    except AgenticError:
+        raise
+    except TimeoutError as exc:
+        if should_stop and should_stop():
+            return
+        raise timeout_error(provider) from exc
+    except (OSError, http.client.HTTPException, ValueError) as exc:
         if should_stop and should_stop():
             return
         if _is_timeout(exc):
             raise timeout_error(provider) from exc
         raise network_error(provider) from exc
-    except TimeoutError as exc:
-        raise timeout_error(provider) from exc
-    except (OSError, ValueError):
-        if should_stop and should_stop():
-            return
-        raise
     finally:
         if request_id:
             close_stream(request_id)
-        elif response is not None:
-            try:
-                response.close()
-            except OSError:
-                pass
+        else:
+            if response is not None:
+                try:
+                    response.close()
+                except OSError:
+                    pass
+            if conn is not None:
+                try:
+                    conn.close()
+                except OSError:
+                    pass

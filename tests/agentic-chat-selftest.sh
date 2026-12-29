@@ -12,8 +12,8 @@ else
   python3 "$ROOT/tests/test_agentic_chat.py"
 fi
 bash "$ROOT/build/package-agentic-chat.sh" "$ROOT/out/debs-v22-selftest"
-test -f "$ROOT/out/debs-v22-selftest/agentic-chat_2.4.11_all.deb"
-chat_listing=$(dpkg-deb -c "$ROOT/out/debs-v22-selftest/agentic-chat_2.4.11_all.deb")
+test -f "$ROOT/out/debs-v22-selftest/agentic-chat_2.4.12_all.deb"
+chat_listing=$(dpkg-deb -c "$ROOT/out/debs-v22-selftest/agentic-chat_2.4.12_all.deb")
 if grep -q 'icons/hicolor/.*/agentic-chat\.\(svg\|png\)$' <<<"$chat_listing"; then
   echo "l'ancienne icône agentic-chat sur tuile est encore dans le paquet" >&2
   exit 1

@@ -75,6 +75,8 @@ class ConversationController:
         self.streaming = False
         self.cancelled = False
         self.send_token = 0
+        self._pending_request_id = ""
+        self._pending_prompt = ""
         self.error = ""
         self.actions: list[dict[str, Any]] = []
         self.approvals: list[dict[str, Any]] = []
@@ -206,16 +208,18 @@ class ConversationController:
             raise ChatError("Écrivez un message ou joignez un fichier.", code="requete")
         if self.streaming:
             raise ChatError("Un envoi est déjà en cours.", code="occupe")
+        self.cancelled = False
+        self.send_token += 1
+        token = self.send_token
         if not self.current_id:
             title = prompt[:48] or "Nouvelle conversation"
             self.create(title)
+            if self.cancelled or token != self.send_token:
+                raise ChatError("Envoi arrêté.", code="annule")
         self.streaming = True
-        self.cancelled = False
         reset = getattr(self.client, "reset_cancel", None)
         if callable(reset):
             reset()
-        self.send_token += 1
-        token = self.send_token
         self.error = ""
         # L'affichage temporaire reste hors de cette liste : l'historique
         # envoyé ne reprend que les messages déjà enregistrés.
@@ -226,7 +230,12 @@ class ConversationController:
             and not item.get("pending")
         ]
         history.append({"role": "user", "content": prompt})
-        request_id = f"chat-{token}-{id(self)}"
+        if self._pending_request_id and self._pending_prompt == prompt:
+            request_id = self._pending_request_id
+        else:
+            request_id = f"chat-{token}-{id(self)}"
+        self._pending_request_id = request_id
+        self._pending_prompt = prompt
         self._request_id = request_id
         body: dict[str, Any] = {
             "role": role,
@@ -287,6 +296,8 @@ class ConversationController:
             reply["content"] = content
             reply["blocks"] = split_blocks(content)
             self.clear_attachments()
+            self._pending_request_id = ""
+            self._pending_prompt = ""
             if self.current_id:
                 self.open(self.current_id)
             return reply

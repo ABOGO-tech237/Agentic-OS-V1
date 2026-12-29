@@ -1,3 +1,27 @@
+agentic-core (2.3.12) resolute; urgency=medium
+
+  * Arrêter capture le socket du fournisseur dès la connexion et le
+    coupe par shutdown, y compris avant les en-têtes ou le premier
+    jeton. La déconnexion du client est surveillée. Un même
+    request_id n'enregistre pas deux fois le message utilisateur.
+  * En hybride, une image ne part vers un fournisseur externe
+    qu'après accord explicite, que le modèle local ait été essayé
+    ou non.
+  * Réserve avant publication : la liaison durable clé, schéma,
+    hôte et port (M7) n'est pas encore faite.
+  * Un lanceur personnel vide, même sans dossier, reste sur le dock.
+    Seuls les lanceurs Agentic connus sont retirés s'ils sont vides.
+    Le panneau n'est rechargé que si le dock a changé.
+  * L'ancien assistant n'est reconnu que par son nom de fichier livré,
+    par X-XFCE-Source vers ce fichier, ou par la ligne Exec livrée
+    exacte. Un lanceur personnel dont la commande cite emperor-ia
+    reste en place.
+  * Limite connue : le profil de développement 3eafe31, jamais publié,
+    n'est pas réparé. Le Chat peut rester sur le greffon 13 et un
+    lanceur personnel sur le 14, sans retour à l'ordre 14 18 19 20 13.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:50:00 +0000
+
 agentic-core (2.3.11) resolute; urgency=medium
 
   * Le dock n'offre un lanceur Agentic que s'il ne l'a jamais été.
@@ -6,9 +30,12 @@ agentic-core (2.3.11) resolute; urgency=medium
     Un séparateur ou un lanceur de base retiré n'est pas recréé.
   * Limites connues : les états de développement jamais publiés
     (b497682, bdeb10f, b4567bb, 8acf226, d76ed84, 012ca45, 3f92ef2)
-    ne sont plus réparés. Cela couvre M1 (séparateur b4567bb),
-    M6 (Sheets retiré sans enregistrement sur bdeb10f ou b4567bb)
-    et d76ed84 (séparateur absent non restauré).
+    ne sont plus réparés. Sur ces images, un séparateur retiré peut
+    rester absent, Sheets retiré sans enregistrement peut revenir,
+    et un dock déjà mélangé n'est pas remis dans l'ordre publié.
+  * Après conversion, launcher-17 peut encore contenir
+    emperor-ia.desktop à côté de agentic-chat.desktop. Ce fichier
+    n'est pas supprimé.
   * Arrêter coupe le socket capturé à la connexion. Les identifiants
     d'annulation sont oubliés à la fin de l'envoi. Un hôte de
     fournisseur hors boucle locale exige https, refuse les redirections,

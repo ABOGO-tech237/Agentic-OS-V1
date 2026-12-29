@@ -198,15 +198,17 @@ def source_name(text: str) -> str:
     return ""
 
 
+# Ligne Exec livrée de l'ancien assistant. Une autre commande qui cite
+# emperor-ia reste un lanceur personnel.
+DELIVERED_LEGACY_EXEC = 'xfce4-terminal -T "Assistant Agentic" -e "emperor-ia chat"'
+
+
+def normalize_exec(line: str) -> str:
+    return " ".join((line or "").split())
+
+
 def legacy_exec(text: str) -> bool:
-    line = exec_line(text)
-    if not line:
-        return False
-    tokens = line.replace('"', " ").replace("'", " ").split()
-    names = {Path(token).name for token in tokens}
-    if "emperor-ia" in names or "agentic-os-emperor" in names:
-        return True
-    return any("agentic-os-emperor" in token for token in tokens)
+    return normalize_exec(exec_line(text)) == normalize_exec(DELIVERED_LEGACY_EXEC)
 
 
 def item_path(plugin_id: str, item: str) -> Path:
@@ -224,13 +226,29 @@ def is_legacy_item(plugin_id: str, item: str) -> bool:
     return source in LEGACY_NAMES or legacy_exec(text)
 
 
-def is_chat_item(item: str) -> bool:
-    return item == CHAT or item.startswith("agentic-chat")
+def item_source(plugin_id: str, item: str) -> str:
+    path = item_path(plugin_id, item)
+    if not path.is_file() or path.is_symlink():
+        return ""
+    return source_name(desktop_text(path))
 
 
-def is_office_item(item: str) -> str:
-    if item in OFFICE:
-        return item.removeprefix("agentic-").removesuffix(".desktop")
+def is_chat_item(item: str, plugin_id: str = "") -> bool:
+    if item == CHAT or item.startswith("agentic-chat"):
+        return True
+    if plugin_id and item_source(plugin_id, item) == CHAT:
+        return True
+    return False
+
+
+def is_office_item(item: str, plugin_id: str = "") -> str:
+    name = item if item in OFFICE else ""
+    if not name and plugin_id:
+        source = item_source(plugin_id, item)
+        if source in OFFICE:
+            name = source
+    if name:
+        return name.removeprefix("agentic-").removesuffix(".desktop")
     return ""
 
 
@@ -239,7 +257,7 @@ def launcher_items(panel: Panel, plugin_id: str) -> list[str]:
 
 
 def plugin_has_chat(panel: Panel, plugin_id: str) -> bool:
-    return any(is_chat_item(item) for item in launcher_items(panel, plugin_id))
+    return any(is_chat_item(item, plugin_id) for item in launcher_items(panel, plugin_id))
 
 
 def plugin_has_legacy(panel: Panel, plugin_id: str) -> bool:
@@ -248,17 +266,23 @@ def plugin_has_legacy(panel: Panel, plugin_id: str) -> bool:
 
 def plugin_office_kind(panel: Panel, plugin_id: str) -> str:
     for item in launcher_items(panel, plugin_id):
-        kind = is_office_item(item)
+        kind = is_office_item(item, plugin_id)
         if kind:
             return kind
     return ""
 
 
-def agentic_empty(panel: Panel, plugin_id: str) -> bool:
+def agentic_empty(panel: Panel, plugin_id: str, owned: set[str]) -> bool:
+    """Vrai seulement pour un lanceur Agentic connu, jamais pour un lanceur personnel."""
     if panel.plugin_type(plugin_id) != "launcher":
         return False
     items = launcher_items(panel, plugin_id)
     if items:
+        return False
+    # L'ancien ∞ publié en v0.3.0 occupe le greffon 17. Un autre identifiant
+    # n'est retiré que s'il figure déjà dans le dock-state du profil.
+    known = plugin_id in owned or plugin_id == "17"
+    if not known:
         return False
     directory = panel_dir() / f"launcher-{plugin_id}"
     if not directory.is_dir():
@@ -267,7 +291,7 @@ def agentic_empty(panel: Panel, plugin_id: str) -> bool:
     if not names:
         return False
     return bool(names & (set(AGENTIC) | LEGACY_NAMES)) or any(
-        is_legacy_item(plugin_id, name) or is_chat_item(name) or is_office_item(name)
+        is_legacy_item(plugin_id, name) or is_chat_item(name, plugin_id) or is_office_item(name, plugin_id)
         for name in names
     )
 
@@ -505,6 +529,15 @@ def infer_first_pass(panel: Panel, ids: list[str], removed: set[str]) -> tuple[s
             removed.add(f"base-{plugin_id}")
     if find_separator(panel, ids) == "" or V030_SEPARATOR not in ids:
         removed.add("separator")
+    # Un compte déjà intégré a reçu Docs, Sheets et Slides. S'il en manque
+    # un et qu'il n'y a pas launchers-removed, on ne le recrée pas.
+    marker = config_home() / "agentic-office" / "desktop-integrated"
+    if marker.is_file() and not marker.is_symlink():
+        present_office = present_office_names(panel, ids)
+        for name in OFFICE:
+            offered.add(name)
+            if name not in present_office and name not in removed:
+                removed.add(name)
     return offered, removed
 
 
@@ -566,8 +599,9 @@ def apply(force: bool = False) -> int:
 
         # Lanceurs Agentic vides : on les retire de la liste, sans toucher
         # aux fichiers d'un lanceur personnel.
+        owned_ids = set(owned)
         for plugin_id in list(ids):
-            if agentic_empty(panel, plugin_id):
+            if agentic_empty(panel, plugin_id, owned_ids):
                 ids = [item for item in ids if item != plugin_id]
                 changed = True
 

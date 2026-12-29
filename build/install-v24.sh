@@ -135,18 +135,32 @@ elif command -v apparmor_parser >/dev/null 2>&1 || [[ -x "$ROOTFS/usr/sbin/appar
     log "le profil AppArmor $apparmor_profile existe mais ne compile pas"
     exit 1
   fi
-  # Précompiler le cache du système cible, sans charger le noyau du chroot.
-  # -r dans le chroot désactive le cache (« Cache read/write disabled »).
-  mkdir -p "$ROOTFS/var/cache/apparmor"
-  if ! chroot "$ROOTFS" apparmor_parser -Q -W --cache-loc /var/cache/apparmor \
-    "/etc/apparmor.d/$apparmor_profile"; then
-    log "avertissement : précompilation AppArmor refusée pour $apparmor_profile"
+  # Cache best-effort. Le chroot ne monte pas securityfs, et un cache
+  # qui ne correspond pas au noyau cible serait rejeté au boot.
+  features=""
+  for candidate in \
+    etc/apparmor/features \
+    etc/apparmor.d/features \
+    var/lib/apparmor/features
+  do
+    if [[ -f "$ROOTFS/$candidate" ]]; then
+      features="/$candidate"
+      break
+    fi
+  done
+  if [[ -z "$features" ]]; then
+    log "avertissement : fichier de fonctionnalités AppArmor du noyau cible absent, cache non précompilé"
+  else
+    mkdir -p "$ROOTFS/var/cache/apparmor"
+    if ! chroot "$ROOTFS" apparmor_parser -Q -W -M "$features" --cache-loc /var/cache/apparmor \
+      "/etc/apparmor.d/$apparmor_profile"; then
+      log "avertissement : précompilation AppArmor refusée pour $apparmor_profile"
+    elif ! find "$ROOTFS/var/cache/apparmor" -type f -print -quit | grep -q .; then
+      log "avertissement : le cache AppArmor de $apparmor_profile n'a pas été écrit"
+    else
+      log "cache AppArmor écrit pour $apparmor_profile"
+    fi
   fi
-  if ! find "$ROOTFS/var/cache/apparmor" -type f -print -quit | grep -q .; then
-    log "le cache AppArmor de $apparmor_profile n'a pas été écrit dans /var/cache/apparmor"
-    exit 1
-  fi
-  log "cache AppArmor écrit pour $apparmor_profile"
 else
   log "avertissement : apparmor_parser absent, compilation de $apparmor_profile ignorée"
 fi

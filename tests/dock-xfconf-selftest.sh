@@ -181,7 +181,7 @@ reset_profile() {
   rm -rf "$XDG_CONFIG_HOME/agentic-os" "$XDG_CONFIG_HOME/agentic-chat" "$XDG_CONFIG_HOME/agentic-office"
   rm -rf "$PANEL"/launcher-1[7-9] "$PANEL"/launcher-2[0-9] "$PANEL"/launcher-30
   local id
-  for id in 17 18 19 20 21 22 23 24 25 30; do
+  for id in 17 18 19 20 21 22 23 24 25 30 31; do
     xfconf-query -c xfce4-panel -p "/plugins/plugin-${id}" -r -R >/dev/null 2>&1 || true
   done
   seed_legacy 17
@@ -419,6 +419,88 @@ run_office
 assert_order "v0.3.0 lanceur perso" "11 12 13 14 15 18 19 20 16 17 30"
 test -f "$PANEL/launcher-30/perso.desktop"
 
+# 8b. Lanceur personnel vide sans dossier : il reste.
+reset_profile
+xfconf-query -c xfce4-panel -p /plugins/plugin-30 -n -t string -s launcher >/dev/null 2>&1 || true
+xfconf-query -c xfce4-panel -p /plugins/plugin-30/items -r >/dev/null 2>&1 || true
+rm -rf "$PANEL/launcher-30"
+write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 30 16 17
+snapshot_users
+run_chat
+run_office
+got=$(read_ids /panels/panel-2/plugin-ids)
+case " $got " in
+  *" 30 "*) ;;
+  *) echo "le lanceur personnel vide a été retiré : $got" >&2; exit 1 ;;
+esac
+echo "ok lanceur perso vide : $got"
+
+# 8c. Copie numérotée Office reconnue par X-XFCE-Source.
+reset_profile
+run_chat
+run_office
+docs=$(python3 - "$PANEL" <<'PY'
+import sys
+from pathlib import Path
+panel = Path(sys.argv[1])
+for directory in sorted(panel.glob("launcher-*")):
+    if (directory / "agentic-docs.desktop").is_file():
+        print(directory.name.split("-", 1)[1])
+        break
+PY
+)
+test -n "$docs"
+mv "$PANEL/launcher-${docs}/agentic-docs.desktop" "$PANEL/launcher-${docs}/17980000001.desktop"
+printf '\nX-XFCE-Source=file:///usr/share/applications/agentic-docs.desktop\n' >>"$PANEL/launcher-${docs}/17980000001.desktop"
+xfconf-query -c xfce4-panel -p "/plugins/plugin-${docs}/items" -a -t string -s 17980000001.desktop
+snapshot_users
+run_chat
+run_office
+python3 - "$PANEL" <<'PY'
+import sys
+from pathlib import Path
+panel = Path(sys.argv[1])
+count = 0
+for directory in panel.glob("launcher-*"):
+    for desktop in directory.glob("*.desktop"):
+        text = desktop.read_text(encoding="utf-8", errors="replace")
+        if desktop.name == "agentic-docs.desktop" or "agentic-docs.desktop" in text:
+            count += 1
+if count != 1:
+    raise SystemExit(f"Docs en double après copie numérotée : {count}")
+PY
+echo "ok copie numérotée Docs"
+
+# 8d. desktop-integrated sans launchers-removed : Slides n'est pas recréé.
+reset_profile
+run_chat
+run_office
+slides=$(python3 - "$PANEL" <<'PY'
+import sys
+from pathlib import Path
+panel = Path(sys.argv[1])
+for directory in sorted(panel.glob("launcher-*")):
+    if (directory / "agentic-slides.desktop").is_file():
+        print(directory.name.split("-", 1)[1])
+        break
+PY
+)
+ids=$(read_ids /panels/panel-2/plugin-ids)
+kept=()
+for id in $ids; do
+  [[ "$id" == "$slides" ]] && continue
+  kept+=("$id")
+done
+write_ids /panels/panel-2/plugin-ids "${kept[@]}"
+rm -f "$XDG_CONFIG_HOME/agentic-os/dock-state"
+mkdir -p "$XDG_CONFIG_HOME/agentic-office"
+printf '1\n' >"$XDG_CONFIG_HOME/agentic-office/desktop-integrated"
+snapshot_users
+run_chat
+run_office
+assert_absent "desktop-integrated sans slides" "$slides"
+echo "ok desktop-integrated : $(read_ids /panels/panel-2/plugin-ids)"
+
 # 9. Lanceur groupé emperor-ia + Firefox.
 reset_profile
 rm -f "$PANEL/launcher-17/"*.desktop
@@ -442,7 +524,7 @@ test -f "$PANEL/launcher-17/firefox.desktop"
 assert_users
 echo "ok lanceur groupé : $items"
 
-# 10. Exec emperor-ia chat, sans nom de fichier historique.
+# 10. Exec proche, mais pas la ligne livrée : le lanceur reste personnel.
 reset_profile
 rm -f "$PANEL/launcher-17/"*.desktop
 printf '[Desktop Entry]\nType=Application\nName=Assistant\nExec=xfce4-terminal -e "emperor-ia chat"\n' \
@@ -452,9 +534,87 @@ write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16 17
 snapshot_users
 run_chat
 run_office
-assert_order "exec emperor-ia chat" "11 12 13 14 15 18 19 20 16 17"
-test -f "$PANEL/launcher-17/agentic-chat.desktop"
+got=$(read_ids /panels/panel-2/plugin-ids)
+case " $got " in
+  *" 17 "*) ;;
+  *) echo "le lanceur personnel 17 a disparu : $got" >&2; exit 1 ;;
+esac
 test -f "$PANEL/launcher-17/assistant-local.desktop"
+if [[ -f "$PANEL/launcher-17/agentic-chat.desktop" ]]; then
+  echo "le lanceur personnel a été converti en Chat" >&2
+  exit 1
+fi
+assert_users
+echo "ok exec personnel non livré : $got"
+
+# 10b. Lanceur personnel 25 H : Exec contient emperor-ia, il reste.
+reset_profile
+xfconf-query -c xfce4-panel -p /plugins/plugin-25 -n -t string -s launcher >/dev/null 2>&1 || true
+mkdir -p "$PANEL/launcher-25"
+printf '[Desktop Entry]\nType=Application\nName=H\nExec=emperor-ia --help\n' \
+  >"$PANEL/launcher-25/h.desktop"
+xfconf-query -c xfce4-panel -p /plugins/plugin-25/items -n -t string -a -s h.desktop >/dev/null 2>&1 \
+  || xfconf-query -c xfce4-panel -p /plugins/plugin-25/items -a -t string -s h.desktop
+write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16 17 25
+snapshot_users
+run_chat
+run_office
+got=$(read_ids /panels/panel-2/plugin-ids)
+case " $got " in
+  *" 25 "*) ;;
+  *) echo "le lanceur personnel 25 H a été retiré : $got" >&2; exit 1 ;;
+esac
+test -f "$PANEL/launcher-25/h.desktop"
+items=$(read_xfconf /plugins/plugin-25/items)
+case " $items " in
+  *" h.desktop "*) ;;
+  *) echo "le lanceur 25 H a changé : $items" >&2; exit 1 ;;
+esac
+assert_users
+echo "ok lanceur perso 25 H : $got"
+
+# 10c. Lanceur personnel 31 : Exec contient emperor-ia, il n'est pas converti.
+reset_profile
+xfconf-query -c xfce4-panel -p /plugins/plugin-31 -n -t string -s launcher >/dev/null 2>&1 || true
+mkdir -p "$PANEL/launcher-31"
+printf '[Desktop Entry]\nType=Application\nName=Perso\nExec=xfce4-terminal -e emperor-ia\n' \
+  >"$PANEL/launcher-31/perso-31.desktop"
+xfconf-query -c xfce4-panel -p /plugins/plugin-31/items -n -t string -a -s perso-31.desktop >/dev/null 2>&1 \
+  || xfconf-query -c xfce4-panel -p /plugins/plugin-31/items -a -t string -s perso-31.desktop
+write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16 17 31
+snapshot_users
+run_chat
+run_office
+got=$(read_ids /panels/panel-2/plugin-ids)
+case " $got " in
+  *" 31 "*) ;;
+  *) echo "le lanceur personnel 31 a disparu : $got" >&2; exit 1 ;;
+esac
+test -f "$PANEL/launcher-31/perso-31.desktop"
+if [[ -f "$PANEL/launcher-31/agentic-chat.desktop" ]]; then
+  echo "le lanceur 31 a été converti en Chat" >&2
+  exit 1
+fi
+items=$(read_xfconf /plugins/plugin-31/items)
+case " $items " in
+  *" perso-31.desktop "*) ;;
+  *) echo "le lanceur 31 a changé : $items" >&2; exit 1 ;;
+esac
+assert_users
+echo "ok lanceur perso 31 : $got"
+
+# 10d. Ligne Exec livrée exacte, même avec des espaces en trop : conversion.
+reset_profile
+rm -f "$PANEL/launcher-17/"*.desktop
+printf '[Desktop Entry]\nType=Application\nName=Assistant\nExec=xfce4-terminal  -T  "Assistant Agentic"  -e  "emperor-ia chat"\n' \
+  >"$PANEL/launcher-17/copie-assistant.desktop"
+xfconf-query -c xfce4-panel -p /plugins/plugin-17/items -a -t string -s copie-assistant.desktop
+write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16 17
+snapshot_users
+run_chat
+run_office
+assert_order "exec livré exact" "11 12 13 14 15 18 19 20 16 17"
+test -f "$PANEL/launcher-17/agentic-chat.desktop"
 
 # 11. Chat déjà présent à la place de l'ancien assistant.
 reset_profile
@@ -656,10 +816,22 @@ write_ids /panels/panel-2/plugin-ids 11 12 13 14 15 16 17
 reset_profile
 run_chat
 run_office
+: >"$AGENTIC_PANEL_LOG"
 run_chat
 run_office
+if [[ "$(reloads)" -ne 0 ]]; then
+  echo "la session 2 a rechargé le panneau" >&2
+  cat "$AGENTIC_PANEL_LOG" >&2
+  exit 1
+fi
+: >"$AGENTIC_PANEL_LOG"
 run_chat
 run_office
+if [[ "$(reloads)" -ne 0 ]]; then
+  echo "la session 3 a rechargé le panneau" >&2
+  cat "$AGENTIC_PANEL_LOG" >&2
+  exit 1
+fi
 python3 - "$PANEL" <<'PY'
 import sys
 from pathlib import Path
@@ -692,6 +864,53 @@ if [[ "$(reloads)" -ne 0 ]]; then
   exit 1
 fi
 echo "ok second passage : $after"
+
+# 24. Échec d'écriture xfconf : le marqueur n'est pas posé.
+reset_profile
+cat >"$WORKDIR/bin/xfconf-query" <<'EOF'
+#!/bin/sh
+for arg in "$@"; do
+  if [ "$arg" = "/panels/panel-2/plugin-ids" ]; then
+    prev=""
+    for item in "$@"; do
+      if [ "$prev" = "-a" ] || [ "$item" = "-a" ]; then
+        echo "écriture refusée" >&2
+        exit 1
+      fi
+      prev=$item
+    done
+  fi
+done
+exec /usr/bin/xfconf-query "$@"
+EOF
+chmod 755 "$WORKDIR/bin/xfconf-query"
+if run_chat; then
+  echo "un échec d'écriture a été pris pour un succès" >&2
+  exit 1
+fi
+if [[ -f "$XDG_CONFIG_HOME/agentic-os/dock-state" ]]; then
+  echo "le marqueur a été posé malgré l'échec d'écriture" >&2
+  exit 1
+fi
+rm -f "$WORKDIR/bin/xfconf-query"
+echo "ok échec d'écriture"
+
+# 25. Installation tardive d'Office.
+reset_profile
+rm -f "$AGENTIC_APPLICATIONS_DIR/agentic-docs.desktop" \
+  "$AGENTIC_APPLICATIONS_DIR/agentic-sheets.desktop" \
+  "$AGENTIC_APPLICATIONS_DIR/agentic-slides.desktop"
+run_chat
+got=$(read_ids /panels/panel-2/plugin-ids)
+case " $got " in
+  *" 18 "*|*" 19 "*|*" 20 "*) echo "Office est apparu trop tôt : $got" >&2; exit 1 ;;
+esac
+desktop agentic-docs.desktop agentic-docs
+desktop agentic-sheets.desktop agentic-sheets
+desktop agentic-slides.desktop agentic-slides
+run_office
+assert_order "office tardif" "11 12 13 14 15 18 19 20 16 17"
+echo "ok office tardif"
 
 echo "dock-xfconf-selftest ok"
 EOS

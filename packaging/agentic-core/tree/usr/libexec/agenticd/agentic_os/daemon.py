@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import select
 import socket
 import socketserver
 import stat
@@ -25,7 +26,7 @@ from .config import ROLES, load_config, save_user_overlay
 from .errors import AgenticError
 from .paths import data_dir, db_path, port_path, socket_path, token_path
 from .profiles import ProfileManager, open_controller
-from .http_client import close_stream, request_json
+from .http_client import cancel_local_generation, close_stream, request_json
 from .redact import redact_obj, redact_text
 from .router import Router
 from .secrets import SecretStore, open_store, require_key, status_payload
@@ -184,6 +185,7 @@ class App:
             if request_id:
                 self._remember_cancel(request_id)
                 close_stream(request_id)
+                self._cancel_local_generation()
             return 200, {"ok": True, "cancelled": bool(request_id)}
         if method == "GET" and route == "/v1/catalog":
             return 200, {"ok": True, **self.catalog()}
@@ -564,7 +566,8 @@ class App:
             self.db.finish_action(action["id"], "done", str(reply.get("provider") or ""))
         except AgenticError as exc:
             self.db.finish_action(action["id"], "error", exc.message)
-            self._forget_request(str(body.get("request_id") or ""))
+            # L'identifiant persisté reste, pour qu'un nouvel essai
+            # n'enregistre pas le message utilisateur une seconde fois.
             raise
         self._persist_assistant(cid, reply)
         self._forget_request(str(body.get("request_id") or ""))
@@ -643,8 +646,13 @@ class App:
     def _forget_request(self, request_id: str) -> None:
         if not request_id:
             return
+        # L'identifiant persisté reste : un même request_id ne doit pas
+        # enregistrer le message utilisateur une seconde fois.
         self._cancelled.discard(request_id)
-        self._persisted_requests.discard(request_id)
+
+    def _cancel_local_generation(self) -> None:
+        spec = (self.config.get("providers") or {}).get("local") or {}
+        cancel_local_generation(str(spec.get("base_url") or "http://127.0.0.1:8088/v1"))
 
     def _trim_request_ids(self) -> None:
         for bucket in (self._cancelled, self._persisted_requests):
@@ -750,6 +758,38 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
+        stop = threading.Event()
+
+        def watch_client() -> None:
+            sock = self.connection
+            while not stop.wait(0.15):
+                if request_id and request_id in self.server.app._cancelled:
+                    close_stream(request_id)
+                    self.server.app._cancel_local_generation()
+                    continue
+                try:
+                    ready, _, _ = select.select([sock], [], [], 0)
+                except (OSError, ValueError):
+                    ready = [sock]
+                if not ready:
+                    continue
+                try:
+                    peek = sock.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT)
+                except BlockingIOError:
+                    continue
+                except OSError:
+                    peek = b""
+                if peek == b"":
+                    if request_id:
+                        self.server.app._remember_cancel(request_id)
+                        close_stream(request_id)
+                        self.server.app._cancel_local_generation()
+                    return
+
+        watcher = None
+        if request_id:
+            watcher = threading.Thread(target=watch_client, name="agenticd-sse-watch", daemon=True)
+            watcher.start()
         try:
             for event in events:
                 blob = json.dumps(redact_obj(event), ensure_ascii=False)
@@ -759,7 +799,9 @@ class Handler(BaseHTTPRequestHandler):
             if request_id:
                 self.server.app._remember_cancel(request_id)
                 close_stream(request_id)
+                self.server.app._cancel_local_generation()
         finally:
+            stop.set()
             close = getattr(events, "close", None)
             if callable(close):
                 close()

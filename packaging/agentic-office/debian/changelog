@@ -1,3 +1,13 @@
+agentic-office (2.5.12) resolute; urgency=medium
+
+  * La précompilation AppArmor utilise le fichier de fonctionnalités
+    du noyau cible, ou signale un avertissement sans faire échouer
+    la construction. Les lanceurs attendent au plus 20 s le profil.
+    Le service précède systemd-user-sessions, pas le gestionnaire
+    de connexion. Hors chroot, une mise à jour recharge le profil.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:50:00 +0000
+
 agentic-office (2.5.11) resolute; urgency=medium
 
   * La précompilation AppArmor écrit le cache dans /var/cache/apparmor

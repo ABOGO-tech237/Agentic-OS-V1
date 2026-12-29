@@ -274,6 +274,8 @@ class PackagingTests(unittest.TestCase):
                 root = Path(tmp) / "root"
                 bindir = Path(tmp) / "bin"
                 (root / "etc/apparmor.d").mkdir(parents=True)
+                (root / "etc/apparmor").mkdir(parents=True)
+                (root / "etc/apparmor/features").write_text("file\n", encoding="utf-8")
                 bindir.mkdir()
                 if profile is not None:
                     (root / "etc/apparmor.d/libreoffice-soffice.bin").write_text(profile, encoding="utf-8")
@@ -326,6 +328,7 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual(valid.returncode, 0, valid.stdout + valid.stderr)
         self.assertIn("/etc/apparmor.d/libreoffice-soffice.bin", valid.parser_log)
         self.assertIn("--cache-loc /var/cache/apparmor", valid.parser_log)
+        self.assertIn("-M /etc/apparmor/features", valid.parser_log)
         self.assertIn("-Q", valid.parser_log)
         self.assertNotIn(" -r ", f" {valid.parser_log} ")
         self.assertNotIn("/etc/apparmor.d/libreoffice-soffice ", valid.parser_log + " ")

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from typing import Any, Protocol
+from urllib.parse import urlparse
 
 from .errors import WelcomeError
 from .onboarding import is_done, mark_done
@@ -44,7 +45,13 @@ class DaemonAPI(Protocol):
     def set_profile(self, profile: str) -> dict[str, Any]: ...
     def catalog(self) -> dict[str, Any]: ...
     def set_role(self, role: str, provider: str, model: str) -> dict[str, Any]: ...
-    def set_provider(self, provider: str, base_url: str = "", model: str = "") -> dict[str, Any]: ...
+    def set_provider(
+        self,
+        provider: str,
+        base_url: str = "",
+        model: str = "",
+        confirm_host_change: bool = False,
+    ) -> dict[str, Any]: ...
     def secret_status(self, provider: str) -> dict[str, Any]: ...
     def secret_set(self, provider: str, key: str) -> dict[str, Any]: ...
     def secret_probe(self, provider: str) -> dict[str, Any]: ...
@@ -61,6 +68,7 @@ class WelcomeController:
         self.applied = False
         self.finished = False
         self.secret_present = False
+        self.host_confirmed = False
 
     def provider_label(self) -> str:
         """Nom affiché du fournisseur (jamais son identifiant interne)."""
@@ -90,6 +98,44 @@ class WelcomeController:
         self.model = PROVIDER_MODELS.get(provider, self.model)
         return self.provider
 
+    def current_provider_url(self) -> str:
+        try:
+            catalog = self.client.catalog()
+        except WelcomeError:
+            return ""
+        for item in catalog.get("providers") or []:
+            if isinstance(item, dict) and item.get("id") == self.provider:
+                return str(item.get("base_url") or "")
+        return ""
+
+    def host_change_needs_confirm(self, base_url: str) -> bool:
+        previous = (urlparse(self.current_provider_url()).hostname or "").lower()
+        chosen = (urlparse(base_url).hostname or "").lower()
+        if not previous or not chosen or previous == chosen:
+            return False
+        # Premier réglage : l'hôte encore celui du paquet n'a pas été choisi
+        # par l'utilisateur. On n'affiche rien.
+        if previous == "api.openai.com" and not self.host_confirmed:
+            return False
+        return True
+
+    def apply_endpoint(self, confirm_host_change: bool = False) -> None:
+        if self.provider != "openai_compat" or not self.endpoint:
+            return
+        if self.host_change_needs_confirm(self.endpoint) and not confirm_host_change:
+            host = urlparse(self.endpoint).hostname or self.endpoint
+            raise WelcomeError(
+                f"La clé sera envoyée à {host}. Continuer ?",
+                code="hote",
+            )
+        self.client.set_provider(
+            self.provider,
+            base_url=self.endpoint,
+            model=self.model,
+            confirm_host_change=True,
+        )
+        self.host_confirmed = True
+
     def set_endpoint(self, url: str) -> str:
         text = (url or "").strip()
         if text and not text.startswith("http://") and not text.startswith("https://"):
@@ -114,7 +160,7 @@ class WelcomeController:
 
     def test_connection(self, key: str = "") -> dict[str, Any]:
         if self.provider == "openai_compat" and self.endpoint:
-            self.client.set_provider(self.provider, base_url=self.endpoint, model=self.model)
+            self.apply_endpoint()
         # La clé saisie sert au test sans passer par le trousseau.
         result = self.client.secret_probe(self.provider, (key or "").strip())
         dumped = str(result)
@@ -134,9 +180,7 @@ class WelcomeController:
                         "Indiquez l'adresse du service compatible OpenAI.",
                         code="config",
                     )
-                self.client.set_provider(
-                    self.provider, base_url=self.endpoint, model=self.model
-                )
+                self.apply_endpoint()
             present = False
             try:
                 present = bool(self.client.secret_status(self.provider).get("present"))

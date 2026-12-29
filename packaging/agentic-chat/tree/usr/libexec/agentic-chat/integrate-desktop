@@ -169,4 +169,4 @@ dock=$(dock_bin) || {
   echo "agentic-chat: agentic-dock introuvable" >&2
   exit 1
 }
-"$dock" --force
+"$dock"

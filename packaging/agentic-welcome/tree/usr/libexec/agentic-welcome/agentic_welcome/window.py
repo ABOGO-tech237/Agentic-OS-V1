@@ -405,19 +405,55 @@ class WelcomeWindow(Adw.ApplicationWindow):
             return
         self.endpoint_group.set_visible(provider == "openai_compat")
 
+    def _confirm_host(self, message: str, retry) -> None:
+        dialog = Adw.MessageDialog(
+            transient_for=self,
+            heading="Envoi de la clé",
+            body=message,
+        )
+        dialog.add_response("cancel", "Annuler")
+        dialog.add_response("continue", "Continuer")
+        dialog.set_response_appearance("continue", Adw.ResponseAppearance.SUGGESTED)
+
+        def chosen(_dialog: Adw.MessageDialog, response: str) -> None:
+            if response != "continue":
+                self._set_status("Envoi de la clé annulé.", error=True)
+                return
+            try:
+                retry()
+            except WelcomeError as exc:
+                self._set_status(exc.message, error=True)
+
+        dialog.connect("response", chosen)
+        dialog.present()
+
     def _on_save_key(self, _btn: Gtk.Button) -> None:
+        def save() -> None:
+            if self.controller.provider == "openai_compat":
+                self.controller.set_endpoint(self.endpoint_entry.get_text())
+                self.controller.apply_endpoint(confirm_host_change=True)
+            self.controller.save_key(self.key_entry.get_text())
+            self.key_entry.set_text("")
+            self._set_status(self.controller.status)
+
         try:
             if self.controller.provider == "openai_compat":
                 self.controller.set_endpoint(self.endpoint_entry.get_text())
+                self.controller.apply_endpoint()
             self.controller.save_key(self.key_entry.get_text())
             self.key_entry.set_text("")
             self._set_status(self.controller.status)
         except WelcomeError as exc:
+            if exc.code == "hote":
+                self._confirm_host(exc.message, save)
+                return
             self._set_status(exc.message, error=True)
 
     def _center_on_primary(self, *_args: object) -> None:
         # Un recentrage ne doit pas relever l'accueil au-dessus d'une modale.
+        # Dès que la modale disparaît, le centrage est rejoué.
         if modal_dialog_open():
+            GLib.timeout_add(400, self._center_retry)
             return
         try:
             display = Gdk.Display.get_default()
@@ -543,12 +579,40 @@ class WelcomeWindow(Adw.ApplicationWindow):
                 status = self.controller.status
             except WelcomeError as exc:
                 error = exc.message
+                if exc.code == "hote":
+                    GLib.idle_add(self._confirm_host_then_test, exc.message, pending_key)
+                    return
             except Exception as exc:  # noqa: BLE001
                 error = str(exc)
             finally:
                 GLib.idle_add(self._after_test, status, error)
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _confirm_host_then_test(self, message: str, pending_key: str) -> bool:
+        self._set_testing(False)
+
+        def retry() -> None:
+            self.controller.apply_endpoint(confirm_host_change=True)
+            self._set_testing(True)
+
+            def worker() -> None:
+                error = ""
+                status = ""
+                try:
+                    self.controller.test_connection(pending_key)
+                    status = self.controller.status
+                except WelcomeError as exc:
+                    error = exc.message
+                except Exception as exc:  # noqa: BLE001
+                    error = str(exc)
+                finally:
+                    GLib.idle_add(self._after_test, status, error)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        self._confirm_host(message, retry)
+        return False
 
     def _after_test(self, status: str, error: str) -> bool:
         self._set_testing(False)
@@ -581,14 +645,32 @@ class WelcomeWindow(Adw.ApplicationWindow):
                 self._set_status("")
                 return
             if self.page == "api":
-                if self.controller.provider == "openai_compat":
-                    self.controller.set_endpoint(self.endpoint_entry.get_text())
-                if self.key_entry.get_text().strip():
-                    self.controller.save_key(self.key_entry.get_text())
-                    self.key_entry.set_text("")
-                self.controller.apply()
-                self.show_page("fin")
-                self._set_status("")
+                def finish_api() -> None:
+                    if self.controller.provider == "openai_compat":
+                        self.controller.set_endpoint(self.endpoint_entry.get_text())
+                        self.controller.apply_endpoint(confirm_host_change=True)
+                    if self.key_entry.get_text().strip():
+                        self.controller.save_key(self.key_entry.get_text())
+                        self.key_entry.set_text("")
+                    self.controller.apply()
+                    self.show_page("fin")
+                    self._set_status("")
+
+                try:
+                    if self.controller.provider == "openai_compat":
+                        self.controller.set_endpoint(self.endpoint_entry.get_text())
+                        self.controller.apply_endpoint()
+                    if self.key_entry.get_text().strip():
+                        self.controller.save_key(self.key_entry.get_text())
+                        self.key_entry.set_text("")
+                    self.controller.apply()
+                    self.show_page("fin")
+                    self._set_status("")
+                except WelcomeError as exc:
+                    if exc.code == "hote":
+                        self._confirm_host(exc.message, finish_api)
+                        return
+                    raise
                 return
             if self.page == "fin":
                 self.controller.finish()

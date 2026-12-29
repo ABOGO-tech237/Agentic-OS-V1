@@ -82,16 +82,41 @@ class FakeClient:
             self.local_enabled = True
         return self.get_profile()
 
-    def catalog(self) -> dict:
-        return {"ok": True, "profile": self.profile}
-
     def set_role(self, role: str, provider: str, model: str) -> dict:
         self.roles[role] = (provider, model)
         return self.catalog()
 
-    def set_provider(self, provider: str, base_url: str = "", model: str = "") -> dict:
+    def set_provider(
+        self,
+        provider: str,
+        base_url: str = "",
+        model: str = "",
+        confirm_host_change: bool = False,
+    ) -> dict:
+        previous = (self.providers.get(provider) or {}).get("base_url") or ""
+        if (
+            previous
+            and base_url
+            and previous.rstrip("/") != base_url.rstrip("/")
+            and "api.openai.com" not in previous
+            and not confirm_host_change
+        ):
+            raise WelcomeError(
+                "L'hôte du fournisseur a changé. Confirmez avant de réutiliser la clé.",
+                code="hote",
+            )
         self.providers[provider] = {"base_url": base_url, "model": model}
+        self.last_confirm = confirm_host_change
         return self.catalog()
+
+    def catalog(self) -> dict:
+        providers = [
+            {"id": name, "base_url": spec.get("base_url") or "https://api.openai.com/v1"}
+            for name, spec in self.providers.items()
+        ]
+        if not any(item["id"] == "openai_compat" for item in providers):
+            providers.append({"id": "openai_compat", "base_url": "https://api.openai.com/v1"})
+        return {"ok": True, "profile": self.profile, "providers": providers}
 
     def secret_status(self, provider: str) -> dict:
         return {"ok": True, "provider": provider, "present": provider in self.secrets}
@@ -173,6 +198,22 @@ class ControllerTests(unittest.TestCase):
         self.ctl.choose_profile("api")
         with self.assertRaises(WelcomeError):
             self.ctl.apply()
+
+    def test_first_custom_host_needs_no_confirm_then_change_does(self) -> None:
+        self.ctl.choose_profile("api")
+        self.ctl.choose_provider("openai_compat")
+        self.ctl.set_endpoint("https://llm.example/v1")
+        self.assertFalse(self.ctl.host_change_needs_confirm(self.ctl.endpoint))
+        self.ctl.apply_endpoint()
+        self.assertTrue(self.client.last_confirm)
+        self.ctl.set_endpoint("https://autre.example/v1")
+        self.assertTrue(self.ctl.host_change_needs_confirm(self.ctl.endpoint))
+        with self.assertRaises(WelcomeError) as caught:
+            self.ctl.apply_endpoint()
+        self.assertEqual(caught.exception.code, "hote")
+        self.assertIn("La clé sera envoyée à autre.example. Continuer ?", caught.exception.message)
+        self.ctl.apply_endpoint(confirm_host_change=True)
+        self.assertEqual(self.client.providers["openai_compat"]["base_url"], "https://autre.example/v1")
 
 
 class DaemonIntegrationTests(unittest.TestCase):

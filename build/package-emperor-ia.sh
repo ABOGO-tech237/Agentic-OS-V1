@@ -17,7 +17,7 @@ require_cmd dpkg-deb find md5sum awk
 src="$REPO_ROOT/packaging/emperor-ia"
 name=emperor-ia
 version=$(awk -F': ' '/^Version: / {print $2; exit}' "$src/debian/control")
-if [[ "$version" != "0.3.1" ]]; then
+if [[ "$version" != "0.3.2" ]]; then
   log "version inattendue pour emperor-ia : $version"
   exit 1
 fi
@@ -49,7 +49,8 @@ chmod 755 \
   "$pkgroot/usr/libexec/emperor-ia/start-server" \
   "$pkgroot/usr/libexec/emperor-ia/privileged" \
   "$pkgroot/usr/libexec/emperor-ia/assistant.py" \
-  "$pkgroot/usr/libexec/emperor-ia/load-apparmor"
+  "$pkgroot/usr/libexec/emperor-ia/load-apparmor" \
+  "$pkgroot/usr/libexec/emperor-ia/require-apparmor"
 mkdir -p "$pkgroot/usr/lib/systemd/user/default.target.wants" \
   "$pkgroot/usr/lib/systemd/system/multi-user.target.wants"
 ln -sfn ../emperor-ia-server.service \

@@ -41,6 +41,7 @@ class ChatWindow(Adw.ApplicationWindow):
         self.conversations = conversations
         self.settings = settings
         self._busy = False
+        self._send_done = False
         self._send_token = 0
         self._pending: dict[str, str] | None = None
         self._allow_external = False
@@ -534,6 +535,7 @@ class ChatWindow(Adw.ApplicationWindow):
             self.show_error("Écrivez un message ou joignez un fichier.")
             return
         self._busy = True
+        self._send_done = False
         self._send_token += 1
         token = self._send_token
         self.send_btn.set_sensitive(False)
@@ -559,11 +561,14 @@ class ChatWindow(Adw.ApplicationWindow):
             except Exception as exc:  # noqa: BLE001
                 print(f"agentic-chat: envoi impossible ({exc})", file=sys.stderr)
                 error = "L'envoi a échoué. Réessayez."
+            self._send_done = True
             GLib.idle_add(self._after_send, error, token)
 
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_send_stop(self, *_args: object) -> None:
+        if not self._busy or getattr(self, "_send_done", False):
+            return
         self.conversations.cancel_send()
         self._pending = None
         self.send_stop.set_sensitive(False)
@@ -660,23 +665,18 @@ class ChatWindow(Adw.ApplicationWindow):
         return (values["X"], values["Y"], values["WIDTH"], values["HEIGHT"])
 
     def _chat_window_id(self) -> str:
-        saved = getattr(self, "_chat_xid", "")
-        if saved:
-            return saved
         try:
-            import subprocess
+            surface = self.get_surface()
+            if surface is not None:
+                gi.require_version("GdkX11", "4.0")
+                from gi.repository import GdkX11
 
-            proc = subprocess.run(
-                ["xdotool", "getactivewindow"],
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=1,
-            )
-            self._chat_xid = (proc.stdout or "").strip()
-        except (OSError, subprocess.TimeoutExpired):
-            self._chat_xid = ""
-        return self._chat_xid
+                if isinstance(surface, GdkX11.X11Surface):
+                    self._chat_xid = str(int(surface.get_xid()))
+                    return self._chat_xid
+        except Exception:
+            pass
+        return getattr(self, "_chat_xid", "")
 
     def _restore_geometry(self) -> None:
         geometry = self._saved_geometry

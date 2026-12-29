@@ -1,0 +1,18 @@
+#!/bin/sh
+# Attend au plus 20 s que le profil LibreOffice soit chargé. GNU GPL v3.
+# Ne bloque jamais le lancement et n'affiche rien.
+limit=${AGENTIC_APPARMOR_WAIT_SEC:-20}
+profiles=${AGENTIC_APPARMOR_PROFILES:-/sys/kernel/security/apparmor/profiles}
+i=0
+while [ "$i" -lt "$limit" ]; do
+  if [ -r "$profiles" ] && grep -q 'libreoffice-soffice' "$profiles" 2>/dev/null; then
+    exit 0
+  fi
+  sub=$(systemctl show -p SubState --value agentic-office-apparmor.service 2>/dev/null || true)
+  if [ "$sub" = "exited" ]; then
+    exit 0
+  fi
+  i=$((i + 1))
+  sleep 1
+done
+exit 0

@@ -495,6 +495,83 @@ class RouterTests(unittest.TestCase):
             )
         self.assertIn("Aucune clé API", ctx.exception.message)
 
+    def test_hybrid_image_requires_explicit_fallback(self) -> None:
+        server, url = start_mock(
+            {
+                "/v1/chat/completions": (
+                    200,
+                    {"choices": [{"message": {"content": "vu"}}], "model": "mock"},
+                    None,
+                )
+            }
+        )
+        self.mocks.append(server)
+        config = self._config(
+            {
+                "openai": {
+                    "adapter": "chat_completions",
+                    "base_url": url + "/v1",
+                    "model": "mock",
+                },
+                "local": {
+                    "adapter": "local_llama",
+                    "base_url": "http://127.0.0.1:9/v1",
+                    "model": "emperor-ia",
+                },
+            },
+            {
+                "chat": {"api": ["openai"], "local": ["local"], "hybrid": ["openai"]},
+                "vision": {"api": ["openai"], "local": ["local"], "hybrid": ["openai"]},
+                "office": {"api": ["openai"], "local": ["local"], "hybrid": ["openai"]},
+                "code": {"api": ["openai"], "local": ["local"], "hybrid": ["openai"]},
+            },
+        )
+        payload = {
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "regarde"},
+                        {"type": "image_url", "image_url": {"url": "data:image/png;base64,aaaa"}},
+                    ],
+                }
+            ],
+            "attachments": [{"name": "shot.png", "mime": "image/png", "image_b64": "aaaa"}],
+        }
+        with self.assertRaises(AgenticError) as caught:
+            Router(config, self.store).complete("vision", "hybrid", payload)
+        self.assertEqual(caught.exception.code, "repli_externe")
+        allowed = dict(payload)
+        allowed["allow_external_fallback"] = True
+        reply = Router(config, self.store).complete("vision", "hybrid", allowed)
+        self.assertEqual(reply["content"], "vu")
+
+    def test_adapter_does_not_relaunch_after_cancel(self) -> None:
+        from agentic_os.adapters import ChatCompletionsAdapter
+
+        adapter = ChatCompletionsAdapter()
+        calls = {"complete": 0}
+
+        def boom(*_args, **_kwargs):
+            calls["complete"] += 1
+            raise AssertionError("complete ne doit pas repartir après Arrêter")
+
+        adapter.complete = boom  # type: ignore[method-assign]
+        pieces = list(
+            adapter.stream(
+                "openai",
+                {"base_url": "http://127.0.0.1:9/v1", "model": "mock", "auth": "optional"},
+                {
+                    "messages": [{"role": "user", "content": "x"}],
+                    "request_id": "stop-1",
+                    "_should_stop": lambda: True,
+                },
+                self.store,
+            )
+        )
+        self.assertEqual(pieces, [])
+        self.assertEqual(calls["complete"], 0)
+
 
 class DaemonTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -934,6 +1011,223 @@ class ProviderHostGuardTests(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_close_stream_shuts_down_provider_before_headers(self) -> None:
+        from agentic_os.http_client import close_stream, request_sse
+
+        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        host, port = server.getsockname()[:2]
+        disconnected = threading.Event()
+
+        def serve() -> None:
+            conn, _addr = server.accept()
+            try:
+                data = b""
+                conn.settimeout(3)
+                while b"\r\n\r\n" not in data:
+                    chunk = conn.recv(65536)
+                    if not chunk:
+                        disconnected.set()
+                        return
+                    data += chunk
+                header, _, rest = data.partition(b"\r\n\r\n")
+                length = 0
+                for line in header.split(b"\r\n"):
+                    if line.lower().startswith(b"content-length:"):
+                        length = int(line.split(b":", 1)[1].strip() or 0)
+                body = rest
+                while len(body) < length:
+                    chunk = conn.recv(65536)
+                    if not chunk:
+                        disconnected.set()
+                        return
+                    body += chunk
+                leftover = conn.recv(16)
+                if leftover == b"":
+                    disconnected.set()
+            except OSError:
+                disconnected.set()
+            finally:
+                conn.close()
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        errors: list[str] = []
+
+        def consume() -> None:
+            try:
+                for _payload in request_sse(
+                    "local",
+                    f"http://{host}:{port}/v1/chat/completions",
+                    {},
+                    {"messages": []},
+                    timeout=5,
+                    request_id="prov-1",
+                    should_stop=lambda: False,
+                ):
+                    pass
+            except Exception as exc:  # noqa: BLE001
+                errors.append(type(exc).__name__)
+
+        worker = threading.Thread(target=consume)
+        worker.start()
+        deadline = time.time() + 2
+        from agentic_os import http_client
+
+        while time.time() < deadline and "prov-1" not in http_client._STREAMS:
+            time.sleep(0.01)
+        self.assertIn("prov-1", http_client._STREAMS)
+        started = time.time()
+        close_stream("prov-1")
+        worker.join(timeout=2)
+        self.assertFalse(worker.is_alive())
+        self.assertLess(time.time() - started, 1.5)
+        self.assertTrue(disconnected.wait(1.5))
+        source = (LIBEXEC / "agentic_os/http_client.py").read_text(encoding="utf-8")
+        self.assertIn("sock.shutdown(socket.SHUT_RDWR)", source)
+        server.close()
+
+    def test_same_request_id_persists_user_once(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        db = Store(root / "db.sqlite")
+        app = App(
+            config=load_config(CONFIG),
+            store=db,
+            secrets_store=MemorySecretStore(),
+            profiles=ProfileManager(db, MemoryServiceController(True), "local"),
+        )
+        conv = db.create_conversation("id")
+        app._persist_user(conv["id"], "bonjour", "rid-1")
+        app._forget_request("rid-1")
+        app._persist_user(conv["id"], "bonjour", "rid-1")
+        app.router.complete = lambda *_args, **_kwargs: (_ for _ in ()).throw(  # type: ignore[method-assign]
+            AgenticError("échec", code="reseau")
+        )
+        with self.assertRaises(AgenticError):
+            app._chat({"prompt": "encore", "conversation_id": conv["id"], "request_id": "rid-err"})
+        self.assertIn("rid-err", app._persisted_requests)
+        with self.assertRaises(AgenticError):
+            app._chat({"prompt": "encore", "conversation_id": conv["id"], "request_id": "rid-err"})
+        stored = db.get_conversation(conv["id"])
+        users = [item["content"] for item in stored["messages"] if item["role"] == "user"]
+        self.assertEqual(users.count("encore"), 1)
+        self.assertEqual(users.count("bonjour"), 1)
+        db.close()
+        tmp.cleanup()
+
+    def test_daemon_silent_after_headers_cancel_closes_provider(self) -> None:
+        provider = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        provider.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        provider.bind(("127.0.0.1", 0))
+        provider.listen(1)
+        phost, pport = provider.getsockname()[:2]
+        saw_close = threading.Event()
+
+        def serve_provider() -> None:
+            conn, _addr = provider.accept()
+            try:
+                data = b""
+                conn.settimeout(4)
+                while b"\r\n\r\n" not in data:
+                    chunk = conn.recv(65536)
+                    if not chunk:
+                        saw_close.set()
+                        return
+                    data += chunk
+                header, _, rest = data.partition(b"\r\n\r\n")
+                length = 0
+                for line in header.split(b"\r\n"):
+                    if line.lower().startswith(b"content-length:"):
+                        length = int(line.split(b":", 1)[1].strip() or 0)
+                body = rest
+                while len(body) < length:
+                    chunk = conn.recv(65536)
+                    if not chunk:
+                        saw_close.set()
+                        return
+                    body += chunk
+                if conn.recv(16) == b"":
+                    saw_close.set()
+            except OSError:
+                saw_close.set()
+            finally:
+                conn.close()
+
+        threading.Thread(target=serve_provider, daemon=True).start()
+
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        env = EnvGuard(
+            AGENTICD_RUNTIME_DIR=str(root / "run"),
+            AGENTICD_DATA_DIR=str(root / "data"),
+            AGENTICD_CONFIG=str(CONFIG),
+            AGENTICD_SECRETS="memory",
+            AGENTICD_SYSTEMD="0",
+            AGENTICD_LOOPBACK="0",
+            XDG_RUNTIME_DIR=str(root / "run"),
+        )
+        env.__enter__()
+        (root / "run").mkdir()
+        (root / "data").mkdir()
+        db = Store(root / "data" / "agenticd.sqlite")
+        app = App(
+            config=load_config(CONFIG),
+            store=db,
+            secrets_store=MemorySecretStore(),
+            profiles=ProfileManager(db, MemoryServiceController(True), "api"),
+        )
+        app.config["providers"]["openai"]["base_url"] = f"http://{phost}:{pport}/v1"
+        app.secrets.set_key("openai", SECRET)
+        sock = str(root / "run" / "agenticd.sock")
+        unix = UnixHTTPServer(sock, app)
+        threading.Thread(target=unix.serve_forever, daemon=True).start()
+        deadline = time.time() + 2
+        while time.time() < deadline and not Path(sock).exists():
+            time.sleep(0.01)
+        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        client.connect(sock)
+        body = json.dumps(
+            {
+                "prompt": "bonjour",
+                "stream": True,
+                "request_id": "silent-1",
+                "role": "chat",
+            }
+        ).encode("utf-8")
+        client.sendall(
+            b"POST /v1/chat HTTP/1.1\r\nHost: localhost\r\n"
+            b"Content-Type: application/json\r\n"
+            + f"Content-Length: {len(body)}\r\n\r\n".encode("ascii")
+            + body
+        )
+        header = b""
+        client.settimeout(3)
+        while b"\r\n\r\n" not in header:
+            chunk = client.recv(1024)
+            if not chunk:
+                break
+            header += chunk
+        self.assertIn(b"200", header)
+        from agentic_os import http_client
+
+        ready = time.time() + 2
+        while time.time() < ready and "silent-1" not in http_client._STREAMS:
+            time.sleep(0.01)
+        self.assertIn("silent-1", http_client._STREAMS)
+        started = time.time()
+        client.close()
+        self.assertTrue(saw_close.wait(2))
+        self.assertLess(time.time() - started, 2)
+        unix.shutdown()
+        unix.server_close()
+        db.close()
+        env.__exit__(None, None, None)
+        tmp.cleanup()
+        provider.close()
 
     def test_key_not_reused_when_host_changes(self) -> None:
         tmp = tempfile.TemporaryDirectory()

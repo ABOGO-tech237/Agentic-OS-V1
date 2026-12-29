@@ -25,6 +25,26 @@ class Router:
             )
         return list(self.config["roles"][role][profile])
 
+    def _has_image(self, payload: dict[str, Any]) -> bool:
+        for item in payload.get("attachments") or []:
+            if not isinstance(item, dict):
+                continue
+            mime = str(item.get("mime") or "")
+            if mime.startswith("image/") or item.get("image_b64"):
+                return True
+        for message in payload.get("messages") or []:
+            if not isinstance(message, dict):
+                continue
+            content = message.get("content")
+            if isinstance(content, list):
+                for part in content:
+                    if isinstance(part, dict) and part.get("type") in {"image_url", "image"}:
+                        return True
+            text = content if isinstance(content, str) else str(content)
+            if "[Capture d'écran jointe" in text:
+                return True
+        return False
+
     def _guard_external(self, profile: str, provider: str, payload: dict[str, Any], tried_local: bool) -> None:
         attachments = payload.get("attachments") or []
         history_has_file = False
@@ -34,12 +54,24 @@ class Router:
             if "--- " in text or "[Capture d'écran jointe" in text:
                 history_has_file = True
                 break
+        allowed = bool(payload.get("allow_external_fallback"))
+        if (
+            profile == "hybrid"
+            and provider != "local"
+            and self._has_image(payload)
+            and not allowed
+        ):
+            raise AgenticError(
+                "L'image serait envoyée à "
+                f"{provider}. Autorisez cet envoi externe pour continuer.",
+                code="repli_externe",
+            )
         if (
             profile == "hybrid"
             and tried_local
             and provider != "local"
             and (attachments or history_has_file)
-            and not payload.get("allow_external_fallback")
+            and not allowed
         ):
             raise AgenticError(
                 "Le modèle local a échoué. Le fichier joint serait envoyé à "
@@ -51,7 +83,10 @@ class Router:
         errors: list[str] = []
         last: AgenticError | None = None
         tried_local = False
+        should_stop = payload.get("_should_stop")
         for provider in self.chain(role, profile):
+            if callable(should_stop) and should_stop():
+                raise AgenticError("Envoi arrêté.", code="annule")
             self._guard_external(profile, provider, payload, tried_local)
             if provider == "local":
                 tried_local = True
@@ -74,7 +109,10 @@ class Router:
         errors: list[str] = []
         last: AgenticError | None = None
         tried_local = False
+        should_stop = payload.get("_should_stop")
         for provider in self.chain(role, profile):
+            if callable(should_stop) and should_stop():
+                raise AgenticError("Envoi arrêté.", code="annule")
             self._guard_external(profile, provider, payload, tried_local)
             if provider == "local":
                 tried_local = True
