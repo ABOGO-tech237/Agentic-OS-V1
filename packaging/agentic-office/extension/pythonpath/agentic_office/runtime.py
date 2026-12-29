@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 import sys
 import threading
 from typing import Any, Callable
@@ -304,6 +306,22 @@ def _target_still_valid(ctx: Any, job: dict[str, Any]) -> bool:
         return False
 
 
+def _notify_failure(message: str) -> bool:
+    sender = shutil.which("notify-send") or "/usr/bin/notify-send"
+    try:
+        proc = subprocess.run(  # noqa: S603
+            [sender, "Agentic IA", message],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=3,
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        print(f"Agentic IA: {message}", file=sys.stderr)
+        return False
+
+
 def flush_pending_main() -> None:
     pending = list(_PENDING_MAIN)
     _PENDING_MAIN.clear()
@@ -403,10 +421,25 @@ def run_command(
                         _release_busy(busy_token)
 
                 if not _invoke_main(ctx, report_failure):
-                    # Les deux AsyncCallback ont échoué : afficher le message
-                    # tout de suite, et le rejouer sur le fil principal si besoin.
-                    report_failure()
-                    _PENDING_MAIN.append(report_failure)
+                    # Les deux AsyncCallback ont échoué. Le fil de travail
+                    # n'ouvre pas de dialogue UNO et ne touche pas aux contrôles.
+                    message = (
+                        "Le résultat n'a pas pu être appliqué dans LibreOffice. "
+                        "Relancez la commande."
+                    )
+                    notified = _notify_failure(message)
+
+                    def restore() -> None:
+                        try:
+                            if not notified:
+                                show_error(ctx, OfficeError(message))
+                        finally:
+                            _clear_status(on_status)
+
+                    # Le verrou est rendu tout de suite. Les contrôles UNO
+                    # ne sont rétablis que sur le fil principal.
+                    _release_busy(busy_token)
+                    _PENDING_MAIN.append(restore)
 
         threading.Thread(target=worker, name="agentic-office-ia", daemon=True).start()
         held = False

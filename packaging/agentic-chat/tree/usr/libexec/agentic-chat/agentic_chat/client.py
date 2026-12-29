@@ -84,16 +84,30 @@ class DaemonClient:
         self.host = host
         self.port = int(port or loopback_port())
         self._stream_conn: http.client.HTTPConnection | None = None
-        self.chat_timeout = 90.0
+        # Le modèle local dispose de 300 s. Le client attend 360 s
+        # d'inactivité, pour couvrir le chargement et le premier jeton.
+        self.chat_timeout = 360.0
+        self._cancelled = False
 
     def cancel_stream(self) -> None:
+        self._cancelled = True
         conn = self._stream_conn
         self._stream_conn = None
-        if conn is not None:
+        if conn is None:
+            return
+        sock = getattr(conn, "sock", None)
+        if sock is not None:
             try:
-                conn.close()
+                sock.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
+        try:
+            conn.close()
+        except OSError:
+            pass
+
+    def cancel_chat(self, request_id: str) -> dict[str, Any]:
+        return self.request("POST", "/v1/chat/cancel", {"request_id": request_id})
 
     def _connect(self, timeout: float = 360.0) -> tuple[http.client.HTTPConnection, dict[str, str]]:
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
@@ -144,6 +158,7 @@ class DaemonClient:
 
     def stream_chat(self, body: dict[str, Any]) -> Iterator[dict[str, Any]]:
         payload = json.dumps({**body, "stream": True}).encode("utf-8")
+        self._cancelled = False
         try:
             conn, headers = self._connect(timeout=self.chat_timeout)
             self._stream_conn = conn
@@ -162,6 +177,8 @@ class DaemonClient:
                     code=str(data.get("code") or "daemon"),
                 )
             while True:
+                if self._cancelled:
+                    raise ChatError("Envoi arrêté.", code="annule")
                 line = response.readline()
                 if not line:
                     break
@@ -186,6 +203,8 @@ class DaemonClient:
                 code="delai",
             ) from exc
         except (OSError, http.client.HTTPException) as exc:
+            if self._cancelled:
+                raise ChatError("Envoi arrêté.", code="annule") from exc
             raise ChatError(
                 "L'envoi a été interrompu. Réessayez.",
                 code="reseau",

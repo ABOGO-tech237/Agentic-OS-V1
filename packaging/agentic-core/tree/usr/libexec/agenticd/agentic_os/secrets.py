@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import os
 import threading
-from typing import Protocol
+from typing import Any, Protocol
 
 from .errors import AgenticError, missing_key_error
 from .redact import redact_text
@@ -118,14 +118,43 @@ class LibsecretStore:
 
     def get_key(self, provider: str) -> str | None:
         name = normalize_provider(provider)
-        with self._lock:
-            secretstorage, collection = self._ss()
-            for item in collection.search_items(self._attrs(name)):
-                value = item.get_secret()
-                if isinstance(value, bytes):
-                    return value.decode("utf-8")
-                return str(value)
-            return None
+        result: dict[str, Any] = {}
+
+        def read() -> None:
+            try:
+                with self._lock:
+                    _secretstorage, collection = self._ss()
+                    for item in collection.search_items(self._attrs(name)):
+                        value = item.get_secret()
+                        if isinstance(value, bytes):
+                            result["value"] = value.decode("utf-8")
+                        else:
+                            result["value"] = str(value)
+                        return
+                    result["value"] = None
+            except Exception as exc:  # noqa: BLE001
+                result["error"] = exc
+
+        worker = threading.Thread(target=read, name="agenticd-secret", daemon=True)
+        worker.start()
+        worker.join(8.0)
+        if worker.is_alive():
+            raise AgenticError(
+                "Le trousseau ne répond pas. Le test de connexion n'attend pas le mot de passe du trousseau.",
+                code="coffre",
+                status=503,
+            )
+        error = result.get("error")
+        if isinstance(error, AgenticError):
+            raise error
+        if error is not None:
+            raise AgenticError(
+                "Le trousseau de session est indisponible.",
+                code="coffre",
+                status=503,
+            ) from error
+        value = result.get("value")
+        return str(value) if value else None
 
     def delete_key(self, provider: str) -> bool:
         name = normalize_provider(provider)

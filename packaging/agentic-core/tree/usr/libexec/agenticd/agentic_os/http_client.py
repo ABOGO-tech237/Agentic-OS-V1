@@ -4,9 +4,10 @@
 from __future__ import annotations
 
 import json
+import threading
 import urllib.error
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 from .errors import (
@@ -17,6 +18,21 @@ from .errors import (
     timeout_error,
     unavailable_error,
 )
+
+_STREAMS: dict[str, Any] = {}
+_STREAMS_LOCK = threading.Lock()
+
+
+def close_stream(request_id: str) -> None:
+    with _STREAMS_LOCK:
+        response = _STREAMS.pop(request_id, None)
+    if response is None:
+        return
+    try:
+        response.close()
+    except OSError:
+        pass
+
 
 
 def _is_timeout(exc: BaseException) -> bool:
@@ -85,6 +101,8 @@ def request_sse(
     headers: dict[str, str],
     body: dict[str, Any],
     timeout: float = 120.0,
+    request_id: str = "",
+    should_stop: Callable[[], bool] | None = None,
 ) -> Iterator[str]:
     """Lit un flux SSE et produit chaque charge utile `data:`."""
     data = json.dumps(body).encode("utf-8")
@@ -94,20 +112,26 @@ def request_sse(
         **headers,
     }
     request = urllib.request.Request(url, data=data, headers=req_headers, method="POST")
+    response = None
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            while True:
-                raw = response.readline()
-                if not raw:
+        response = urllib.request.urlopen(request, timeout=timeout)
+        if request_id:
+            with _STREAMS_LOCK:
+                _STREAMS[request_id] = response
+        while True:
+            if should_stop and should_stop():
+                break
+            raw = response.readline()
+            if not raw:
+                break
+            line = raw.decode("utf-8", errors="replace").strip()
+            if not line or line.startswith(":"):
+                continue
+            if line.startswith("data:"):
+                payload = line[5:].strip()
+                if payload == "[DONE]":
                     break
-                line = raw.decode("utf-8", errors="replace").strip()
-                if not line or line.startswith(":"):
-                    continue
-                if line.startswith("data:"):
-                    payload = line[5:].strip()
-                    if payload == "[DONE]":
-                        break
-                    yield payload
+                yield payload
     except urllib.error.HTTPError as exc:
         if exc.code in {401, 403}:
             raise auth_error(provider) from exc
@@ -121,8 +145,22 @@ def request_sse(
             status=502,
         ) from exc
     except urllib.error.URLError as exc:
+        if should_stop and should_stop():
+            return
         if _is_timeout(exc):
             raise timeout_error(provider) from exc
         raise network_error(provider) from exc
     except TimeoutError as exc:
         raise timeout_error(provider) from exc
+    except (OSError, ValueError):
+        if should_stop and should_stop():
+            return
+        raise
+    finally:
+        if request_id:
+            close_stream(request_id)
+        elif response is not None:
+            try:
+                response.close()
+            except OSError:
+                pass

@@ -41,7 +41,12 @@ class ChatWindow(Adw.ApplicationWindow):
         self.conversations = conversations
         self.settings = settings
         self._busy = False
+        self._send_token = 0
+        self._pending: dict[str, str] | None = None
+        self._allow_external = False
         self._capture: CaptureJob | None = None
+        self._saved_geometry: tuple[int, int, int, int] | None = None
+        self.connect("close-request", self._on_close)
 
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
@@ -254,11 +259,14 @@ class ChatWindow(Adw.ApplicationWindow):
 
     def _render_thread(self) -> None:
         self._clear_box(self.thread_box)
-        if not self.conversations.messages:
+        shown = list(self.conversations.messages)
+        if self._pending is not None:
+            shown.append(self._pending)
+        if not shown:
             empty = _label("Aucun message. Écrivez pour commencer.", "muted")
             self.thread_box.append(empty)
             return
-        for message in self.conversations.messages:
+        for message in shown:
             role = str(message.get("role") or "")
             content = str(message.get("content") or "")
             bubble = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -397,6 +405,9 @@ class ChatWindow(Adw.ApplicationWindow):
     def _on_select(self, _list: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         if row is None:
             return
+        if self._busy:
+            self.show_error("Un envoi est en cours. Arrêtez-le avant de changer de conversation.")
+            return
         cid = getattr(row, "conversation_id", None)
         if not cid:
             return
@@ -409,6 +420,9 @@ class ChatWindow(Adw.ApplicationWindow):
         self._render_journal()
 
     def _on_new(self, *_args: object) -> None:
+        if self._busy:
+            self.show_error("Un envoi est en cours. Arrêtez-le avant de changer de conversation.")
+            return
         try:
             self.conversations.create()
             self.show_error("")
@@ -520,13 +534,16 @@ class ChatWindow(Adw.ApplicationWindow):
             self.show_error("Écrivez un message ou joignez un fichier.")
             return
         self._busy = True
+        self._send_token += 1
+        token = self._send_token
         self.send_btn.set_sensitive(False)
         self.send_stop.set_sensitive(True)
         pending = text.strip()
         if self.conversations.attachments:
             names = ", ".join(item.get("name") or "fichier" for item in self.conversations.attachments)
             pending = (pending + "\n" if pending else "") + "Pièce jointe : " + names
-        self.conversations.messages.append({"role": "user", "content": pending or "Pièce jointe"})
+        # Affichage temporaire seulement. Ce texte n'entre pas dans l'historique envoyé.
+        self._pending = {"role": "user", "content": pending or "Pièce jointe", "pending": "1"}
         self._render_thread()
         self.show_error("Génération…")
 
@@ -535,35 +552,159 @@ class ChatWindow(Adw.ApplicationWindow):
             try:
                 self.conversations.send(text)
             except ChatError as exc:
+                if exc.code == "repli_externe":
+                    GLib.idle_add(self._confirm_external, exc.message, text, token)
+                    return
                 error = exc.message
             except Exception as exc:  # noqa: BLE001
-                error = str(exc)
-            GLib.idle_add(self._after_send, error)
+                print(f"agentic-chat: envoi impossible ({exc})", file=sys.stderr)
+                error = "L'envoi a échoué. Réessayez."
+            GLib.idle_add(self._after_send, error, token)
 
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_send_stop(self, *_args: object) -> None:
-        cancel = getattr(self.conversations.client, "cancel_stream", None)
-        if callable(cancel):
-            cancel()
-        self.show_error("Envoi arrêté.")
-
-    def _after_send(self, error: str) -> bool:
+        self._send_token += 1
+        self.conversations.cancel_send()
         self._busy = False
+        self._pending = None
+        self.send_btn.set_sensitive(True)
+        self.send_stop.set_sensitive(False)
+        self.show_error("Envoi arrêté.")
+        if self.conversations.current_id:
+            try:
+                self.conversations.open(self.conversations.current_id)
+            except ChatError:
+                pass
+        self._render_thread()
+        self.refresh_all()
+
+    def _confirm_external(self, message: str, text: str, token: int) -> bool:
+        if token != self._send_token:
+            return False
+        dialog = Adw.MessageDialog(
+            transient_for=self,
+            heading="Envoyer le fichier à un service externe ?",
+            body=message,
+        )
+        dialog.add_response("cancel", "Annuler")
+        dialog.add_response("allow", "Autoriser")
+        dialog.set_response_appearance("allow", Adw.ResponseAppearance.SUGGESTED)
+
+        def chosen(_dialog: Adw.MessageDialog, response: str) -> None:
+            if response != "allow":
+                self._after_send("Envoi annulé. Le fichier n'a pas été transmis.", token)
+                return
+
+            def worker() -> None:
+                error = ""
+                try:
+                    self.conversations.send(text, allow_external_fallback=True)
+                except ChatError as exc:
+                    error = exc.message
+                except Exception as exc:  # noqa: BLE001
+                    print(f"agentic-chat: envoi impossible ({exc})", file=sys.stderr)
+                    error = "L'envoi a échoué. Réessayez."
+                GLib.idle_add(self._after_send, error, token)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        dialog.connect("response", chosen)
+        dialog.present()
+        return False
+
+    def _after_send(self, error: str, token: int) -> bool:
+        if token != self._send_token:
+            return False
+        self._busy = False
+        self._pending = None
         self.send_btn.set_sensitive(True)
         self.send_stop.set_sensitive(False)
         if not error:
             self.input.get_buffer().set_text("")
             self.show_error("")
-            capture = getattr(self, "_capture_path", None)
-            if isinstance(capture, Path) and capture.is_file():
-                capture.unlink()
-                self._capture_path = None
+            self._drop_capture()
         self.refresh_all()
         if error:
             self.show_error(error)
         elif not self.conversations.messages:
             self.show_error("Le message n'a pas été enregistré. Réessayez.")
+        return False
+
+    def _window_geometry(self) -> tuple[int, int, int, int] | None:
+        try:
+            import subprocess
+
+            proc = subprocess.run(
+                ["xdotool", "getactivewindow", "getwindowgeometry", "--shell"],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=1,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        values: dict[str, int] = {}
+        for line in (proc.stdout or "").splitlines():
+            key, _, raw = line.partition("=")
+            if key in {"X", "Y", "WIDTH", "HEIGHT"} and raw.lstrip("-").isdigit():
+                values[key] = int(raw)
+        if len(values) != 4:
+            width = self.get_width()
+            height = self.get_height()
+            if width > 0 and height > 0:
+                return (0, 0, width, height)
+            return None
+        return (values["X"], values["Y"], values["WIDTH"], values["HEIGHT"])
+
+    def _restore_geometry(self) -> None:
+        geometry = self._saved_geometry
+        self._saved_geometry = None
+        if geometry is None:
+            return
+        x, y, width, height = geometry
+        if width > 0 and height > 0:
+            self.set_default_size(width, height)
+        if x == 0 and y == 0:
+            return
+
+        def place() -> bool:
+            try:
+                import subprocess
+
+                proc = subprocess.run(
+                    ["xdotool", "getactivewindow"],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=1,
+                )
+                wid = (proc.stdout or "").strip()
+                if wid:
+                    subprocess.run(
+                        ["xdotool", "windowmove", wid, str(x), str(y), "windowsize", wid, str(width), str(height)],
+                        check=False,
+                        timeout=1,
+                    )
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            return False
+
+        GLib.idle_add(place)
+
+    def _drop_capture(self) -> None:
+        capture = getattr(self, "_capture_path", None)
+        if isinstance(capture, Path) and capture.is_file() and not capture.is_symlink():
+            capture.unlink()
+        self._capture_path = None
+
+    def _on_close(self, *_args: object) -> bool:
+        self._drop_capture()
+        folder = getattr(self, "_capture_dir", None)
+        if isinstance(folder, Path) and folder.is_dir() and not folder.is_symlink():
+            for item in folder.glob("capture-*.png"):
+                if item.is_file() and not item.is_symlink():
+                    item.unlink()
         return False
 
     def _on_attach(self, *_args: object) -> None:
@@ -579,12 +720,27 @@ class ChatWindow(Adw.ApplicationWindow):
         if not path:
             self.show_error("Impossible de lire le fichier choisi.")
             return
-        try:
-            self.conversations.attach_path(Path(path))
+
+        def worker() -> None:
+            error = ""
+            try:
+                self.conversations.attach_path(Path(path))
+            except ChatError as exc:
+                error = exc.message
+            except Exception as exc:  # noqa: BLE001
+                print(f"agentic-chat: pièce jointe illisible ({exc})", file=sys.stderr)
+                error = "La pièce jointe n'a pas pu être lue."
+            GLib.idle_add(self._after_attach, error)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _after_attach(self, error: str) -> bool:
+        if error:
+            self.show_error(error)
+        else:
             self.show_error("")
-        except ChatError as exc:
-            self.show_error(exc.message)
         self._render_journal()
+        return False
 
     def _on_screenshot(self, *_args: object) -> None:
         if self._capture is not None:
@@ -594,17 +750,28 @@ class ChatWindow(Adw.ApplicationWindow):
         if not runtime or not Path(runtime).is_dir():
             self.show_error("La capture d'écran a échoué. Le dossier d'exécution est absent.")
             return
-        folder = Path(runtime) / "agentic-chat"
+        folder = Path(runtime) / "agentic-chat" / f"captures-{os.getpid()}"
+        previous_umask = os.umask(0o077)
+        folder.parent.mkdir(mode=0o700, exist_ok=True)
+        if folder.parent.is_symlink() or folder.is_symlink():
+            self.show_error("La capture d'écran a échoué. Le dossier de capture est refusé.")
+            return
         folder.mkdir(mode=0o700, exist_ok=True)
         os.chmod(folder, 0o700)
+        self._capture_dir = folder
+        self._cleanup_old_captures(folder)
         dest = folder / f"capture-{os.getpid()}-{time.time_ns()}.png"
-        dest.touch(mode=0o600)
-        os.chmod(dest, 0o600)
+        try:
+            fd = os.open(dest, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+            os.close(fd)
+        finally:
+            os.umask(previous_umask)
         self._capture_path = dest
         job = CaptureJob(dest)
         self._capture = job
         self.shot_btn.set_label("Annuler")
         self.show_error("Capture de tout l'écran en cours.")
+        self._saved_geometry = self._window_geometry()
         self.hide()
 
         def worker() -> None:
@@ -625,6 +792,7 @@ class ChatWindow(Adw.ApplicationWindow):
         self._capture = None
         self.shot_btn.set_label("Capture")
         self.present()
+        self._restore_geometry()
         if error:
             self.show_error(error)
             return False
@@ -636,8 +804,24 @@ class ChatWindow(Adw.ApplicationWindow):
             self.show_error("")
         except ChatError as exc:
             self.show_error(exc.message)
+        self._drop_capture()
         self._render_journal()
         return False
+
+    def _cleanup_old_captures(self, folder: Path) -> None:
+        parent = folder.parent
+        if not parent.is_dir() or parent.is_symlink():
+            return
+        for item in parent.glob("captures-*"):
+            if item == folder or item.is_symlink() or not item.is_dir():
+                continue
+            for shot in item.glob("capture-*.png"):
+                if shot.is_file() and not shot.is_symlink():
+                    shot.unlink()
+            try:
+                item.rmdir()
+            except OSError:
+                pass
 
     def _on_settings(self, *_args: object) -> None:
         win = SettingsWindow(self, self.settings)

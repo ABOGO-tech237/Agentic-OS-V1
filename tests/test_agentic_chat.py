@@ -192,6 +192,10 @@ class MarkdownAndAttachTests(unittest.TestCase):
         self.assertEqual(kinds, ["prose", "code", "prose"])
         self.assertEqual(blocks[1]["text"], "print(1)")
 
+    def test_chat_timeout_covers_local_model(self) -> None:
+        client = DaemonClient(sock=Path("/tmp/agentic-chat-timeout.sock"))
+        self.assertGreaterEqual(client.chat_timeout, 360.0)
+
     def test_text_attachment(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "note.md"
@@ -206,6 +210,20 @@ class MarkdownAndAttachTests(unittest.TestCase):
             path.write_bytes(b"\x00\x01")
             with self.assertRaises(ChatError):
                 load_attachment(path)
+
+    def test_png_named_txt_is_an_image_and_size_is_checked_first(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "note.txt"
+            path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
+            item = load_attachment(path)
+            self.assertEqual(item["kind"], "image")
+            huge = Path(tmp) / "huge.dat"
+            with huge.open("wb") as handle:
+                handle.write(b"\x89PNG\r\n\x1a\n")
+                handle.seek(4_000_001)
+                handle.write(b"\x00")
+            with self.assertRaises(ChatError):
+                load_attachment(huge)
 
 
 class ControllerTests(unittest.TestCase):
@@ -227,6 +245,42 @@ class ControllerTests(unittest.TestCase):
         self.assertIn("print(1)", reply["content"])
         self.assertTrue(any(block["type"] == "code" for block in reply["blocks"]))
         self.assertEqual(self.conv.messages[-1]["role"], "assistant")
+
+    def test_existing_conversation_sends_user_prompt_once(self) -> None:
+        seen: list[dict] = []
+
+        class Recording(FakeClient):
+            def stream_chat(self, body: dict):
+                seen.append(body)
+                yield from super().stream_chat(body)
+
+        conv = ConversationController(Recording())
+        conv.send("premier")
+        conv.messages.append({"role": "user", "content": "premier", "pending": "1"})
+        conv.send("second")
+        users = [
+            item.get("content")
+            for item in seen[-1].get("messages") or []
+            if item.get("role") == "user"
+        ]
+        self.assertEqual(users.count("second"), 1)
+        self.assertNotIn("Pièce jointe", " ".join(str(item) for item in users))
+
+    def test_cancel_ignores_late_stream_and_skips_fallback(self) -> None:
+        class Slow(FakeClient):
+            def stream_chat(self, body: dict):
+                yield {"type": "delta", "text": "début"}
+                conv.cancel_send()
+                yield {"type": "done", "reply": {"content": "tardif"}}
+
+            def request(self, method: str, path: str, body: dict | None = None) -> dict:
+                raise AssertionError("le repli non-stream ne doit pas partir après Arrêter")
+
+        conv = ConversationController(Slow())
+        with self.assertRaises(ChatError) as caught:
+            conv.send("bonjour")
+        self.assertEqual(caught.exception.code, "annule")
+        self.assertFalse(conv.streaming)
 
     def test_profile_and_secrets_without_leak(self) -> None:
         self.settings.refresh()

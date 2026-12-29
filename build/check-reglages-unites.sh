@@ -204,7 +204,8 @@ build_debs() {
   local src=$WORK/src-ancien dst=$WORK/debs-ancien
   mkdir -p "$WORK/debs-nouveau" "$src" "$dst"
   bash "$REPO_ROOT/build/package-emperor.sh" "$WORK/debs-nouveau" >"$WORK/build-nouveau.log" 2>&1
-  cp "$WORK/debs-nouveau/emperor-config_0.2.0_all.deb" "$WORK/nouveau_0.2.0.deb"
+  cp "$WORK/debs-nouveau/emperor-config_0.2.1_all.deb" "$WORK/nouveau_0.2.1.deb"
+  reversion "$WORK/nouveau_0.2.1.deb" 0.2.0 "$WORK/nouveau_0.2.0.deb"
   reversion "$WORK/nouveau_0.2.0.deb" 0.2.1 "$WORK/nouveau_0.2.1.deb"
   # Ancien paquet = 21ee6d2 (git), sinon sources courantes : impossible ici,
   # le cas négatif exige l'ancien code ; sans git, on s'arrête.

@@ -1,3 +1,13 @@
+agentic-chat (2.4.10) resolute; urgency=medium
+
+  * Le message utilisateur n'est envoyé qu'une fois. Arrêter coupe le
+    flux, rend la main tout de suite et réaffiche le message enregistré.
+    Le délai d'inactivité est de 360 s. Après une capture, la fenêtre
+    reprend sa position. Une pièce jointe est contrôlée avant lecture,
+    et un repli hybride vers un service externe demande l'accord.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 21:30:00 +0000
+
 agentic-chat (2.4.9) resolute; urgency=medium
 
   * Le message utilisateur s'affiche dès l'envoi. Une capture sur le

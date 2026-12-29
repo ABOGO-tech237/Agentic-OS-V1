@@ -151,5 +151,6 @@ class DaemonClient:
     def secret_set(self, provider: str, key: str) -> dict[str, Any]:
         return self.request("PUT", f"/v1/secrets/{provider}", {"key": key})
 
-    def secret_probe(self, provider: str) -> dict[str, Any]:
-        return self.request("POST", f"/v1/secrets/{provider}/probe")
+    def secret_probe(self, provider: str, key: str = "") -> dict[str, Any]:
+        body = {"key": key} if key else {}
+        return self.request("POST", f"/v1/secrets/{provider}/probe", body)

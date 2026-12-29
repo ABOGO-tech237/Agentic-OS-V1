@@ -196,6 +196,10 @@ class X11Actor:
         title = str(action.get("title") or action.get("name") or "").strip()
         wid = str(action.get("window_id") or "").strip()
         if wid:
+            if shutil.which("wmctrl") and os.environ.get("AGENTICD_COMPUTER") != "mock":
+                proc = self.runner.run(["wmctrl", "-i", "-a", wid])
+                if proc.returncode == 0:
+                    return {"ok": True, "type": "focus_window", "window_id": wid}
             self._xdotool(["windowactivate", wid])
             return {"ok": True, "type": "focus_window", "window_id": wid}
         if not title:
@@ -203,11 +207,10 @@ class X11Actor:
         if title.startswith("-") or "\n" in title or "\x00" in title:
             raise AgenticError("Titre de fenêtre refusé.", code="action")
         if shutil.which("wmctrl") and os.environ.get("AGENTICD_COMPUTER") != "mock":
-            proc = self.runner.run(["wmctrl", "-a", title])
+            proc = self.runner.run(["wmctrl", "-F", "-a", title])
             if proc.returncode == 0:
                 return {"ok": True, "type": "focus_window", "title": title}
-        self._xdotool(["search", "--name", title, "windowactivate"])
-        return {"ok": True, "type": "focus_window", "title": title}
+        raise AgenticError("La fenêtre demandée est introuvable.", code="action")
 
     def _clipboard_read(self) -> dict[str, Any]:
         _need("xclip")

@@ -1,3 +1,11 @@
+agentic-welcome (2.6.5) resolute; urgency=medium
+
+  * Tester la connexion utilise la clé saisie, sans ouvrir le trousseau.
+    La clé n'est enregistrée qu'ensuite. Un trousseau muet rend la main
+    avec un message en français.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 22:00:00 +0000
+
 agentic-welcome (2.6.4) resolute; urgency=medium
 
   * Les sous-processus de centrage ont un délai de 2 s, et le compteur

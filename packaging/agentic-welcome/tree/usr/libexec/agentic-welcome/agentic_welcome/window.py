@@ -522,10 +522,8 @@ class WelcomeWindow(Adw.ApplicationWindow):
     def _on_test(self, _btn: Gtk.Button) -> None:
         if self._testing:
             return
+        pending_key = self.key_entry.get_text().strip()
         try:
-            if self.key_entry.get_text().strip():
-                self.controller.save_key(self.key_entry.get_text())
-                self.key_entry.set_text("")
             if self.controller.provider == "openai_compat":
                 self.controller.set_endpoint(self.endpoint_entry.get_text())
         except WelcomeError as exc:
@@ -537,7 +535,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
             error = ""
             status = ""
             try:
-                self.controller.test_connection()
+                self.controller.test_connection(pending_key)
                 status = self.controller.status
             except WelcomeError as exc:
                 error = exc.message

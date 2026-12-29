@@ -154,6 +154,10 @@ wait_for_ci_capture() {
   fi
 }
 
+if [[ "${1:-}" == "--force" ]]; then
+  shift
+fi
+
 if [[ "${1:-}" == "--autostart" ]]; then
   wait_for_ci_capture
   wait_for_desktop
@@ -165,4 +169,4 @@ dock=$(dock_bin) || {
   echo "agentic-chat: agentic-dock introuvable" >&2
   exit 1
 }
-"$dock"
+"$dock" --force

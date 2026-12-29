@@ -283,12 +283,14 @@ def windows_disagree(tree: dict[str, Any]) -> bool:
     active_blob = " ".join(part for part in (active.get("name"), active.get("class")) if part)
     if not active_blob:
         return True
-    focused_l = focused.lower()
-    active_l = active_blob.lower()
-    if focused_l in active_l or active_l in focused_l:
+    # Comparaison exacte après normalisation. Une sous-chaîne
+    # (« Document » dans « Document - Mots de passe ») n'est pas un accord.
+    focused_l = _norm_title(focused)
+    active_l = _norm_title(active_blob)
+    active_name = _norm_title(str(active.get("name") or ""))
+    if focused_l == active_l or (active_name and focused_l == active_name):
         return False
-    active_name = str(active.get("name") or "").lower()
-    return not (active_name and active_name in focused_l)
+    return True
 
 
 def _norm_title(value: str) -> str:
@@ -374,6 +376,11 @@ def sensitive_context(action: dict[str, Any], tree: dict[str, Any]) -> bool:
         return True
     if watched and not str(watched[0].get("name") or "").strip():
         return True
+    # Toute fenêtre seulement focalisée ou active dont le titre est sensible bloque.
+    for node in watched:
+        blob = f"{node.get('name') or ''} {node.get('class') or ''}".strip()
+        if blob and SENSITIVE_WINDOW_RE.search(blob):
+            return True
     name = focused_window_name(tree)
     active = active_x11_window()
     if active:

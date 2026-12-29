@@ -77,6 +77,44 @@ class ComputerUseWindowTests(unittest.TestCase):
         )
         self.assertTrue(sensitive_context({"type": "focus_window", "title": "Terminal"}, tree))
 
+    def test_probe_28_focused_password_window_blocks_typing(self) -> None:
+        from agentic_os.computer import engine
+        from agentic_os.computer.autonomy import AutonomyController
+
+        tree = {
+            "role": "desktop",
+            "name": "bureau",
+            "children": [
+                {
+                    "role": "frame",
+                    "name": "Document",
+                    "class": "mousepad",
+                    "children": [],
+                },
+                {
+                    "role": "frame",
+                    "name": "Document - Mots de passe",
+                    "class": "seahorse",
+                    "focused": True,
+                    "children": [],
+                },
+            ],
+        }
+        original = engine.active_x11_window
+        engine.active_x11_window = lambda: {"id": "1", "name": "Document", "class": "mousepad"}
+        try:
+            self.assertTrue(engine.sensitive_context({"type": "type", "text": "secret"}, tree))
+            for level in ("assiste", "autonome_borne"):
+                decision = AutonomyController(level).decide(
+                    {"type": "type", "text": "secret"},
+                    1,
+                    sensitive_context=engine.sensitive_context({"type": "type", "text": "secret"}, tree),
+                )
+                self.assertFalse(decision["execute"], level)
+                self.assertTrue(decision["approval"], level)
+        finally:
+            engine.active_x11_window = original
+
 
 class OfficeRuntimeTests(unittest.TestCase):
     def test_busy_uses_show_error_only(self) -> None:

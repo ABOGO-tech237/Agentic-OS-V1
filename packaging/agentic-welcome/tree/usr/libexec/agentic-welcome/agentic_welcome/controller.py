@@ -112,10 +112,11 @@ class WelcomeController:
         self.status = f"Clé enregistrée pour {self.provider_label()}."
         return result
 
-    def test_connection(self) -> dict[str, Any]:
+    def test_connection(self, key: str = "") -> dict[str, Any]:
         if self.provider == "openai_compat" and self.endpoint:
             self.client.set_provider(self.provider, base_url=self.endpoint, model=self.model)
-        result = self.client.secret_probe(self.provider)
+        # La clé saisie sert au test sans passer par le trousseau.
+        result = self.client.secret_probe(self.provider, (key or "").strip())
         dumped = str(result)
         if "key" in result:
             raise WelcomeError("Le test a renvoyé une donnée sensible.", code="coffre")

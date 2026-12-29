@@ -160,6 +160,8 @@ class ChatCompletionsAdapter(Adapter):
             _join_url(str(spec["base_url"]), "/chat/completions"),
             headers,
             body,
+            request_id=str(payload.get("request_id") or ""),
+            should_stop=payload.get("_should_stop"),
         ):
             try:
                 data = json.loads(raw)
@@ -366,6 +368,8 @@ class LocalLlamaAdapter(Adapter):
             headers,
             body,
             timeout=300.0,
+            request_id=str(payload.get("request_id") or ""),
+            should_stop=payload.get("_should_stop"),
         ):
             try:
                 data = json.loads(raw)

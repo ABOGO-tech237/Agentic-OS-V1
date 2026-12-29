@@ -25,11 +25,11 @@ build_one() {
   local name version stage pkgroot
   name=$(basename "$src")
   version=$(awk -F': ' '/^Version: / {print $2; exit}' "$src/debian/control")
-  if [[ "$name" == "emperor-themes" && "$version" != "0.2.1" ]]; then
-    log "version inattendue pour $name : $version"
-    exit 1
+  want=0.2.0
+  if [[ "$name" == "emperor-themes" || "$name" == "emperor-config" ]]; then
+    want=0.2.1
   fi
-  if [[ "$name" != "emperor-themes" && "$version" != "0.2.0" ]]; then
+  if [[ "$version" != "$want" ]]; then
     log "version inattendue pour $name : $version"
     exit 1
   fi
@@ -125,7 +125,7 @@ expected=(emperor-menu emperor-themes emperor-config emperor-updater)
 expected+=(agentic-os-identity)
 for name in "${expected[@]}"; do
   deb_version=0.2.0
-  [[ "$name" == "emperor-themes" ]] && deb_version=0.2.1
+  [[ "$name" == "emperor-themes" || "$name" == "emperor-config" ]] && deb_version=0.2.1
   if ! compgen -G "$DEST/${name}_${deb_version}_all.deb" >/dev/null; then
     log "paquet manquant : $name"
     exit 1

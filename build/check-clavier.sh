@@ -165,8 +165,9 @@ build_old_debs() {
     # dont emperor-themes est en 0.2.1. L'ancien paquet de cet autotest
     # reste 0.2.0, et le constructeur copié doit l'accepter.
     sed -i 's/^Version: .*/Version: 0.2.0/' "$src/packaging/emperor-themes/debian/control"
-    sed -i 's/&& "$version" != "0.2.1"/\&\& "$version" != "0.2.0"/' "$src/build/package-emperor.sh"
-    sed -i 's/deb_version=0.2.1/deb_version=0.2.0/' "$src/build/package-emperor.sh"
+    sed -i 's/^Version: .*/Version: 0.2.0/' "$src/packaging/emperor-config/debian/control"
+    sed -i 's/want=0.2.1/want=0.2.0/' "$src/build/package-emperor.sh"
+    sed -i 's/deb_version=0.2.1/deb_version=0.2.0/g' "$src/build/package-emperor.sh"
     # Le postinst actuel remet la copie du preinst ; l'ancien ne le fait pas.
     python3 - "$src/packaging/emperor-themes/debian/postinst" <<'PYPOST'
 import sys

@@ -72,6 +72,8 @@ class ConversationController:
         self.attachments: list[dict[str, Any]] = []
         self.draft = ""
         self.streaming = False
+        self.cancelled = False
+        self.send_token = 0
         self.error = ""
         self.actions: list[dict[str, Any]] = []
         self.approvals: list[dict[str, Any]] = []
@@ -89,7 +91,9 @@ class ConversationController:
     def create(self, title: str = "Nouvelle conversation") -> dict[str, Any]:
         conv = self.client.create_conversation(title)
         self.current_id = str(conv["id"])
-        self.messages = []
+        # Ne pas vider l'affichage ici : le premier message reste visible
+        # jusqu'à la réponse, via le marqueur pending côté fenêtre.
+        self.messages = list(conv.get("messages") or [])
         self.refresh()
         return conv
 
@@ -174,26 +178,56 @@ class ConversationController:
         self.refresh_computer()
         return data
 
-    def send(self, text: str, role: str = "chat") -> dict[str, Any]:
+    def cancel_send(self) -> None:
+        self.cancelled = True
+        cancel = getattr(self.client, "cancel_stream", None)
+        if callable(cancel):
+            cancel()
+        request_id = getattr(self, "_request_id", "")
+        cancel_chat = getattr(self.client, "cancel_chat", None)
+        if request_id and callable(cancel_chat):
+            try:
+                cancel_chat(request_id)
+            except ChatError:
+                pass
+
+    def send(
+        self,
+        text: str,
+        role: str = "chat",
+        allow_external_fallback: bool = False,
+    ) -> dict[str, Any]:
         prompt = (text or "").strip()
         if not prompt and not self.attachments:
             raise ChatError("Écrivez un message ou joignez un fichier.", code="requete")
+        if self.streaming:
+            raise ChatError("Un envoi est déjà en cours.", code="occupe")
         if not self.current_id:
             title = prompt[:48] or "Nouvelle conversation"
             self.create(title)
         self.streaming = True
+        self.cancelled = False
+        self.send_token += 1
+        token = self.send_token
         self.error = ""
+        # L'affichage temporaire reste hors de cette liste : l'historique
+        # envoyé ne reprend que les messages déjà enregistrés.
         history = [
             {"role": str(item.get("role") or "user"), "content": item.get("content") or ""}
             for item in self.messages
             if str(item.get("role") or "") in {"user", "assistant", "system"}
+            and not item.get("pending")
         ]
         history.append({"role": "user", "content": prompt})
+        request_id = f"chat-{token}-{id(self)}"
+        self._request_id = request_id
         body: dict[str, Any] = {
             "role": role,
             "prompt": prompt,
             "conversation_id": self.current_id,
             "messages": history,
+            "request_id": request_id,
+            "allow_external_fallback": bool(allow_external_fallback),
             "attachments": [
                 {k: v for k, v in item.items() if k != "kind"} for item in self.attachments
             ],
@@ -205,6 +239,8 @@ class ConversationController:
             finished = False
             try:
                 for event in self.client.stream_chat(body):
+                    if self.cancelled or token != self.send_token:
+                        raise ChatError("Envoi arrêté.", code="annule")
                     streamed = True
                     kind = event.get("type")
                     if kind == "delta":
@@ -220,10 +256,16 @@ class ConversationController:
             except ChatError:
                 raise
             except Exception:
+                if self.cancelled or token != self.send_token:
+                    raise ChatError("Envoi arrêté.", code="annule")
                 streamed = False
                 finished = False
+            if self.cancelled or token != self.send_token:
+                raise ChatError("Envoi arrêté.", code="annule")
             if not streamed:
                 data = self.client.request("POST", "/v1/chat", body)
+                if self.cancelled or token != self.send_token:
+                    raise ChatError("Envoi arrêté.", code="annule")
                 reply = dict(data.get("reply") or {})
                 collected = [str(reply.get("content") or "")]
                 finished = True
@@ -243,7 +285,8 @@ class ConversationController:
             self.error = exc.message
             raise
         finally:
-            self.streaming = False
+            if token == self.send_token:
+                self.streaming = False
 
 
 class SettingsController:

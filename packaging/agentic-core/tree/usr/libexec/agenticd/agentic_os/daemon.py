@@ -25,7 +25,7 @@ from .config import ROLES, load_config, save_user_overlay
 from .errors import AgenticError
 from .paths import data_dir, db_path, port_path, socket_path, token_path
 from .profiles import ProfileManager, open_controller
-from .http_client import request_json
+from .http_client import close_stream, request_json
 from .redact import redact_obj, redact_text
 from .router import Router
 from .secrets import SecretStore, open_store, require_key, status_payload
@@ -88,6 +88,7 @@ class App:
             max_steps=int(computer_cfg.get("max_steps") or DEFAULT_MAX_STEPS),
             default_autonomy=str(computer_cfg.get("default_autonomy") or DEFAULT_AUTONOMY),
         )
+        self._cancelled: set[str] = set()
         self._lock = threading.Lock()
         self._worker_stop = threading.Event()
         self._worker = threading.Thread(target=self._work_loop, name="agenticd-tasks", daemon=True)
@@ -160,6 +161,12 @@ class App:
             return self._conversation(method, route, body)
         if method == "POST" and route == "/v1/chat":
             return 200, {"ok": True, "reply": self._chat(body)}
+        if method == "POST" and route == "/v1/chat/cancel":
+            request_id = str(body.get("request_id") or "")
+            if request_id:
+                self._cancelled.add(request_id)
+                close_stream(request_id)
+            return 200, {"ok": True, "cancelled": bool(request_id)}
         if method == "GET" and route == "/v1/catalog":
             return 200, {"ok": True, **self.catalog()}
         if method == "PUT" and route.startswith("/v1/roles/"):
@@ -332,12 +339,13 @@ class App:
         self.router = Router(self.config, self.secrets)
         return self.catalog()
 
-    def probe_provider(self, provider: str) -> dict[str, Any]:
+    def probe_provider(self, provider: str, ephemeral_key: str = "") -> dict[str, Any]:
         if provider not in self.config["providers"]:
             raise AgenticError(f"Fournisseur inconnu : {provider}.", code="fournisseur")
         spec = self.config["providers"][provider]
         adapter = str(spec.get("adapter") or "")
-        if adapter != "local_llama":
+        ephemeral = (ephemeral_key or "").strip()
+        if adapter != "local_llama" and not ephemeral:
             require_key(self.secrets, provider)
         if os.environ.get("AGENTICD_PROBE", "") == "mock":
             return {
@@ -347,8 +355,8 @@ class App:
                 "verified": True,
                 "reachable": True,
             }
-        key = None
-        if adapter != "local_llama" or str(spec.get("auth") or "required") != "optional":
+        key = ephemeral or None
+        if not key and (adapter != "local_llama" or str(spec.get("auth") or "required") != "optional"):
             try:
                 key = self.secrets.get_key(provider)
             except AgenticError:
@@ -425,6 +433,9 @@ class App:
             "model": body.get("model"),
             "max_tokens": body.get("max_tokens"),
             "temperature": body.get("temperature", 0.2),
+            "attachments": attachments,
+            "allow_external_fallback": bool(body.get("allow_external_fallback")),
+            "request_id": str(body.get("request_id") or ""),
         }
         cid = body.get("conversation_id")
         user_text = content_as_text(
@@ -537,8 +548,16 @@ class App:
         yield {"type": "status", "text": "Connexion au routeur…"}
         collected: list[str] = []
         reply: dict[str, Any] | None = None
+        finished = False
+        request_id = str(payload.get("request_id") or "")
+        payload["_should_stop"] = lambda: bool(request_id and request_id in self._cancelled)
         try:
             for kind, item in self.router.stream(role, self.profiles.profile, payload):
+                if request_id and request_id in self._cancelled:
+                    self.db.finish_action(action["id"], "cancelled", "Envoi arrêté.")
+                    finished = True
+                    yield {"type": "error", "error": "Envoi arrêté.", "code": "annule"}
+                    return
                 if kind == "status":
                     label = item.get("label") if isinstance(item, dict) else str(item)
                     yield {"type": "status", "text": label}
@@ -555,12 +574,23 @@ class App:
                 }
             elif not reply.get("content"):
                 reply["content"] = "".join(collected)
+            if request_id and request_id in self._cancelled:
+                self.db.finish_action(action["id"], "cancelled", "Envoi arrêté.")
+                finished = True
+                yield {"type": "error", "error": "Envoi arrêté.", "code": "annule"}
+                return
             self.db.finish_action(action["id"], "done", str(reply.get("provider") or ""))
+            finished = True
             self._persist_assistant(cid, reply)
             yield {"type": "done", "reply": redact_obj(reply)}
         except AgenticError as exc:
-            self.db.finish_action(action["id"], "error", exc.message)
+            status = "cancelled" if exc.code == "annule" else "error"
+            self.db.finish_action(action["id"], status, exc.message)
+            finished = True
             yield {"type": "error", "error": exc.message, "code": exc.code}
+        finally:
+            if not finished:
+                self.db.finish_action(action["id"], "cancelled", "Envoi interrompu.")
 
     def _secrets(self, method: str, route: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         parts = route.split("/")
@@ -585,7 +615,7 @@ class App:
                 )
             return 200, {"ok": True, "provider": provider, "present": True, "verified": True}
         if method == "POST" and action == "probe":
-            return 200, self.probe_provider(provider)
+            return 200, self.probe_provider(provider, str(body.get("key") or ""))
         raise AgenticError("Route inconnue.", code="route", status=404)
 
     def _work_loop(self) -> None:
@@ -652,15 +682,24 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(blob)
 
-    def _send_sse(self, events) -> None:
+    def _send_sse(self, events, request_id: str = "") -> None:
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
-        for event in events:
-            blob = json.dumps(redact_obj(event), ensure_ascii=False)
-            self.wfile.write(f"data: {blob}\n\n".encode("utf-8"))
-            self.wfile.flush()
+        try:
+            for event in events:
+                blob = json.dumps(redact_obj(event), ensure_ascii=False)
+                self.wfile.write(f"data: {blob}\n\n".encode("utf-8"))
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            if request_id:
+                self.server.app._cancelled.add(request_id)
+                close_stream(request_id)
+        finally:
+            close = getattr(events, "close", None)
+            if callable(close):
+                close()
 
     def _handle(self) -> None:
         try:
@@ -670,7 +709,7 @@ class Handler(BaseHTTPRequestHandler):
             body = self._read_body() if self.command in {"POST", "PUT"} else {}
             route = self.path.split("?", 1)[0].rstrip("/") or "/"
             if self.command == "POST" and route == "/v1/chat" and body.get("stream"):
-                self._send_sse(self.server.app.stream_chat(body))
+                self._send_sse(self.server.app.stream_chat(body), str(body.get("request_id") or ""))
                 return
             status, payload = self.server.app.handle(self.command, self.path, body)
             self._send(status, payload)

@@ -100,8 +100,10 @@ class FakeClient:
         self.secrets[provider] = key
         return {"ok": True, "provider": provider, "present": True}
 
-    def secret_probe(self, provider: str) -> dict:
-        if provider not in self.secrets and provider != "local":
+    def secret_probe(self, provider: str, key: str = "") -> dict:
+        if key:
+            self.probed_with = key
+        elif provider not in self.secrets and provider != "local":
             raise WelcomeError("Aucune clé API n'est enregistrée.", code="cle_absente")
         return {"ok": True, "provider": provider, "present": True, "verified": True, "reachable": True}
 
@@ -155,6 +157,13 @@ class ControllerTests(unittest.TestCase):
         self.assertTrue(probed["reachable"])
         self.assertNotIn(SECRET, json.dumps(probed))
         self.assertEqual(self.client.secrets["openai"], SECRET)
+
+    def test_connection_uses_typed_key_without_saving(self) -> None:
+        self.ctl.choose_profile("api")
+        probed = self.ctl.test_connection(SECRET)
+        self.assertTrue(probed["reachable"])
+        self.assertEqual(self.client.probed_with, SECRET)
+        self.assertNotIn("openai", self.client.secrets)
 
     def test_api_requires_key(self) -> None:
         self.ctl.choose_profile("api")

@@ -25,10 +25,29 @@ class Router:
             )
         return list(self.config["roles"][role][profile])
 
+    def _guard_external(self, profile: str, provider: str, payload: dict[str, Any], tried_local: bool) -> None:
+        attachments = payload.get("attachments") or []
+        if (
+            profile == "hybrid"
+            and tried_local
+            and provider != "local"
+            and attachments
+            and not payload.get("allow_external_fallback")
+        ):
+            raise AgenticError(
+                "Le modèle local a échoué. Le fichier joint serait envoyé à "
+                f"{provider}. Autorisez ce repli pour continuer.",
+                code="repli_externe",
+            )
+
     def complete(self, role: str, profile: str, payload: dict[str, Any]) -> dict[str, Any]:
         errors: list[str] = []
         last: AgenticError | None = None
+        tried_local = False
         for provider in self.chain(role, profile):
+            self._guard_external(profile, provider, payload, tried_local)
+            if provider == "local":
+                tried_local = True
             spec = self.config["providers"][provider]
             adapter = get_adapter(str(spec["adapter"]))
             try:
@@ -47,7 +66,11 @@ class Router:
     def stream(self, role: str, profile: str, payload: dict[str, Any]) -> Iterator[tuple[str, Any]]:
         errors: list[str] = []
         last: AgenticError | None = None
+        tried_local = False
         for provider in self.chain(role, profile):
+            self._guard_external(profile, provider, payload, tried_local)
+            if provider == "local":
+                tried_local = True
             spec = self.config["providers"][provider]
             adapter = get_adapter(str(spec["adapter"]))
             yield ("status", {"provider": provider, "label": f"Routage vers {provider}…"})

@@ -16,7 +16,7 @@ require_cmd dpkg-deb find md5sum awk python3
 src="$REPO_ROOT/packaging/agentic-chat"
 name=agentic-chat
 version=$(awk -F': ' '/^Version: / {print $2; exit}' "$src/debian/control")
-if [[ "$version" != "2.4.9" ]]; then
+if [[ "$version" != "2.4.10" ]]; then
   log "version inattendue pour agentic-chat : $version"
   exit 1
 fi

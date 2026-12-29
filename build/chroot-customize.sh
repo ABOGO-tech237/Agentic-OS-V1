@@ -75,7 +75,7 @@ fi
 
 mapfile -t DEB_FILES < <(find "$DEBS" -maxdepth 1 -type f \( \
   -name 'emperor-menu_0.2.0_all.deb' \
-  -o -name 'emperor-config_0.2.0_all.deb' \
+  -o -name 'emperor-config_0.2.1_all.deb' \
   -o -name 'emperor-updater_0.2.0_all.deb' \
   -o -name 'emperor-themes_0.2.1_all.deb' \
   -o -name 'agentic-os-identity_0.2.0_all.deb' \

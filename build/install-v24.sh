@@ -135,6 +135,9 @@ elif command -v apparmor_parser >/dev/null 2>&1 || [[ -x "$ROOTFS/usr/sbin/appar
     log "le profil AppArmor $apparmor_profile existe mais ne compile pas"
     exit 1
   fi
+  # Précompiler le cache pour un chargement rapide au boot. Un échec de cache
+  # n'interrompt pas la construction : le profil texte reste chargeable.
+  chroot "$ROOTFS" apparmor_parser -r -W "/etc/apparmor.d/$apparmor_profile" >/dev/null 2>&1 || true
 else
   log "avertissement : apparmor_parser absent, compilation de $apparmor_profile ignorée"
 fi
