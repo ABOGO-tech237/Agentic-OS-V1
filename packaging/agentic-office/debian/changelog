@@ -1,3 +1,10 @@
+agentic-office (2.5.11) resolute; urgency=medium
+
+  * La précompilation AppArmor écrit le cache dans /var/cache/apparmor
+    sans charger le noyau. L'absence de cache est signalée.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:20:00 +0000
+
 agentic-office (2.5.10) resolute; urgency=medium
 
   * Si notify-send échoue, le panneau est rétabli dès que le fil

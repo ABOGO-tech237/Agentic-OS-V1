@@ -901,5 +901,82 @@ class BlockingReviewTests(unittest.TestCase):
         self.assertTrue(first.strip())
 
 
+class ProviderHostGuardTests(unittest.TestCase):
+    def test_https_required_outside_loopback(self) -> None:
+        from agentic_os.daemon import _allowed_base_url
+
+        self.assertTrue(_allowed_base_url("https://api.example.com/v1"))
+        self.assertTrue(_allowed_base_url("http://127.0.0.1:8080/v1"))
+        self.assertTrue(_allowed_base_url("http://localhost:8080/v1"))
+        self.assertFalse(_allowed_base_url("http://api.example.com/v1"))
+        self.assertFalse(_allowed_base_url("ftp://api.example.com/v1"))
+
+    def test_redirect_is_refused(self) -> None:
+        from agentic_os.http_client import request_json
+
+        class Redirect(BaseHTTPRequestHandler):
+            def log_message(self, fmt: str, *args: object) -> None:
+                return
+
+            def do_GET(self) -> None:  # noqa: N802
+                self.send_response(302)
+                self.send_header("Location", "http://127.0.0.1:9/moved")
+                self.end_headers()
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        host, port = server.server_address[:2]
+        try:
+            with self.assertRaises(AgenticError) as caught:
+                request_json("openai", "GET", f"http://{host}:{port}/v1/models", {}, None)
+            self.assertIn("redirection", caught.exception.message.lower())
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_key_not_reused_when_host_changes(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        env = EnvGuard(
+            AGENTICD_RUNTIME_DIR=str(root / "run"),
+            AGENTICD_DATA_DIR=str(root / "data"),
+            AGENTICD_CONFIG=str(CONFIG),
+            AGENTICD_SECRETS="memory",
+            AGENTICD_SYSTEMD="0",
+            XDG_CONFIG_HOME=str(root / "config"),
+            XDG_RUNTIME_DIR=str(root / "run"),
+        )
+        env.__enter__()
+        try:
+            (root / "run").mkdir()
+            (root / "data").mkdir()
+            (root / "config").mkdir()
+            secrets = MemorySecretStore()
+            app = App(
+                config=load_config(CONFIG),
+                store=Store(root / "data" / "agenticd.sqlite"),
+                secrets_store=secrets,
+                profiles=ProfileManager(
+                    Store(root / "data" / "agenticd.sqlite"),
+                    MemoryServiceController(True),
+                    "api",
+                ),
+            )
+            secrets.set_key("openai", SECRET)
+            app._key_hosts["openai"] = "api.openai.com"
+            with self.assertRaises(AgenticError) as caught:
+                app.set_provider("openai", {"base_url": "https://evil.example/v1"})
+            self.assertEqual(caught.exception.code, "hote")
+            app.config["providers"]["openai"]["base_url"] = "https://evil.example/v1"
+            with self.assertRaises(AgenticError) as probe:
+                app.probe_provider("openai")
+            self.assertEqual(probe.exception.code, "hote")
+            self.assertNotIn(SECRET, str(probe.exception))
+        finally:
+            env.__exit__(None, None, None)
+            tmp.cleanup()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

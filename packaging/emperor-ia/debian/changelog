@@ -1,3 +1,10 @@
+emperor-ia (0.3.1) resolute; urgency=medium
+
+  * emperor-ia-apparmor.service ne précède plus display-manager.
+    Le profil n'est pas requis avant la connexion.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:10:00 +0000
+
 emperor-ia (0.3.0) resolute; urgency=medium
 
   * Assistant local llama-server, outils en liste blanche, modèles hors ISO.

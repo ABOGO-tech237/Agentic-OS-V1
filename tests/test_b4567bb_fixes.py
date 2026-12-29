@@ -281,6 +281,12 @@ class PackagingTests(unittest.TestCase):
                 parser.write_text(
                     "#!/bin/sh\n"
                     "printf '%s\\n' \"$*\" >>\"$AGENTIC_PARSER_LOG\"\n"
+                    "case \" $* \" in\n"
+                    "  *\" -W \"*|*\" --write-cache \"*)\n"
+                    "    mkdir -p \"$AGENTIC_CACHE_ROOT/var/cache/apparmor\"\n"
+                    "    printf 'cache\\n' >\"$AGENTIC_CACHE_ROOT/var/cache/apparmor/stub\"\n"
+                    "    ;;\n"
+                    "esac\n"
                     f"exit {0 if parser_ok else 1}\n",
                     encoding="utf-8",
                 )
@@ -311,6 +317,7 @@ class PackagingTests(unittest.TestCase):
                 env["PATH"] = f"{bindir}:{env.get('PATH', '')}"
                 env["AGENTIC_FAKE_PARSER"] = str(parser)
                 env["AGENTIC_PARSER_LOG"] = str(Path(tmp) / "parser.log")
+                env["AGENTIC_CACHE_ROOT"] = str(root)
                 result = subprocess.run(["bash", str(script)], env=env, text=True, capture_output=True)
                 result.parser_log = Path(tmp).joinpath("parser.log").read_text(encoding="utf-8") if Path(tmp, "parser.log").exists() else ""
                 return result
@@ -318,6 +325,9 @@ class PackagingTests(unittest.TestCase):
         valid = run_case("profile libreoffice-soffice flags=(complain) {}\n", True)
         self.assertEqual(valid.returncode, 0, valid.stdout + valid.stderr)
         self.assertIn("/etc/apparmor.d/libreoffice-soffice.bin", valid.parser_log)
+        self.assertIn("--cache-loc /var/cache/apparmor", valid.parser_log)
+        self.assertIn("-Q", valid.parser_log)
+        self.assertNotIn(" -r ", f" {valid.parser_log} ")
         self.assertNotIn("/etc/apparmor.d/libreoffice-soffice ", valid.parser_log + " ")
 
         invalid = run_case("this is not a profile\n", False)

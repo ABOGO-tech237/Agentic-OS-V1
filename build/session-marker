@@ -69,7 +69,7 @@ dump_session_diag() {
   emit "AGENTIC_OS_SESSION_DIAG journalctl -b -u lightdm"
   timeout 8 journalctl -b -u lightdm --no-pager -n 80 2>&1 | while IFS= read -r line; do
     emit "AGENTIC_OS_SESSION_DIAG $line"
-  done
+  done || true
   for diag in /home/*/.xsession-errors /root/.xsession-errors \
     /var/log/lightdm/lightdm.log /var/log/lightdm/x-0.log \
     /var/log/lightdm/seat0-greeter.log
@@ -78,16 +78,16 @@ dump_session_diag() {
     emit "AGENTIC_OS_SESSION_DIAG file=$diag"
     timeout 3 tail -n 80 "$diag" 2>&1 | while IFS= read -r line; do
       emit "AGENTIC_OS_SESSION_DIAG $line"
-    done
+    done || true
   done
   emit "AGENTIC_OS_SESSION_DIAG systemctl --failed"
   timeout 5 systemctl --failed --no-pager --no-legend 2>&1 | while IFS= read -r line; do
     emit "AGENTIC_OS_SESSION_DIAG $line"
-  done
+  done || true
   emit "AGENTIC_OS_SESSION_DIAG agentic-office-apparmor"
   timeout 5 systemctl status agentic-office-apparmor.service --no-pager -l 2>&1 | while IFS= read -r line; do
     emit "AGENTIC_OS_SESSION_DIAG $line"
-  done
+  done || true
   emit "AGENTIC_OS_SESSION_DIAG_END"
 }
 

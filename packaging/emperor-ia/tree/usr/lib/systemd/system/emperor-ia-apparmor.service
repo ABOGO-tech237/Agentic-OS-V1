@@ -1,7 +1,6 @@
 [Unit]
 Description=Profils AppArmor de l'assistant Emperor
-After=apparmor.service sysinit.target
-Before=display-manager.service systemd-user-sessions.service
+After=apparmor.service
 
 [Service]
 Type=oneshot

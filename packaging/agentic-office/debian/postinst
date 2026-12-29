@@ -57,7 +57,13 @@ if [ "$1" = "configure" ]; then
       if ! "$parser" -Q "$profile" >/dev/null 2>&1; then
         echo "agentic-office: le profil $(basename "$profile") ne compile pas" >&2
       fi
-      "$parser" -r -W "$profile" >/dev/null 2>&1 || true
+      mkdir -p /var/cache/apparmor
+      if ! "$parser" -Q -W --cache-loc /var/cache/apparmor "$profile"; then
+        echo "agentic-office: précompilation du cache AppArmor refusée" >&2
+      fi
+      if ! find /var/cache/apparmor -type f -print -quit | grep -q .; then
+        echo "agentic-office: le cache AppArmor n'a pas été écrit" >&2
+      fi
     fi
   fi
   if [ -d /etc/systemd/system/multi-user.target.wants ] \
