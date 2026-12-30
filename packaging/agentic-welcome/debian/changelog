@@ -1,4 +1,10 @@
-agentic-welcome (2.6.9) resolute; urgency=medium
+agentic-welcome (2.6.10) resolute; urgency=medium
+
+  * L'accueil rouvert lit la clé déjà enregistrée. Le résultat
+    d'un 401 revient à l'interface sans attendre le chien de garde.
+    L'accueil attend la fermeture d'une modale avant de s'afficher.
+
+
 
   * Un changement d'hôte demande confirmation dès qu'une clé est
     enregistrée, y compris si le catalogue est indisponible.

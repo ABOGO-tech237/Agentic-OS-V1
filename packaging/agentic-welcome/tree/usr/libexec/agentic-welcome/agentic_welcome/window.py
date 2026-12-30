@@ -340,6 +340,8 @@ class WelcomeWindow(Adw.ApplicationWindow):
         self.page = name
         self.stack.set_visible_child_name(name)
         self._sync_steps()
+        if name == "api":
+            self.controller.refresh_secret()
         if name == "fin":
             profile = PROFILE_LABELS.get(self.controller.profile, self.controller.profile)
             self.summary.set_text(f"Profil retenu : {profile}.")
@@ -554,6 +556,8 @@ class WelcomeWindow(Adw.ApplicationWindow):
             if self._center_tries < 5 and not self._center_retry_pending:
                 self._center_retry_pending = True
                 GLib.timeout_add(150, self._center_retry)
+            else:
+                self._center_done = True
             return
 
     def _center_retry(self) -> bool:
@@ -578,7 +582,11 @@ class WelcomeWindow(Adw.ApplicationWindow):
         self.key_entry.grab_focus()
 
     def _publish_test(self, status: str, error: str, token: int) -> None:
-        GLib.idle_add(self._after_test, status, error, token)
+        def deliver() -> bool:
+            self._after_test(status, error, token)
+            return False
+
+        GLib.idle_add(deliver)
 
     def _on_test(self, _btn: Gtk.Button) -> None:
         if self._testing:

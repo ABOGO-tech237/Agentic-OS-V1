@@ -44,12 +44,25 @@ class WelcomeApplication(Adw.Application):
             return
         if self.window is None:
             self.window = WelcomeWindow(self, self.controller)
-        # present() passe au premier plan. Une boîte modale déjà ouverte
-        # doit rester devant : on affiche alors sans voler le focus.
+        # Une boîte modale déjà ouverte garde le focus. Un seul délai
+        # de 400 ms attend sa fermeture avant d'afficher l'accueil.
         if self._autostart and modal_dialog_open():
-            self.window.set_visible(True)
+            if not getattr(self, "_modal_wait", False):
+                self._modal_wait = True
+                from gi.repository import GLib
+
+                GLib.timeout_add(400, self._present_after_modal)
             return
         self.window.present()
+
+    def _present_after_modal(self) -> bool:
+        self._modal_wait = False
+        if self.window is None:
+            return False
+        if modal_dialog_open():
+            return False
+        self.window.present()
+        return False
 
     def do_command_line(self, command_line: Gio.ApplicationCommandLine) -> int:  # noqa: N802
         options = command_line.get_options_dict()

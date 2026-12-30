@@ -34,7 +34,8 @@ wait_emperor_apparmor || true
 
 if [[ "${EMPEROR_IA_CONFINED:-}" != "1" ]] && command -v aa-exec >/dev/null 2>&1; then
   if aa-status --enabled >/dev/null 2>&1; then
-    if aa-exec -p emperor-ia -- /usr/bin/true >/dev/null 2>&1; then
+    if aa-exec -p emperor-ia -- /usr/bin/true >/dev/null 2>&1 \
+      && grep -qx 'emperor-ia (enforce)' /run/emperor-ia/apparmor.state 2>/dev/null; then
       export EMPEROR_IA_CONFINED=1
       exec aa-exec -p emperor-ia -- "$PY" -I "$APP" "$@"
     fi

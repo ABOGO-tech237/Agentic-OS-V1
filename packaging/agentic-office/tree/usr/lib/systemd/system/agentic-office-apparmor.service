@@ -1,11 +1,10 @@
 [Unit]
 Description=Profil AppArmor LibreOffice Agentic OS
-After=apparmor.service sysinit.target
-Before=systemd-user-sessions.service
+After=apparmor.service
 
 [Service]
 Type=oneshot
-TimeoutStartSec=30s
+TimeoutStartSec=300
 ExecStart=-/usr/libexec/agentic-office/load-apparmor
 RemainAfterExit=yes
 

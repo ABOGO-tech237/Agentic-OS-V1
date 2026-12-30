@@ -392,7 +392,7 @@ class MockHttpOfficeTests(unittest.TestCase):
 
 class PackageTests(unittest.TestCase):
     def test_built_oxt_if_present(self) -> None:
-        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.5.15_all.deb"
+        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.5.16_all.deb"
         if not oxt.is_file():
             self.skipTest("paquet non construit")
         # Contrôle effectué par le selftest shell ; ici on relit l'oxt du stage si besoin.
@@ -497,9 +497,9 @@ class SidebarAndBridgeTests(unittest.TestCase):
         unit = (
             REPO / "packaging/agentic-office/tree/usr/lib/systemd/system/agentic-office-apparmor.service"
         ).read_text(encoding="utf-8")
-        self.assertIn("After=apparmor.service sysinit.target", unit)
-        self.assertIn("Before=systemd-user-sessions.service", unit)
-        self.assertIn("TimeoutStartSec=30s", unit)
+        self.assertIn("After=apparmor.service", unit)
+        self.assertNotIn("Before=systemd-user-sessions.service", unit)
+        self.assertIn("TimeoutStartSec=300", unit)
         self.assertIn("ExecStart=-/usr/libexec/agentic-office/load-apparmor", unit)
         self.assertNotIn("display-manager.service", unit)
         postinst = (REPO / "packaging/agentic-office/debian/postinst").read_text(encoding="utf-8")

@@ -27,6 +27,12 @@ from .errors import AgenticError
 from .paths import data_dir, db_path, port_path, socket_path, token_path
 from .profiles import ProfileManager, open_controller
 from .http_client import cancel_stream, request_json
+from .key_bindings import (
+    binding_for,
+    endpoint_of,
+    forget_binding,
+    remember_binding,
+)
 from .redact import redact_obj, redact_text
 from .router import Router
 from .secrets import SecretStore, open_store, require_key, status_payload
@@ -349,18 +355,17 @@ class App:
                 )
             overlay_spec["base_url"] = base_url.rstrip("/")
             new_host = _url_host(base_url)
-            bound = self._key_hosts.get(provider, "")
-            has_key = False
-            try:
-                has_key = self.secrets.has_key(provider)
-            except AgenticError:
-                has_key = False
-            if has_key and new_host and (not bound or bound != new_host):
+            has_key = self.secrets.has_key(provider)
+            spec_now = self.config["providers"].get(provider) or {}
+            bound = binding_for(provider, spec_now, has_key)
+            bound_host = str((bound or {}).get("host") or "")
+            if has_key and new_host and (not bound_host or bound_host != new_host):
                 if not body.get("confirm_host_change"):
                     raise AgenticError(
                         "L'hôte du fournisseur a changé. Confirmez avant de réutiliser la clé.",
                         code="hote",
                     )
+                remember_binding(provider, base_url)
                 self._key_hosts[provider] = new_host
         if not overlay_spec:
             raise AgenticError(
@@ -382,13 +387,11 @@ class App:
             require_key(self.secrets, provider)
         key = ephemeral or None
         host = _url_host(str(spec.get("base_url") or ""))
-        stored_host = self._key_hosts.get(provider, "")
         has_stored = False
         if not key:
-            try:
-                has_stored = self.secrets.has_key(provider)
-            except AgenticError:
-                has_stored = False
+            has_stored = self.secrets.has_key(provider)
+        bound = binding_for(provider, spec, has_stored) if has_stored else None
+        stored_host = str((bound or {}).get("host") or self._key_hosts.get(provider, ""))
         if has_stored and (not stored_host or not host or stored_host != host):
             raise AgenticError(
                 "L'hôte du fournisseur a changé. La clé du trousseau n'est pas réutilisée sans confirmation.",
@@ -677,17 +680,25 @@ class App:
             key = str(body.get("key") or "")
             self.secrets.set_key(provider, key)
             spec = self.config["providers"].get(provider) or {}
-            self._key_hosts[provider] = _url_host(str(spec.get("base_url") or ""))
+            base = str(spec.get("base_url") or "")
+            remembered = remember_binding(provider, base) if base else {}
+            self._key_hosts[provider] = str(remembered.get("host") or _url_host(base))
             return 200, {"ok": True, **status_payload(self.secrets, provider)}
         if method == "DELETE" and not action:
             deleted = self.secrets.delete_key(provider)
             self._key_hosts.pop(provider, None)
+            forget_binding(provider)
             return 200, {"ok": True, "provider": provider, "deleted": deleted}
         if method == "GET" and action in {"", "status"}:
             payload = status_payload(self.secrets, provider)
-            host = self._key_hosts.get(provider, "")
+            spec = self.config["providers"].get(provider) or {}
+            bound = binding_for(provider, spec, bool(payload.get("present")))
+            host = str((bound or {}).get("host") or "")
             payload["key_host"] = host
             payload["key_host_known"] = bool(host)
+            if bound:
+                payload["key_port"] = int(bound.get("port") or 0)
+                payload["key_scheme"] = str(bound.get("scheme") or "")
             return 200, {"ok": True, **payload}
         if method == "POST" and action == "verify":
             present = self.secrets.has_key(provider)

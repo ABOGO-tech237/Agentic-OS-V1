@@ -149,6 +149,58 @@ def check_api_key(port: int) -> list[str]:
     return lines
 
 
+def check_cancel_releases_slot(port: int, key: str, log_path: Path) -> float:
+    """Annule un prompt long encore en cours et exige slot release en moins de 5 s."""
+    import socket
+
+    prompt = ("mot " * 1800).strip()
+    payload = json.dumps(
+        {
+            "model": "emperor-ia",
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0,
+            "max_tokens": 8,
+            "stream": True,
+        }
+    ).encode("utf-8")
+    before = log_path.read_text(encoding="utf-8", errors="replace")
+    sock = socket.create_connection(("127.0.0.1", port), timeout=10)
+    sock.sendall(
+        (
+            "POST /v1/chat/completions HTTP/1.1\r\n"
+            "Host: 127.0.0.1\r\n"
+            f"Authorization: Bearer {key}\r\n"
+            "Content-Type: application/json\r\n"
+            f"Content-Length: {len(payload)}\r\n"
+            "Connection: close\r\n\r\n"
+        ).encode("utf-8")
+        + payload
+    )
+    deadline = time.monotonic() + 30
+    started_prompt = False
+    while time.monotonic() < deadline:
+        text = log_path.read_text(encoding="utf-8", errors="replace")
+        if "new prompt" in text[len(before) :]:
+            started_prompt = True
+            break
+        time.sleep(0.05)
+    if not started_prompt:
+        sock.close()
+        raise SystemExit("le prompt long n'a pas démarré avant l'annulation")
+    time.sleep(0.4)
+    sock.shutdown(socket.SHUT_RDWR)
+    sock.close()
+    started = time.perf_counter()
+    while time.perf_counter() - started < 5:
+        text = log_path.read_text(encoding="utf-8", errors="replace")[len(before) :]
+        if "cancel task" in text and "slot" in text and "release:" in text.split("cancel task", 1)[-1]:
+            elapsed = time.perf_counter() - started
+            print(f"cancel_release={elapsed:.3f}s")
+            return elapsed
+        time.sleep(0.05)
+    raise SystemExit("slot non libéré moins de 5 s après l'annulation")
+
+
 def stream_bench(port: int, key: str) -> dict[str, float]:
     payload = {
         "model": "emperor-ia",
@@ -231,9 +283,9 @@ def run_model(
     log_path = results / f"llama-{spec['id']}.log"
     env = os.environ.copy()
     env["EMPEROR_IA_MODEL"] = spec["path"]
-    log_handle = log_path.open("w", encoding="utf-8")
+    log_handle = log_path.open("w", encoding="utf-8", buffering=1)
     proc = subprocess.Popen(
-        ["/usr/libexec/emperor-ia/start-server"],
+        ["stdbuf", "-oL", "-eL", "/usr/libexec/emperor-ia/start-server"],
         env=env,
         stdout=log_handle,
         stderr=subprocess.STDOUT,
@@ -247,6 +299,7 @@ def run_model(
         check_slots_disabled(port)
         check_api_key(port)
         metrics = stream_bench(port, api_key())
+        metrics["cancel_release"] = check_cancel_releases_slot(port, api_key(), log_path)
         current = max(peak[0], status_kb(proc.pid, "VmRSS:"), status_kb(proc.pid, "VmHWM:"))
         peak[0] = current
         metrics["rss_kib"] = float(current)

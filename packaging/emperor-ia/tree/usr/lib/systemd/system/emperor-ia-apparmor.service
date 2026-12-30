@@ -1,12 +1,12 @@
 [Unit]
 Description=Profils AppArmor de l'assistant Emperor
-After=apparmor.service sysinit.target
-Before=systemd-user-sessions.service
+After=apparmor.service
 
 [Service]
 Type=oneshot
-TimeoutStartSec=30s
+TimeoutStartSec=120
 ExecStart=/usr/libexec/emperor-ia/load-apparmor
+ExecStop=/bin/rm -f /run/emperor-ia/apparmor.state
 RemainAfterExit=yes
 
 [Install]

@@ -1,3 +1,14 @@
+agentic-office (2.5.16) resolute; urgency=medium
+
+  * Le cache AppArmor LibreOffice est précompilé avec
+    /etc/apparmor.d/abi/4.0, le fichier de fonctionnalités
+    livré par Ubuntu 26.04.
+  * Le service AppArmor Office ne retarde plus la connexion.
+    Son délai de démarrage est de 300 s. Le lanceur attend
+    le profil jusqu'à 120 s.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 01:20:00 +0000
+
 agentic-office (2.5.15) resolute; urgency=medium
 
   * Le service AppArmor LibreOffice a un délai de démarrage de 30 s.

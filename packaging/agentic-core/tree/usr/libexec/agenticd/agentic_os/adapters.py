@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from .errors import AgenticError, missing_key_error
-from .http_client import request_json, request_sse
+from .http_client import request_json, request_sse, stream_cancelled
+from .key_bindings import verify_key_binding
 from .secrets import SecretStore
 
 
@@ -97,6 +98,7 @@ def _auth_optional(spec: dict[str, Any]) -> bool:
 def _api_key(provider: str, spec: dict[str, Any], store: SecretStore) -> str | None:
     key = store.get_key(provider)
     if key:
+        verify_key_binding(provider, spec, store)
         return key
     if _auth_optional(spec):
         return None
@@ -173,7 +175,9 @@ class ChatCompletionsAdapter(Adapter):
                 yielded = True
                 yield str(piece)
         should_stop = payload.get("_should_stop")
-        if not yielded and not (callable(should_stop) and should_stop()):
+        request_id = str(payload.get("request_id") or "")
+        cancelled = stream_cancelled(request_id) or (callable(should_stop) and should_stop())
+        if not yielded and not cancelled:
             result = self.complete(provider, spec, payload, store)
             text = str(result.get("content") or "")
             if text:
@@ -292,6 +296,16 @@ def local_key_path() -> Path:
     return Path.home() / ".local/share/emperor-ia/api-key"
 
 
+def apparmor_confinement_ready() -> bool:
+    state = Path(os.environ.get("AGENTIC_APPARMOR_STATE") or "/run/emperor-ia/apparmor.state")
+    try:
+        text = state.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    lines = {line.strip() for line in text.splitlines()}
+    return "/usr/bin/llama-server (enforce)" in lines and "emperor-ia (enforce)" in lines
+
+
 def local_server_started(base_url: str) -> bool:
     """Vrai si le serveur local répond. Un refus de connexion veut dire arrêté."""
     import urllib.error
@@ -312,6 +326,12 @@ def local_server_started(base_url: str) -> bool:
 
 
 def require_local_server(base_url: str) -> None:
+    if not apparmor_confinement_ready():
+        raise AgenticError(
+            "Confinement AppArmor indisponible : le modèle local ne peut pas démarrer.",
+            code="local",
+            status=503,
+        )
     if not local_server_started(base_url):
         raise AgenticError(
             "Le modèle local n'est pas démarré.",
@@ -412,7 +432,9 @@ class LocalLlamaAdapter(Adapter):
                 yielded = True
                 yield str(piece)
         should_stop = payload.get("_should_stop")
-        if not yielded and not (callable(should_stop) and should_stop()):
+        request_id = str(payload.get("request_id") or "")
+        cancelled = stream_cancelled(request_id) or (callable(should_stop) and should_stop())
+        if not yielded and not cancelled:
             result = self.complete(provider, spec, payload, store)
             text = str(result.get("content") or "")
             if text:

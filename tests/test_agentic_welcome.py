@@ -395,6 +395,47 @@ class HeadlessUiTests(unittest.TestCase):
         self.assertEqual(win.page, "fin")
         win.destroy()
 
+    def test_refused_key_reaches_ui_under_one_second(self) -> None:
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            gi.require_version("Adw", "1")
+            gi.require_version("Gdk", "4.0")
+            from gi.repository import Adw, Gdk, GLib, Gtk
+        except (ImportError, ValueError):
+            self.skipTest("GTK4 / Libadwaita indisponibles")
+        if not Gtk.init_check() or Gdk.Display.get_default() is None:
+            self.skipTest("affichage GTK indisponible")
+        Adw.init()
+        from agentic_welcome.theme import apply_braise
+        from agentic_welcome.window import WelcomeWindow
+
+        apply_braise()
+        app = Adw.Application(application_id="org.agentic.Welcome.AuthTest")
+        app.register(None)
+        client = FakeClient()
+        ctl = WelcomeController(client)
+        ctl.choose_profile("api")
+
+        def probe(provider: str, key: str = "") -> dict:
+            raise WelcomeError("Authentification refusée.", code="auth")
+
+        client.secret_probe = probe  # type: ignore[method-assign]
+        win = WelcomeWindow(app, ctl)
+        win.key_entry.set_text("sk-test")
+        started = time.monotonic()
+        win._on_test(win.test_btn)
+        deadline = started + 1.0
+        while time.monotonic() < deadline and "401" not in (win.status.get_text() or ""):
+            while GLib.MainContext.default().pending():
+                GLib.MainContext.default().iteration(False)
+            time.sleep(0.01)
+        elapsed = time.monotonic() - started
+        self.assertIn("401", win.status.get_text())
+        self.assertLess(elapsed, 1.0)
+        win.destroy()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

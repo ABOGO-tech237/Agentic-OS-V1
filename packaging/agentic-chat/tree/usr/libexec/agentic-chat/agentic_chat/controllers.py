@@ -183,6 +183,8 @@ class ConversationController:
 
     def cancel_send(self) -> None:
         self.cancelled = True
+        self._pending_request_id = ""
+        self._pending_prompt = ""
         cancel = getattr(self.client, "cancel_stream", None)
         if callable(cancel):
             cancel()

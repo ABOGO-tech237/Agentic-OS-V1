@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.3.5"
+VERSION = "0.3.6"
 SEVEN_GIB_KIB = 7 * 1024 * 1024
 OFFLINE_MSG = (
     "Hors ligne : le modèle n'a pas pu être téléchargé. "

@@ -16,7 +16,7 @@ require_cmd dpkg-deb find md5sum awk python3
 src="$REPO_ROOT/packaging/agentic-core"
 name=agentic-core
 version=$(awk -F': ' '/^Version: / {print $2; exit}' "$src/debian/control")
-if [[ "$version" != "2.3.14" ]]; then
+if [[ "$version" != "2.3.15" ]]; then
   log "version inattendue pour agentic-core : $version"
   exit 1
 fi

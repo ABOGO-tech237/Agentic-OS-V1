@@ -493,7 +493,9 @@ def convert_legacy(panel: Panel, plugin_id: str) -> bool:
         return False
     leftover = directory / "emperor-ia.desktop"
     if leftover.is_file() and "emperor-ia.desktop" not in replaced:
-        leftover.unlink()
+        backup = directory / "backup"
+        backup.mkdir(parents=True, exist_ok=True)
+        leftover.replace(backup / "emperor-ia.desktop")
     return True
 
 

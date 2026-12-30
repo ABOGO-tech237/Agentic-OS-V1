@@ -18,7 +18,7 @@ if [ "$1" = "configure" ]; then
         # dans un chroot sans securityfs : le service de boot le refait.
         "$parser" -QTK "$profile"
         features=""
-        for candidate in /etc/apparmor/features /etc/apparmor.d/features /var/lib/apparmor/features; do
+        for candidate in /etc/apparmor.d/abi/4.0 /etc/apparmor/features /etc/apparmor.d/features /var/lib/apparmor/features; do
           if [ -f "$candidate" ]; then
             features=$candidate
             break

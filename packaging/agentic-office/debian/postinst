@@ -58,7 +58,7 @@ if [ "$1" = "configure" ]; then
         echo "agentic-office: le profil $(basename "$profile") ne compile pas" >&2
       fi
       features=""
-      for candidate in /etc/apparmor/features /etc/apparmor.d/features /var/lib/apparmor/features; do
+      for candidate in /etc/apparmor.d/abi/4.0 /etc/apparmor/features /etc/apparmor.d/features /var/lib/apparmor/features; do
         if [ -f "$candidate" ]; then
           features=$candidate
           break

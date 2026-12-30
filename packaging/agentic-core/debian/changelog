@@ -1,4 +1,11 @@
-agentic-core (2.3.14) resolute; urgency=medium
+agentic-core (2.3.15) resolute; urgency=medium
+
+  * La liaison hôte, port et schéma d'une clé est conservée
+    sans la clé. Un envoi vérifie cette liaison, y compris
+    après un overlay. Après une annulation, le flux ne retombe
+    pas sur une réponse complète.
+
+
 
   * Si plugin-ids contient une entrée non numérique, le dock
     n'écrit rien et sort avec le code 1.
@@ -11,8 +18,8 @@ agentic-core (2.3.14) resolute; urgency=medium
     comme annulée. Le même request_id dans une autre conversation
     enregistre le message.
   * agentic-dock n'accepte plus --force. Après conversion de
-    l'ancien assistant, emperor-ia.desktop est retiré de
-    launcher-17.
+    l'ancien assistant, emperor-ia.desktop est rangé dans
+    launcher-17/backup.
   * Si le serveur local est arrêté, le chat indique que le
     modèle local n'est pas démarré.
 

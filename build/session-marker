@@ -107,6 +107,22 @@ dump_session_diag() {
   timeout 5 systemctl status agentic-office-apparmor.service --no-pager -l 2>&1 | while IFS= read -r line; do
     emit "AGENTIC_OS_SESSION_DIAG $line"
   done || true
+  emit "AGENTIC_OS_SESSION_DIAG journalctl -b -u agentic-office-apparmor"
+  timeout 8 journalctl -b -u agentic-office-apparmor.service --no-pager -n 40 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done || true
+  emit "AGENTIC_OS_SESSION_DIAG emperor-ia-apparmor"
+  timeout 5 systemctl status emperor-ia-apparmor.service --no-pager -l 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done || true
+  emit "AGENTIC_OS_SESSION_DIAG journalctl -b -u emperor-ia-apparmor"
+  timeout 8 journalctl -b -u emperor-ia-apparmor.service --no-pager -n 40 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done || true
+  emit "AGENTIC_OS_SESSION_DIAG systemd-analyze blame"
+  timeout 8 systemd-analyze blame --no-pager 2>&1 | head -n 30 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done || true
   emit "AGENTIC_OS_SESSION_DIAG_END"
 }
 
@@ -281,7 +297,9 @@ PY
     || ! grep -q 'systemctl --failed' "$0" \
     || ! grep -q 'systemctl --user' "$0" \
     || ! grep -q "xfce|lightdm|Xorg" "$0" \
-    || ! grep -q 'agentic-office-apparmor.service' "$0"; then
+    || ! grep -q 'agentic-office-apparmor.service' "$0" \
+    || ! grep -q 'emperor-ia-apparmor.service' "$0" \
+    || ! grep -q 'systemd-analyze blame' "$0"; then
     echo "journal de session absent du marqueur" >&2
     exit 1
   fi
@@ -325,6 +343,7 @@ while [ "$waited" -lt "$limit" ]; do
     journal_unit=$(systemctl is-active agentic-os-autostart-journal.service 2>/dev/null || true)
     emit "AGENTIC_OS_JOURNAL_UNIT=${journal_unit:-inactive}"
     run_probes
+    dump_session_diag
     release_assistant
     emit "AGENTIC_OS_SESSION_MARKER"
     # Le harnais capture 20 s après SESSION_MARKER.

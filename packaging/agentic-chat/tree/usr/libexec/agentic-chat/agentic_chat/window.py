@@ -50,6 +50,7 @@ class ChatWindow(Adw.ApplicationWindow):
         self.connect("close-request", self._on_close)
         self.connect("map", self._on_map)
         self._centered = False
+        self._center_tries = 0
         self.set_opacity(0)
 
         toolbar = Adw.ToolbarView()
@@ -644,21 +645,45 @@ class ChatWindow(Adw.ApplicationWindow):
         env["LANGUAGE"] = ""
         return env
 
+    def _reveal(self) -> None:
+        self.set_opacity(1)
+
     def _on_map(self, *_args: object) -> None:
         if self._centered:
             return
         self._centered = True
+        GLib.timeout_add(1000, self._reveal_deadline)
         GLib.idle_add(self._center_on_workarea)
+
+    def _reveal_deadline(self) -> bool:
+        self._reveal()
+        return False
+
+    def _screen_area(self) -> tuple[int, int, int, int] | None:
+        try:
+            display = self.get_display()
+            monitor = display.get_primary_monitor() if display is not None else None
+            if monitor is None and display is not None and display.get_monitors().get_n_items() > 0:
+                monitor = display.get_monitors().get_item(0)
+            if monitor is None:
+                return None
+            geo = monitor.get_geometry()
+            return int(geo.x), int(geo.y), int(geo.width), int(geo.height)
+        except Exception:  # noqa: BLE001
+            return None
 
     def _center_on_workarea(self) -> bool:
         """Centre la fenêtre sur la zone de travail, hors barre du haut."""
         try:
             import subprocess
 
+            if self._center_tries >= 5:
+                return False
+            self._center_tries += 1
             wid = self._chat_window_id()
             if not wid:
-                self._centered = False
-                GLib.timeout_add(150, self._center_on_workarea)
+                if self._center_tries < 5:
+                    GLib.timeout_add(150, self._center_on_workarea)
                 return False
             env = self._c_env()
             area = subprocess.run(
@@ -675,7 +700,10 @@ class ChatWindow(Adw.ApplicationWindow):
                 if part.lstrip("-").isdigit()
             ]
             if len(nums) < 4:
-                return False
+                fallback = self._screen_area()
+                if fallback is None:
+                    return False
+                nums = list(fallback)
             wa_x, wa_y, wa_w, wa_h = nums[0], nums[1], nums[2], nums[3]
             geo = subprocess.run(
                 ["xdotool", "getwindowgeometry", "--shell", wid],
@@ -693,8 +721,8 @@ class ChatWindow(Adw.ApplicationWindow):
             width = int(placed.get("WIDTH") or self.get_width() or 0)
             height = int(placed.get("HEIGHT") or self.get_height() or 0)
             if width < 2 or height < 2:
-                self._centered = False
-                GLib.timeout_add(150, self._center_on_workarea)
+                if self._center_tries < 5:
+                    GLib.timeout_add(150, self._center_on_workarea)
                 return False
             frame = subprocess.run(
                 ["xprop", "-id", wid, "_NET_FRAME_EXTENTS"],
@@ -723,10 +751,10 @@ class ChatWindow(Adw.ApplicationWindow):
                 timeout=2,
                 env=env,
             )
-            self.set_opacity(1)
         except Exception as exc:  # noqa: BLE001
             print(f"agentic-chat: centrage impossible ({exc})", file=sys.stderr)
-            self.set_opacity(1)
+        finally:
+            self._reveal()
         return False
 
     def _window_geometry(self) -> tuple[int, int, int, int] | None:

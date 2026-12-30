@@ -69,6 +69,14 @@ class WelcomeController:
         self.finished = False
         self.secret_present = False
         self.host_confirmed = False
+        self.refresh_secret()
+
+    def refresh_secret(self) -> None:
+        try:
+            status = self.client.secret_status(self.provider)
+        except Exception:  # noqa: BLE001
+            return
+        self.secret_present = bool(status.get("present"))
 
     def provider_label(self) -> str:
         """Nom affiché du fournisseur (jamais son identifiant interne)."""

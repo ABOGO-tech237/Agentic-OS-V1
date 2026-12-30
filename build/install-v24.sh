@@ -139,6 +139,7 @@ elif command -v apparmor_parser >/dev/null 2>&1 || [[ -x "$ROOTFS/usr/sbin/appar
   # qui ne correspond pas au noyau cible serait rejeté au boot.
   features=""
   for candidate in \
+    etc/apparmor.d/abi/4.0 \
     etc/apparmor/features \
     etc/apparmor.d/features \
     var/lib/apparmor/features

@@ -1,4 +1,9 @@
-agentic-chat (2.4.14) resolute; urgency=medium
+agentic-chat (2.4.15) resolute; urgency=medium
+
+  * La fenêtre Chat redevient visible même si le centrage échoue.
+    Après Arrêter, un nouvel envoi utilise un nouvel identifiant.
+
+
 
   * Un document ODT ou DOCX est refusé s'il contient trop
     d'entrées ou si une entrée dépasse le taux de compression.

@@ -1,8 +1,9 @@
 #!/bin/sh
-# Attend au plus 20 s que le profil LibreOffice soit chargé. GNU GPL v3.
-# Ne bloque jamais le lancement et n'affiche rien.
-limit=${AGENTIC_APPARMOR_WAIT_SEC:-20}
+# Attend au plus 120 s que le profil LibreOffice soit chargé. GNU GPL v3.
+# N'empêche pas le lancement si le profil n'est pas encore prêt.
+limit=${AGENTIC_APPARMOR_WAIT_SEC:-120}
 profiles=${AGENTIC_APPARMOR_PROFILES:-/sys/kernel/security/apparmor/profiles}
+announced=0
 i=0
 while [ "$i" -lt "$limit" ]; do
   if [ -r "$profiles" ] && grep -q 'libreoffice-soffice' "$profiles" 2>/dev/null; then
@@ -11,6 +12,10 @@ while [ "$i" -lt "$limit" ]; do
   sub=$(LC_ALL=C LANGUAGE='' systemctl show -p SubState --value agentic-office-apparmor.service 2>/dev/null || true)
   if [ "$sub" = "exited" ]; then
     exit 0
+  fi
+  if [ "$announced" -eq 0 ]; then
+    echo "Préparation de la sécurité d'Office…" >&2
+    announced=1
   fi
   i=$((i + 1))
   if [ -n "${AGENTIC_APPARMOR_FAKE_CLOCK:-}" ]; then

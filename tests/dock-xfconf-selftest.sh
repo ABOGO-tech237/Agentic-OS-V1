@@ -380,6 +380,10 @@ if [[ -f "$PANEL/launcher-17/emperor-ia.desktop" ]]; then
   echo "emperor-ia.desktop est resté dans launcher-17 après la conversion" >&2
   exit 1
 fi
+if [[ ! -f "$PANEL/launcher-17/backup/emperor-ia.desktop" ]]; then
+  echo "emperor-ia.desktop n'a pas été rangé dans la sauvegarde du lanceur" >&2
+  exit 1
+fi
 test -f "$PANEL/launcher-17/agentic-chat.desktop"
 
 # 5. v0.3.0, ancien assistant retiré : Chat ne revient pas.

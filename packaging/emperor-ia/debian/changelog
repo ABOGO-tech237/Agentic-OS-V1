@@ -1,3 +1,15 @@
+emperor-ia (0.3.6) resolute; urgency=medium
+
+  * Le cache AppArmor est précompilé avec
+    /etc/apparmor.d/abi/4.0.
+  * Le service AppArmor ne retarde plus la connexion et dispose
+    de 120 s. L'état publié est retiré au chargement, en cas
+    d'erreur et à l'arrêt.
+  * llama-server utilise --batch-size 16 et --ubatch-size 16
+    pour que l'annulation d'un prompt long libère le slot.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 01:20:00 +0000
+
 emperor-ia (0.3.5) resolute; urgency=medium
 
   * Le service système publie /run/emperor-ia/apparmor.state.

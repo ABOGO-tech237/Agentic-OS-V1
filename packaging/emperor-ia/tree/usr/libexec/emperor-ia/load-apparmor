@@ -3,6 +3,9 @@
 # utilisateur. Le postinst du chroot ne peut pas charger les profils :
 # securityfs n'y est pas monté.
 set -e
+state=${AGENTIC_APPARMOR_STATE:-/run/emperor-ia/apparmor.state}
+rm -f "$state"
+trap 'rm -f "$state"' EXIT
 if [ "${AGENTIC_APPARMOR_SKIP_PARSER:-}" != 1 ]; then
   parser=""
   if [ -x /usr/sbin/apparmor_parser ]; then
@@ -17,7 +20,6 @@ if [ "${AGENTIC_APPARMOR_SKIP_PARSER:-}" != 1 ]; then
 fi
 
 profiles=${AGENTIC_APPARMOR_PROFILES:-/sys/kernel/security/apparmor/profiles}
-state=${AGENTIC_APPARMOR_STATE:-/run/emperor-ia/apparmor.state}
 if [ ! -r "$profiles" ]; then
   echo "emperor-ia: profils AppArmor illisibles après chargement" >&2
   exit 1
@@ -40,6 +42,7 @@ mkdir -p "$dir"
 tmp=$(mktemp "$dir/apparmor.state.XXXXXX")
 printf '%s\n%s\n' "$llama" "$assistant" > "$tmp"
 chmod 0644 "$tmp"
-chown 0:0 "$tmp" 2>/dev/null || true
+chown 0:0 "$tmp"
 mv -f "$tmp" "$state"
 chmod 0644 "$state"
+trap - EXIT

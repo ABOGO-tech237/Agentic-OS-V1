@@ -32,6 +32,7 @@ from agentic_os.secrets import LibsecretStore, MemorySecretStore  # noqa: E402
 from agentic_os.store import Store  # noqa: E402
 
 SECRET = "unit-test-secret-value-xyz"
+os.environ["AGENTICD_KEY_BINDINGS"] = str(Path(tempfile.mkdtemp()) / "key-bindings.json")
 
 
 class MockHandler(BaseHTTPRequestHandler):
@@ -267,6 +268,11 @@ class ProfileAndStoreTests(unittest.TestCase):
 
 class RouterTests(unittest.TestCase):
     def setUp(self) -> None:
+        self._apparmor = tempfile.NamedTemporaryFile("w", delete=False)
+        self._apparmor.write("/usr/bin/llama-server (enforce)\nemperor-ia (enforce)\n")
+        self._apparmor.close()
+        os.environ["AGENTIC_APPARMOR_STATE"] = self._apparmor.name
+        Path(os.environ["AGENTICD_KEY_BINDINGS"]).unlink(missing_ok=True)
         self.store = MemorySecretStore()
         self.store.set_key("openai", SECRET)
         self.store.set_key("anthropic", SECRET)
@@ -277,6 +283,9 @@ class RouterTests(unittest.TestCase):
         for server in self.mocks:
             server.shutdown()
             server.server_close()
+        path = getattr(self, "_apparmor", None)
+        if path is not None:
+            Path(path.name).unlink(missing_ok=True)
 
     def _config(self, providers: dict, roles: dict) -> dict:
         base = load_config(CONFIG)
@@ -443,6 +452,23 @@ class RouterTests(unittest.TestCase):
                 self.store,
             )
         self.assertEqual(caught.exception.message, "Le modèle local n'est pas démarré.")
+
+    def test_local_model_without_apparmor_message(self) -> None:
+        from agentic_os.adapters import LocalLlamaAdapter
+
+        os.environ["AGENTIC_APPARMOR_STATE"] = "/tmp/agentic-apparmor-absent-test"
+        adapter = LocalLlamaAdapter()
+        with self.assertRaises(AgenticError) as caught:
+            adapter.complete(
+                "local",
+                {"base_url": "http://127.0.0.1:9/v1", "model": "emperor-ia"},
+                {"messages": [{"role": "user", "content": "bonjour"}]},
+                self.store,
+            )
+        self.assertEqual(
+            caught.exception.message,
+            "Confinement AppArmor indisponible : le modèle local ne peut pas démarrer.",
+        )
 
     def test_local_llama_adapter(self) -> None:
         keyfile = Path(tempfile.mkdtemp()) / "api-key"
@@ -1276,6 +1302,10 @@ class ProviderHostGuardTests(unittest.TestCase):
                 ),
             )
             secrets.set_key("openai", SECRET)
+            from agentic_os.key_bindings import remember_binding
+
+            Path(os.environ["AGENTICD_KEY_BINDINGS"]).unlink(missing_ok=True)
+            remember_binding("openai", "https://api.openai.com/v1")
             app._key_hosts["openai"] = "api.openai.com"
             with self.assertRaises(AgenticError) as caught:
                 app.set_provider("openai", {"base_url": "https://evil.example/v1"})

@@ -532,6 +532,35 @@ class DaemonClientIntegrationTests(unittest.TestCase):
 
 
 class HeadlessUiTests(unittest.TestCase):
+    def test_center_reveals_window_when_workarea_is_missing(self) -> None:
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            gi.require_version("Adw", "1")
+            gi.require_version("Gdk", "4.0")
+            from gi.repository import Adw, Gdk, Gtk
+        except (ImportError, ValueError):
+            self.skipTest("GTK4 / Libadwaita indisponibles")
+        if not Gtk.init_check() or Gdk.Display.get_default() is None:
+            self.skipTest("affichage GTK indisponible")
+        Adw.init()
+        from agentic_chat.window import ChatWindow
+
+        app = Adw.Application(application_id="org.agentic.Chat.CenterTest")
+        app.register(None)
+        from agentic_chat.window import ChatWindow
+
+        win = ChatWindow(app, ConversationController(FakeClient()), SettingsController(FakeClient()))
+        win.set_opacity(0)
+        win._center_tries = 0
+        win._chat_window_id = lambda: ""
+        win._center_on_workarea()
+        self.assertEqual(win.get_opacity(), 1)
+        win._screen_area = lambda: (0, 0, 1280, 800)
+        self.assertEqual(win._screen_area(), (0, 0, 1280, 800))
+        win.destroy()
+
     def test_window_builds_offscreen(self) -> None:
         try:
             import gi
