@@ -581,7 +581,7 @@ class SidebarAndBridgeTests(unittest.TestCase):
                 encoding="utf-8",
             )
             done = subprocess.run(
-                [parser, "-Q", str(profile)],
+                [parser, "-Q", "-K", str(profile)],
                 check=False,
                 capture_output=True,
                 text=True,
