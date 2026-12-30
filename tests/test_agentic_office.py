@@ -492,8 +492,15 @@ class SidebarAndBridgeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             fake_bin = Path(tmp) / "bin"
             fake_bin.mkdir()
+            # aa-enabled est dans /usr/bin sur le runner CI. Le laisser visible
+            # ferait ignorer le fichier enabled et attendre tout le délai.
+            for name in ("sh", "cat", "grep", "sleep"):
+                source = Path("/usr/bin") / name
+                if not source.exists():
+                    source = Path("/bin") / name
+                (fake_bin / name).symlink_to(source)
             env = os.environ.copy()
-            env["PATH"] = f"{fake_bin}:/usr/bin:/bin"
+            env["PATH"] = str(fake_bin)
             env["AGENTIC_APPARMOR_ENABLED"] = str(Path(tmp) / "enabled")
             Path(env["AGENTIC_APPARMOR_ENABLED"]).write_text("N\n", encoding="utf-8")
             env["AGENTIC_APPARMOR_PROFILES"] = str(Path(tmp) / "absent")
