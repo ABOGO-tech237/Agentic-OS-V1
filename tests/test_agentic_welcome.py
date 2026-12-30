@@ -170,6 +170,7 @@ class ControllerTests(unittest.TestCase):
         self.assertTrue(should_autostart())
         self.ctl.choose_profile("local")
         self.ctl.apply()
+        self.ctl.apply()
         self.assertEqual(self.client.profile, "local")
         self.assertTrue(self.client.local_active)
         self.ctl.finish()
@@ -210,13 +211,35 @@ class ControllerTests(unittest.TestCase):
 
         def probe(provider: str, key: str = "") -> dict:
             self.client.probed = True
-            raise AssertionError("le trousseau ne doit pas être interrogé")
+            raise WelcomeError("Saisissez une clé API", code="cle_absente")
 
         self.client.secret_probe = probe  # type: ignore[method-assign]
         with self.assertRaises(WelcomeError) as caught:
             self.ctl.test_connection("")
         self.assertEqual(caught.exception.message, "Saisissez une clé API")
-        self.assertFalse(self.client.probed)
+        self.assertTrue(self.client.probed)
+
+    def test_reopened_welcome_reads_saved_key_status(self) -> None:
+        self.client.secrets["openai"] = SECRET
+        restarted = WelcomeController(self.client)
+        self.assertTrue(restarted.secret_present)
+        restarted.choose_provider("anthropic")
+        self.assertFalse(restarted.secret_present)
+        restarted.choose_provider("openai")
+        self.assertTrue(restarted.secret_present)
+
+    def test_empty_tester_finds_legacy_key(self) -> None:
+        self.ctl.choose_profile("api")
+        self.client.secrets["openai"] = SECRET
+
+        def status(provider: str) -> dict:
+            return {"ok": True, "provider": provider, "present": False}
+
+        self.client.secret_status = status  # type: ignore[method-assign]
+        self.ctl.secret_present = False
+        probed = self.ctl.test_connection("")
+        self.assertTrue(probed["reachable"])
+        self.assertTrue(self.ctl.secret_present)
 
     def test_refused_key_message(self) -> None:
         self.ctl.choose_profile("api")
@@ -304,14 +327,12 @@ class ControllerTests(unittest.TestCase):
 
         self.client.secret_status = counted  # type: ignore[method-assign]
         self.ctl.choose_provider("openai")
-        self.assertFalse(self.ctl.secret_present)
-        self.assertEqual(calls["n"], 0)
-        self.ctl.save_key(SECRET)
         self.assertTrue(self.ctl.secret_present)
+        self.assertGreaterEqual(calls["n"], 1)
+        restarted = WelcomeController(self.client)
+        self.assertTrue(restarted.secret_present)
         self.ctl.choose_provider("anthropic")
         self.assertFalse(self.ctl.secret_present)
-        self.ctl.choose_provider("openai")
-        self.assertTrue(self.ctl.secret_present)
 
     def test_port_or_scheme_change_needs_confirm(self) -> None:
         self.ctl.choose_profile("api")

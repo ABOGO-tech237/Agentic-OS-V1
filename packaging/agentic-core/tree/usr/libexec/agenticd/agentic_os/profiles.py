@@ -112,9 +112,11 @@ class ProfileManager:
                 f"Profil inconnu : {chosen}. Profils admis : api, local, hybrid.",
                 code="profil",
             )
+        already = chosen == self.profile
         if chosen == "api":
-            self.controller.stop_local()
-        else:
+            if not (already and not self.controller.local_active()):
+                self.controller.stop_local()
+        elif not (already and self.controller.local_active()):
             self.controller.start_local()
         self.profile = chosen
         self.store.set_meta("profile", chosen)

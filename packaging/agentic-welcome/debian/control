@@ -1,11 +1,11 @@
 Package: agentic-welcome
-Version: 2.6.11
+Version: 2.6.12
 Section: utils
 Priority: optional
 Architecture: all
 Maintainer: Agentic OS <agentic-os@localhost>
 Homepage: https://github.com/ABOGO-tech237/Agentic-OS-V1
-Depends: agentic-core (>= 2.3.2), agentic-chat (>= 2.4.0), python3, python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1
+Depends: agentic-core (>= 2.3.17), agentic-chat (>= 2.4.0), python3, python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1
 Recommends: gnome-keyring
 Description: Assistant de premier démarrage Agentic OS
  Interface GTK4 et Libadwaita, 100 % en français, thème sombre Braise.

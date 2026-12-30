@@ -136,10 +136,11 @@ class DaemonClient:
         method: str,
         path: str,
         body: dict[str, Any] | None = None,
+        timeout: float = 20.0,
     ) -> dict[str, Any]:
         payload = None if body is None else json.dumps(body).encode("utf-8")
         try:
-            conn, headers = self._connect()
+            conn, headers = self._connect(timeout)
             conn.request(method, path, body=payload, headers=headers)
             response = conn.getresponse()
             raw = response.read().decode("utf-8") or "{}"
@@ -335,7 +336,7 @@ class DaemonClient:
         return self.request("GET", "/v1/computer/status")
 
     def computer_observe(self, target: str = "screen") -> dict[str, Any]:
-        data = self.request("POST", "/v1/computer/observe", {"target": target})
+        data = self.request("POST", "/v1/computer/observe", {"target": target}, timeout=60.0)
         return dict(data.get("observation") or {})
 
     def computer_start(

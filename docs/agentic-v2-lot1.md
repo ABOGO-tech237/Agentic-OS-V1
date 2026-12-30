@@ -45,6 +45,8 @@ Les rôles `chat`, `vision`, `office` et `code` ont chacun un ordre de repli dan
 
 Les tests CI injectent un backend mémoire (`AGENTICD_SECRETS=memory`) : aucun trousseau n'est requis.
 
+En autologin LightDM, aucun mot de passe n'est fourni : le trousseau de session reste verrouillé ou absent. `lightdm-autologin` n'est pas modifié. L'accueil et `agenticd` ne créent jamais un trousseau vide et ne demandent pas son mot de passe. Si le trousseau est verrouillé ou absent, l'enregistrement d'une clé affiche : « Le trousseau est verrouillé. Déverrouillez le trousseau de session, puis réessayez. » Le statut d'une clé déjà enregistrée se lit sans ouvrir le trousseau. Une connexion LightDM avec mot de passe peut déverrouiller le trousseau par `pam_gnome_keyring`.
+
 ## Mémoire et CPU
 
 La tranche utilisateur `agentic-agents.slice` porte `CPUWeight=50`, `MemoryHigh=768M`, `MemoryMax=1G`. `agenticd` y est rattaché pour laisser XFCE répondre. `llama-server` garde ses propres plafonds (`MemoryHigh=6G`, `MemoryMax=6.5G`).

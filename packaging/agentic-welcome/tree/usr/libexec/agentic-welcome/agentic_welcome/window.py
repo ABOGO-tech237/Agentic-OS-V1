@@ -340,6 +340,10 @@ class WelcomeWindow(Adw.ApplicationWindow):
         self.page = name
         self.stack.set_visible_child_name(name)
         self._sync_steps()
+        if name == "api":
+            self.controller.refresh_secret()
+            if self.controller.status:
+                self._set_status(self.controller.status, error="trousseau" in self.controller.status)
         if name == "fin":
             profile = PROFILE_LABELS.get(self.controller.profile, self.controller.profile)
             self.summary.set_text(f"Profil retenu : {profile}.")
@@ -471,7 +475,10 @@ class WelcomeWindow(Adw.ApplicationWindow):
             display = Gdk.Display.get_default()
             if display is None:
                 return
-            monitor = display.get_primary_monitor()
+            monitor = None
+            surface = self.get_surface()
+            if surface is not None:
+                monitor = display.get_monitor_at_surface(surface)
             if monitor is None:
                 monitors = display.get_monitors()
                 if monitors.get_n_items() > 0:
@@ -585,7 +592,11 @@ class WelcomeWindow(Adw.ApplicationWindow):
 
     def _publish_test(self, status: str, error: str, token: int) -> None:
         def deliver() -> bool:
+            from .trace import trace
+
+            trace("réponse remise à l'interface")
             self._after_test(status, error, token)
+            trace("interface mise à jour")
             return False
 
         GLib.idle_add(deliver)
@@ -594,9 +605,6 @@ class WelcomeWindow(Adw.ApplicationWindow):
         if self._testing:
             return
         pending_key = self.key_entry.get_text().strip()
-        if not pending_key and not self.controller.secret_present:
-            self._set_status("Saisissez une clé API", error=True)
-            return
         try:
             if self.controller.provider == "openai_compat":
                 self.controller.set_endpoint(self.endpoint_entry.get_text())
@@ -607,14 +615,20 @@ class WelcomeWindow(Adw.ApplicationWindow):
         self._test_token = getattr(self, "_test_token", 0) + 1
         token = self._test_token
         GLib.timeout_add(25000, self._test_watchdog, token)
+        from .trace import trace
+
+        trace("test demandé")
 
         def worker() -> None:
             error = ""
             status = ""
             try:
+                trace("sonde démarrée")
                 self.controller.test_connection(pending_key)
                 status = self.controller.status
+                trace("réponse de la sonde")
             except WelcomeError as exc:
+                trace("réponse de la sonde")
                 error = exc.message
                 if exc.code == "hote":
                     GLib.idle_add(self._confirm_host_then_test, exc.message, pending_key)
@@ -700,6 +714,8 @@ class WelcomeWindow(Adw.ApplicationWindow):
 
                 try:
                     typed = self.key_entry.get_text().strip()
+                    if not typed:
+                        self.controller.refresh_secret()
                     if not typed and not self.controller.secret_present:
                         raise WelcomeError("Saisissez une clé API", code="cle_absente")
                     if self.controller.provider == "openai_compat":

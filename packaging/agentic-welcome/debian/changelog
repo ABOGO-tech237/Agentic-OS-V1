@@ -1,3 +1,20 @@
+agentic-welcome (2.6.12) resolute; urgency=medium
+
+  * Au redémarrage, une clé déjà enregistrée est reconnue
+    par le statut du service, sans ouvrir le trousseau.
+    Si le trousseau est verrouillé ou absent, l'accueil
+    demande de le déverrouiller et n'en crée pas un vide.
+    Le paquet dépend d'agentic-core (>= 2.3.17) pour le statut
+    de clé sans lecture du trousseau. Tester avec le champ vide
+    interroge le démon pour une ancienne clé. Le centrage
+    utilise le moniteur de la surface, ou le premier moniteur.
+    Continuer n'applique le profil qu'une fois. Après 120 s,
+    l'accueil s'affiche sans prendre le focus si la modale
+    est encore ouverte. AGENTIC_WELCOME_TRACE=1 horodate le
+    test de connexion jusqu'à l'affichage du résultat.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 03:20:00 +0000
+
 agentic-welcome (2.6.11) resolute; urgency=medium
 
   * L'accueil réessaie toutes les 400 ms tant qu'une boîte

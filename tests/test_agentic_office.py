@@ -392,7 +392,7 @@ class MockHttpOfficeTests(unittest.TestCase):
 
 class PackageTests(unittest.TestCase):
     def test_built_oxt_if_present(self) -> None:
-        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.5.17_all.deb"
+        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.5.18_all.deb"
         if not oxt.is_file():
             self.skipTest("paquet non construit")
         # Contrôle effectué par le selftest shell ; ici on relit l'oxt du stage si besoin.
@@ -482,6 +482,20 @@ class SidebarAndBridgeTests(unittest.TestCase):
             aa_enabled.chmod(0o755)
             env = os.environ.copy()
             env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
+            env["AGENTIC_APPARMOR_PROFILES"] = str(Path(tmp) / "absent")
+            env["AGENTIC_APPARMOR_WAIT_SEC"] = "20"
+            started = __import__("time").time()
+            result = subprocess.run(["sh", str(script)], env=env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertLess(__import__("time").time() - started, 1.5)
+            self.assertNotIn("Préparation de la sécurité", result.stderr)
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_bin = Path(tmp) / "bin"
+            fake_bin.mkdir()
+            env = os.environ.copy()
+            env["PATH"] = f"{fake_bin}:/usr/bin:/bin"
+            env["AGENTIC_APPARMOR_ENABLED"] = str(Path(tmp) / "enabled")
+            Path(env["AGENTIC_APPARMOR_ENABLED"]).write_text("N\n", encoding="utf-8")
             env["AGENTIC_APPARMOR_PROFILES"] = str(Path(tmp) / "absent")
             env["AGENTIC_APPARMOR_WAIT_SEC"] = "20"
             started = __import__("time").time()

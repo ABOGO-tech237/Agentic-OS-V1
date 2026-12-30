@@ -288,7 +288,8 @@ class ConversationController:
             if not streamed:
                 if self.cancelled or token != self.send_token:
                     raise ChatError("Envoi arrêté.", code="annule")
-                data = self.client.request("POST", "/v1/chat", body)
+                timeout = float(getattr(self.client, "chat_timeout", 360.0))
+                data = self.client.request("POST", "/v1/chat", body, timeout=timeout)
                 if self.cancelled or token != self.send_token:
                     raise ChatError("Envoi arrêté.", code="annule")
                 reply = dict(data.get("reply") or {})

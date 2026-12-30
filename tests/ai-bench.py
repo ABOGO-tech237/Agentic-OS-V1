@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import statistics
 import subprocess
 import sys
 import threading
@@ -201,9 +203,14 @@ def check_cancel_releases_slot(port: int, key: str, log_path: Path) -> float:
                     slot = parts[parts.index("id") + 1]
                     break
         released = False
-        if slot and "cancel task" in text:
-            for line in text.split("cancel task", 1)[-1].splitlines():
-                if "release:" in line and f"id  {slot} " in line:
+        cancel = re.search(r"cancel task\s+(\d+)", text)
+        if cancel:
+            task = cancel.group(1)
+            for match in re.finditer(
+                r"\bslot\s+release:\s+id\s+(\d+)\s+\|\s+task\s+(\d+)\b",
+                text,
+            ):
+                if match.group(2) == task:
                     released = True
                     break
         if released:
@@ -217,6 +224,28 @@ def check_cancel_releases_slot(port: int, key: str, log_path: Path) -> float:
 LONG_PROMPT = ("mot " * 2000).strip()
 
 
+def llama_threads() -> int:
+    pairs: set[str] = set()
+    physical = ""
+    try:
+        cpuinfo = Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        cpuinfo = ""
+    for line in cpuinfo.splitlines():
+        if line.startswith("physical id"):
+            physical = line.split(":", 1)[1].strip() or "0"
+        elif line.startswith("core id"):
+            core = line.split(":", 1)[1].strip()
+            if core:
+                pairs.add(f"{physical or '0'}:{core}")
+    count = len(pairs) or 1
+    try:
+        limit = os.cpu_count() or count
+    except Exception:  # noqa: BLE001
+        limit = count
+    return max(1, min(count, limit))
+
+
 def measure_prompt_tps(port: int, key: str) -> tuple[float, int]:
     payload = {
         "model": "emperor-ia",
@@ -224,6 +253,7 @@ def measure_prompt_tps(port: int, key: str) -> tuple[float, int]:
         "temperature": 0,
         "max_tokens": 1,
         "stream": False,
+        "cache_prompt": False,
     }
     request = urllib.request.Request(
         f"http://127.0.0.1:{port}/v1/chat/completions",
@@ -262,6 +292,8 @@ def measure_b512(spec: dict[str, str], port: int, results: Path) -> float:
             "--api-key-file", str(keyfile),
             "--no-webui",
             "--no-slots",
+            "-t", str(llama_threads()),
+            "--threads-batch", str(llama_threads()),
             "-c", "4096",
             "-ngl", "0",
             "--parallel", "1",
@@ -277,8 +309,9 @@ def measure_b512(spec: dict[str, str], port: int, results: Path) -> float:
     )
     try:
         wait_health(port, proc, log_path)
-        tps, tokens = measure_prompt_tps(port, api_key())
-        print(f"{spec['id']} b512 prompt_tokens={tokens} pp={tps:.2f}")
+        samples = [measure_prompt_tps(port, api_key())[0] for _ in range(3)]
+        tps = float(statistics.median(samples))
+        print(f"{spec['id']} b512 pp_median={tps:.2f} samples={samples}")
         return tps
     finally:
         stop_proc(proc)
@@ -385,8 +418,12 @@ def run_model(
         check_api_key(port)
         metrics = stream_bench(port, api_key())
         metrics["cancel_release"] = check_cancel_releases_slot(port, api_key(), log_path)
-        pp, tokens = measure_prompt_tps(port, api_key())
-        metrics["pp_long"] = pp
+        samples = []
+        tokens = 0
+        for _ in range(3):
+            pp, tokens = measure_prompt_tps(port, api_key())
+            samples.append(pp)
+        metrics["pp_long"] = float(statistics.median(samples))
         metrics["pp_tokens"] = float(tokens)
         current = max(peak[0], status_kb(proc.pid, "VmRSS:"), status_kb(proc.pid, "VmHWM:"))
         peak[0] = current

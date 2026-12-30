@@ -44,12 +44,12 @@ apt-get install -y --no-install-recommends \
   xfconf
 apt-get install -y --no-install-recommends /tmp/agentic-core.deb
 rm -f /tmp/agentic-core.deb
-# Le trousseau de session est créé et déverrouillé par PAM, sans dialogue.
-for pam in /etc/pam.d/lightdm /etc/pam.d/lightdm-autologin /etc/pam.d/lightdm-greeter; do
-  if [ -f "$pam" ] && ! grep -q 'pam_gnome_keyring.so' "$pam"; then
-    printf '%s\n' 'auth optional pam_gnome_keyring.so' 'session optional pam_gnome_keyring.so auto_start' >> "$pam"
-  fi
-done
+# Connexion avec mot de passe seulement. L'ouverture de session automatique
+# n'a pas de mot de passe pour déverrouiller le trousseau : seul ce fichier PAM est complété.
+pam=/etc/pam.d/lightdm
+if [ -f "$pam" ] && ! grep -q 'pam_gnome_keyring.so' "$pam"; then
+  printf '%s\n' '-auth optional pam_gnome_keyring.so' '-session optional pam_gnome_keyring.so auto_start' >> "$pam"
+fi
 EOS
 
 if ! chroot "$ROOTFS" test -x /usr/bin/agenticd; then
@@ -58,7 +58,7 @@ if ! chroot "$ROOTFS" test -x /usr/bin/agenticd; then
 fi
 ver_out=$(chroot "$ROOTFS" /usr/bin/agenticd --version)
 printf '%s\n' "$ver_out"
-if [[ "$ver_out" != "agenticd 2.3.16" ]]; then
+if [[ "$ver_out" != "agenticd 2.3.17" ]]; then
   log "version agenticd inattendue : $ver_out"
   exit 1
 fi

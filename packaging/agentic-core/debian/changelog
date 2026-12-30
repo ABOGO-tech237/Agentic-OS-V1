@@ -1,3 +1,18 @@
+agentic-core (2.3.17) resolute; urgency=medium
+
+  * Une annulation reçue avant le début du flux empêche
+    l'appel au fournisseur et l'enregistrement. Le statut
+    d'une clé se lit sans ouvrir le trousseau. Un trousseau
+    verrouillé ou absent n'est ni créé ni déverrouillé :
+    le message demande de le déverrouiller. Le paquet dépend
+    de emperor-ia (>= 0.3.7). La métadonnée « clé enregistrée »
+    est mise à jour à l'enregistrement et à la suppression.
+    Deux messages identiques avec des request_id différents
+    sont tous les deux conservés. L'application du profil
+    local est idempotente et protégée par un verrou.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 03:20:00 +0000
+
 agentic-core (2.3.16) resolute; urgency=medium
 
   * Un fournisseur à hôte fixe reste lié à son hôte officiel.

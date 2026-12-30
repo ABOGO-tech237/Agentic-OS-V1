@@ -1,10 +1,30 @@
+emperor-ia (0.3.8) resolute; urgency=medium
+
+  * check-apparmor-state accepte un marqueur root même
+    lorsqu'il tourne en root. L'overflowuid n'est accepté
+    que si /run/emperor-ia est vu avec le même uid.
+  * Limite connue : le marqueur est supprimé au début du
+    chargement, en cas d'erreur, et par ExecStop. Un marqueur
+    périmé ne reste accepté que si root décharge les profils
+    sans passer par le service.
+  * llama-server tourne avec nice 10. Le service pose
+    déjà Nice=10. Un lancement direct de start-server
+    passe à nice 10 seulement si la priorité est encore 0.
+    Les lots restent 64. Le nombre de threads n'est pas
+    réduit : aucun modèle n'était disponible ici pour
+    mesurer le coût de cœurs moins un.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 03:20:00 +0000
+
 emperor-ia (0.3.7) resolute; urgency=medium
 
   * Le service AppArmor a 300 s, comme celui d'Office.
     Le marqueur est contrôlé par un seul script : fichier
     régulier, root, sans lien, non inscriptible par d'autres.
   * Le contrôle du marqueur accepte l'overflowuid lorsque
-    uid 0 n'est pas mappé, comme avec PrivateTmp=yes.
+    uid 0 n'est pas mappé. Pour un service utilisateur,
+    systemd crée un userns, équivalent à PrivateUsers, pour
+    monter le /tmp privé : root y apparaît en 65534.
   * llama-server utilise --batch-size 64 et --ubatch-size 64.
     Sur le 4B, ce réglage garde le débit du prompt et libère
     le slot en quelques secondes après une annulation.

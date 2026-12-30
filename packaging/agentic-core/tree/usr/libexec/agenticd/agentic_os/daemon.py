@@ -31,12 +31,16 @@ from .key_bindings import (
     binding_for,
     endpoint_of,
     forget_binding,
+    forget_presence,
+    key_recorded,
+    presence_known,
+    record_presence,
     remember_binding,
     verify_key_binding,
 )
 from .redact import redact_obj, redact_text
 from .router import Router
-from .secrets import SecretStore, open_store, require_key, status_payload
+from .secrets import MemorySecretStore, SecretStore, open_store, require_key
 from .store import Store
 
 SO_PEERCRED = getattr(socket, "SO_PEERCRED", 17)
@@ -113,6 +117,7 @@ class App:
             default_autonomy=str(computer_cfg.get("default_autonomy") or DEFAULT_AUTONOMY),
         )
         self._cancelled: set[str] = set()
+        self._profile_lock = threading.Lock()
         self._persisted_requests: set[str] = set()
         self._key_hosts: dict[str, str] = {}
         self._lock = threading.Lock()
@@ -130,11 +135,12 @@ class App:
         self._worker_stop.set()
 
     def apply_startup_profile(self) -> None:
-        try:
-            self.profiles.apply()
-        except AgenticError as exc:
-            # Un échec du modèle local ne doit pas arrêter agenticd.
-            print(f"agenticd: profil de démarrage non appliqué ({exc.message})", file=sys.stderr)
+        with self._profile_lock:
+            try:
+                self.profiles.apply()
+            except AgenticError as exc:
+                # Un échec du modèle local ne doit pas arrêter agenticd.
+                print(f"agenticd: profil de démarrage non appliqué ({exc.message})", file=sys.stderr)
 
     def health(self) -> dict[str, Any]:
         return {"ok": True, "service": "agenticd", "version": VERSION}
@@ -174,7 +180,8 @@ class App:
         if method == "GET" and route == "/v1/profile":
             return 200, {"ok": True, **self.profiles.status()}
         if method == "PUT" and route == "/v1/profile":
-            profile = self.profiles.apply(str(body.get("profile") or ""))
+            with self._profile_lock:
+                profile = self.profiles.apply(str(body.get("profile") or ""))
             return 200, {"ok": True, **self.profiles.status(), "profile": profile}
         if method == "GET" and route == "/v1/conversations":
             query = parse_qs(parsed.query).get("q", [""])[0]
@@ -278,6 +285,16 @@ class App:
             return 201, {"ok": True, "message": msg}
         raise AgenticError("Route inconnue.", code="route", status=404)
 
+    def _key_present(self, provider: str) -> bool:
+        from .secrets import MemorySecretStore
+
+        if isinstance(self.secrets, MemorySecretStore):
+            try:
+                return bool(self.secrets.has_key(provider))
+            except AgenticError:
+                return False
+        return key_recorded(provider)
+
     def catalog(self) -> dict[str, Any]:
         profile = self.profiles.profile
         providers = []
@@ -286,10 +303,7 @@ class App:
             needs_key = adapter != "local_llama" and str(spec.get("auth") or "required") != "optional"
             present = False
             if needs_key:
-                try:
-                    present = self.secrets.has_key(name)
-                except AgenticError:
-                    present = False
+                present = self._key_present(name)
             providers.append(
                 {
                     "id": name,
@@ -384,6 +398,8 @@ class App:
         ephemeral = (ephemeral_key or "").strip()
         if adapter != "local_llama" and not ephemeral:
             require_key(self.secrets, provider)
+            if not presence_known(provider) and not isinstance(self.secrets, MemorySecretStore):
+                record_presence(provider, True)
         key = ephemeral or None
         if not key and self.secrets.has_key(provider):
             verify_key_binding(provider, spec, self.secrets)
@@ -521,12 +537,6 @@ class App:
         dedup = f"{cid}\0{request_id}" if request_id else ""
         if dedup and dedup in self._persisted_requests:
             return
-        stored = self.db.get_conversation(cid)
-        messages = stored.get("messages") or []
-        if messages and messages[-1].get("role") == "user" and messages[-1].get("content") == user_text:
-            if dedup:
-                self._persisted_requests.add(dedup)
-            return
         self.db.add_message(cid, "user", user_text)
         if dedup:
             self._persisted_requests.add(dedup)
@@ -558,9 +568,9 @@ class App:
     def _chat(self, body: dict[str, Any]) -> dict[str, Any]:
         role, payload, cid, user_text = self.prepare_chat(body)
         request_id = str(body.get("request_id") or "")
-        if request_id:
-            clear_cancel(request_id)
-            self._cancelled.discard(request_id)
+        if self._cancel_pending(request_id):
+            self._consume_cancel(request_id)
+            raise AgenticError("Envoi arrêté.", code="annule", status=409)
         persist_user = user_text if (body.get("prompt") or body.get("attachments")) else ""
         self._persist_user(cid, persist_user, request_id)
         refusal = self._image_refusal(body)
@@ -569,6 +579,9 @@ class App:
             self._persist_assistant(cid, reply)
             self._forget_request(str(body.get("request_id") or ""))
             return redact_obj(reply)
+        if self._cancel_pending(request_id):
+            self._consume_cancel(request_id)
+            raise AgenticError("Envoi arrêté.", code="annule", status=409)
         action = self.db.add_action(
             "chat",
             "Génération de la réponse",
@@ -592,9 +605,10 @@ class App:
     def stream_chat(self, body: dict[str, Any]):
         role, payload, cid, user_text = self.prepare_chat(body)
         request_id = str(body.get("request_id") or "")
-        if request_id:
-            clear_cancel(request_id)
-            self._cancelled.discard(request_id)
+        if self._cancel_pending(request_id):
+            self._consume_cancel(request_id)
+            yield {"type": "error", "error": "Envoi arrêté.", "code": "annule"}
+            return
         persist_user = user_text if (body.get("prompt") or body.get("attachments")) else ""
         self._persist_user(cid, persist_user, request_id)
         refusal = self._image_refusal(body)
@@ -603,6 +617,10 @@ class App:
             self._persist_assistant(cid, reply)
             self._forget_request(str(body.get("request_id") or ""))
             yield {"type": "done", "reply": redact_obj(reply)}
+            return
+        if self._cancel_pending(request_id):
+            self._consume_cancel(request_id)
+            yield {"type": "error", "error": "Envoi arrêté.", "code": "annule"}
             return
         action = self.db.add_action(
             "chat",
@@ -660,6 +678,17 @@ class App:
                 self.db.finish_action(action["id"], "cancelled", "Envoi interrompu.")
             self._forget_request(request_id)
 
+    def _cancel_pending(self, request_id: str) -> bool:
+        if not request_id:
+            return False
+        from .http_client import stream_cancelled
+
+        return request_id in self._cancelled or stream_cancelled(request_id)
+
+    def _consume_cancel(self, request_id: str) -> None:
+        self._forget_request(request_id)
+        clear_cancel(request_id)
+
     def _remember_cancel(self, request_id: str) -> None:
         self._cancelled.add(request_id)
         self._trim_request_ids()
@@ -685,18 +714,22 @@ class App:
         if method == "PUT" and not action:
             key = str(body.get("key") or "")
             self.secrets.set_key(provider, key)
+            record_presence(provider)
             spec = self.config["providers"].get(provider) or {}
             base = str(spec.get("base_url") or "")
             remembered = remember_binding(provider, base) if base else {}
             self._key_hosts[provider] = str(remembered.get("host") or _url_host(base))
-            return 200, {"ok": True, **status_payload(self.secrets, provider)}
+            return 200, {"ok": True, "provider": provider, "present": True}
         if method == "DELETE" and not action:
             deleted = self.secrets.delete_key(provider)
             self._key_hosts.pop(provider, None)
             forget_binding(provider)
+            forget_presence(provider)
             return 200, {"ok": True, "provider": provider, "deleted": deleted}
         if method == "GET" and action in {"", "status"}:
-            payload = status_payload(self.secrets, provider)
+            # Le statut ne lit pas le trousseau : l'accueil peut le relire
+            # au redémarrage sans créer ni déverrouiller de trousseau.
+            payload = {"provider": provider, "present": self._key_present(provider)}
             spec = self.config["providers"].get(provider) or {}
             bound = binding_for(provider, spec, bool(payload.get("present")))
             host = str((bound or {}).get("host") or "")

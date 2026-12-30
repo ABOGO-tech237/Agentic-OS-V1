@@ -41,6 +41,8 @@ class ChatWindow(Adw.ApplicationWindow):
         self.conversations = conversations
         self.settings = settings
         self._busy = False
+        self._stopping = False
+        self._queued_send = ""
         self._send_done = False
         self._send_token = 0
         self._pending: dict[str, str] | None = None
@@ -49,9 +51,14 @@ class ChatWindow(Adw.ApplicationWindow):
         self._saved_geometry: tuple[int, int, int, int] | None = None
         self.connect("close-request", self._on_close)
         self.connect("map", self._on_map)
+        self.connect("realize", self._on_realize)
+        self._painted = False
+        self._loaded = False
         self._centered = False
         self._center_tries = 0
-        self.set_opacity(0)
+        self._refreshing = False
+        self._polling = False
+        self._rendering_sidebar = False
 
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
@@ -230,21 +237,42 @@ class ChatWindow(Adw.ApplicationWindow):
         self.settings_from_error.set_visible(code == "hote")
 
     def refresh_all(self) -> bool:
-        try:
-            self.conversations.refresh()
-            if self.conversations.current_id:
-                self.conversations.open(self.conversations.current_id)
-            else:
-                self.conversations.refresh_journal()
-        except ChatError as exc:
-            self.show_error(exc.message)
-        self._render_sidebar()
+        if self._refreshing:
+            return False
+        self._refreshing = True
+
+        def worker() -> None:
+            error = ""
+            try:
+                self.conversations.refresh()
+                if self.conversations.current_id:
+                    self.conversations.open(self.conversations.current_id)
+                else:
+                    self.conversations.refresh_journal()
+            except ChatError as exc:
+                error = exc.message
+            GLib.idle_add(self._apply_refresh, error)
+
+        threading.Thread(target=worker, daemon=True).start()
         return False
+
+    def _apply_refresh(self, error: str) -> bool:
+        self._refreshing = False
+        if error:
+            self.show_error(error)
+        self._render_sidebar()
         self._render_thread()
         self._render_journal()
         self._render_computer()
+        if not self._loaded:
+            self._loaded = True
+            from .trace import trace
+
+            trace("fin du premier chargement")
+        return False
 
     def _render_sidebar(self) -> None:
+        self._rendering_sidebar = True
         child = self.conv_list.get_first_child()
         while child is not None:
             nxt = child.get_next_sibling()
@@ -259,6 +287,7 @@ class ChatWindow(Adw.ApplicationWindow):
             self.conv_list.append(row)
             if conv["id"] == self.conversations.current_id:
                 self.conv_list.select_row(row)
+        self._rendering_sidebar = False
 
     def _clear_box(self, box: Gtk.Box) -> None:
         child = box.get_first_child()
@@ -345,16 +374,28 @@ class ChatWindow(Adw.ApplicationWindow):
             self.remove_css_class("cu-active")
 
     def _poll_computer(self) -> bool:
-        try:
-            self.conversations.refresh_computer()
-            if self.conversations.current_id:
-                self.conversations.refresh_journal()
-            self._render_computer()
-            if self.conversations.computer.get("running") or self.conversations.approvals:
-                self._render_journal()
-        except Exception:
-            pass
+        if self._polling or self._refreshing:
+            return True
+        self._polling = True
+
+        def worker() -> None:
+            try:
+                self.conversations.refresh_computer()
+                if self.conversations.current_id:
+                    self.conversations.refresh_journal()
+            except Exception:
+                pass
+            GLib.idle_add(self._apply_poll)
+
+        threading.Thread(target=worker, daemon=True).start()
         return True
+
+    def _apply_poll(self) -> bool:
+        self._polling = False
+        self._render_computer()
+        if self.conversations.computer.get("running") or self.conversations.approvals:
+            self._render_journal()
+        return False
 
     def _on_autonomy(self, combo: Gtk.DropDown, _pspec: object) -> None:
         index = int(combo.get_selected())
@@ -413,7 +454,7 @@ class ChatWindow(Adw.ApplicationWindow):
         self._render_sidebar()
 
     def _on_select(self, _list: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
-        if row is None:
+        if row is None or self._rendering_sidebar:
             return
         if self._busy:
             self.show_error("Un envoi est en cours. Arrêtez-le avant de changer de conversation.")
@@ -513,6 +554,11 @@ class ChatWindow(Adw.ApplicationWindow):
         _keycode: int,
         state: Gdk.ModifierType,
     ) -> bool:
+        if keyval in (Gdk.KEY_a, Gdk.KEY_A) and state & Gdk.ModifierType.CONTROL_MASK:
+            buf = self.input.get_buffer()
+            start, end = buf.get_bounds()
+            buf.select_range(start, end)
+            return True
         if keyval not in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
             return False
         if state & Gdk.ModifierType.SHIFT_MASK:
@@ -533,8 +579,16 @@ class ChatWindow(Adw.ApplicationWindow):
         return False
 
     def _on_send(self, *_args: object) -> None:
-        if self._busy:
-            self.show_error("Un envoi est déjà en cours.")
+        if self._busy or self._stopping:
+            queued = self._input_text().strip()
+            if queued:
+                self._queued_send = queued
+                self.input.get_buffer().set_text("")
+                self.show_error(
+                    "Message mis en file d'attente. Il partira quand le modèle aura libéré le créneau."
+                )
+            else:
+                self.show_error("Un envoi est déjà en cours.")
             return
         if self._capture is not None:
             self.show_error("La capture d'écran est encore en cours.")
@@ -556,6 +610,8 @@ class ChatWindow(Adw.ApplicationWindow):
         # Affichage temporaire seulement. Ce texte n'entre pas dans l'historique envoyé.
         self._pending = {"role": "user", "content": pending or "Pièce jointe", "pending": "1"}
         self._render_thread()
+        self._sent_text = text
+        self.input.get_buffer().set_text("")
         self.show_error("Génération…")
 
         def worker() -> None:
@@ -580,11 +636,12 @@ class ChatWindow(Adw.ApplicationWindow):
         if not self._busy or getattr(self, "_send_done", False):
             return
         self.conversations.cancel_send()
+        self._stopping = True
         self._pending = None
         self.send_stop.set_sensitive(False)
-        # Envoyer reste inactif tant que l'envoi précédent n'est pas vraiment fini.
-        self.send_btn.set_sensitive(False)
-        self.show_error("Envoi arrêté.")
+        # Envoyer reste utilisable pour mettre le prochain message en file.
+        self.send_btn.set_sensitive(True)
+        self.show_error("Arrêt en cours, le modèle termine le bloc en cours…")
         if self.conversations.current_id:
             try:
                 self.conversations.open(self.conversations.current_id)
@@ -634,16 +691,31 @@ class ChatWindow(Adw.ApplicationWindow):
         self._pending = None
         self.send_btn.set_sensitive(True)
         self.send_stop.set_sensitive(False)
+        stopped = self._stopping
+        self._stopping = False
         if not error:
             self.input.get_buffer().set_text("")
             self.show_error("")
             self._drop_capture()
         self.refresh_all()
-        if error:
+        if stopped:
+            self.show_error("Envoi arrêté.")
+        elif error:
+            if not self._input_text().strip():
+                self.input.get_buffer().set_text(getattr(self, "_sent_text", ""))
             self.show_error(error, getattr(self, "_send_error_code", ""))
             self._send_error_code = ""
         elif not self.conversations.messages:
             self.show_error("Le message n'a pas été enregistré. Réessayez.")
+        queued = self._queued_send
+        self._queued_send = ""
+        if queued:
+            self.input.get_buffer().set_text(queued)
+            GLib.idle_add(self._send_queued)
+        return False
+
+    def _send_queued(self) -> bool:
+        self._on_send()
         return False
 
     def _c_env(self) -> dict[str, str]:
@@ -652,19 +724,28 @@ class ChatWindow(Adw.ApplicationWindow):
         env["LANGUAGE"] = ""
         return env
 
-    def _reveal(self) -> None:
-        self.set_opacity(1)
+    def _on_realize(self, *_args: object) -> None:
+        clock = self.get_frame_clock()
+        if clock is not None:
+            clock.connect("after-paint", self._on_after_paint)
+
+    def _on_after_paint(self, *_args: object) -> None:
+        if self._painted:
+            return
+        self._painted = True
+        from .trace import trace
+
+        trace("premier frame-clock after-paint")
+        if not self._centered:
+            self._centered = True
+            GLib.idle_add(self._center_on_workarea)
 
     def _on_map(self, *_args: object) -> None:
-        if self._centered:
+        if self._centered or self._painted:
             return
-        self._centered = True
-        GLib.timeout_add(1000, self._reveal_deadline)
-        GLib.idle_add(self._center_on_workarea)
-
-    def _reveal_deadline(self) -> bool:
-        self._reveal()
-        return False
+        # Le centrage attend le premier after-paint, pour ne pas
+        # retarder le dessin avec xprop et xdotool.
+        return
 
     def _screen_area(self) -> tuple[int, int, int, int] | None:
         try:
@@ -761,8 +842,6 @@ class ChatWindow(Adw.ApplicationWindow):
             )
         except Exception as exc:  # noqa: BLE001
             print(f"agentic-chat: centrage impossible ({exc})", file=sys.stderr)
-        finally:
-            self._reveal()
         return False
 
     def _window_geometry(self) -> tuple[int, int, int, int] | None:

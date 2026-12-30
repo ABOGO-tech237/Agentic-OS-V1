@@ -115,7 +115,8 @@ class FakeClient:
         yield {"type": "delta", "text": "print(1)\n```"}
         yield {"type": "done", "reply": {"content": "```python\nprint(1)\n```", "provider": "local"}}
 
-    def request(self, method: str, path: str, body: dict | None = None) -> dict:
+    def request(self, method: str, path: str, body: dict | None = None, timeout: float = 20.0) -> dict:
+        del timeout
         return {"ok": True, "reply": {"content": "secours"}}
 
     def get_profile(self) -> dict:
@@ -205,6 +206,38 @@ class MarkdownAndAttachTests(unittest.TestCase):
         kinds = [item["type"] for item in blocks]
         self.assertEqual(kinds, ["prose", "code", "prose"])
         self.assertEqual(blocks[1]["text"], "print(1)")
+
+    def test_css_path_is_cached(self) -> None:
+        from agentic_chat import theme
+
+        theme._CSS_LOOKED_UP = False
+        theme._CSS_PATH = None
+        first = theme.css_path()
+        theme._CSS_PATH = Path("/chemin/absent.css")
+        self.assertEqual(theme.css_path(), Path("/chemin/absent.css"))
+        theme._CSS_LOOKED_UP = False
+        theme._CSS_PATH = None
+        self.assertEqual(theme.css_path(), first)
+
+    def test_trace_writes_when_enabled(self) -> None:
+        import io
+        from contextlib import redirect_stderr
+
+        from agentic_chat.trace import trace
+
+        previous = os.environ.get("AGENTIC_CHAT_TRACE")
+        os.environ["AGENTIC_CHAT_TRACE"] = "1"
+        buffer = io.StringIO()
+        try:
+            with redirect_stderr(buffer):
+                trace("début de main")
+        finally:
+            if previous is None:
+                os.environ.pop("AGENTIC_CHAT_TRACE", None)
+            else:
+                os.environ["AGENTIC_CHAT_TRACE"] = previous
+        self.assertIn("agentic-chat-trace", buffer.getvalue())
+        self.assertIn("début de main", buffer.getvalue())
 
     def test_chat_timeout_covers_local_model(self) -> None:
         client = DaemonClient(sock=Path("/tmp/agentic-chat-timeout.sock"))
@@ -353,7 +386,8 @@ class ControllerTests(unittest.TestCase):
                     yield  # pragma: no cover
                 yield from super().stream_chat(body)
 
-            def request(self, method: str, path: str, body: dict | None = None) -> dict:
+            def request(self, method: str, path: str, body: dict | None = None, timeout: float = 20.0) -> dict:
+                del timeout
                 seen.append(str((body or {}).get("request_id") or ""))
                 raise ChatError("échec", code="reseau")
 
@@ -424,7 +458,8 @@ class ControllerTests(unittest.TestCase):
                 conv.cancel_send()
                 yield {"type": "done", "reply": {"content": "tardif"}}
 
-            def request(self, method: str, path: str, body: dict | None = None) -> dict:
+            def request(self, method: str, path: str, body: dict | None = None, timeout: float = 20.0) -> dict:
+                del timeout
                 raise AssertionError("le repli non-stream ne doit pas partir après Arrêter")
 
         conv = ConversationController(Slow())
@@ -565,7 +600,7 @@ class HeadlessUiTests(unittest.TestCase):
         from agentic_chat.window import ChatWindow
 
         win = ChatWindow(app, ConversationController(FakeClient()), SettingsController(FakeClient()))
-        win.set_opacity(0)
+        self.assertEqual(win.get_opacity(), 1)
         win._center_tries = 0
         win._chat_window_id = lambda: ""
         win._center_on_workarea()
@@ -598,7 +633,20 @@ class HeadlessUiTests(unittest.TestCase):
         self.assertEqual(win.get_title(), "Agentic Chat")
         self.assertEqual(client.list_calls, 0)
         win.conversations.create("Headless")
-        win.refresh_all()
+        rendered: list[str] = []
+        for name in ("_render_sidebar", "_render_thread", "_render_journal", "_render_computer"):
+            original = getattr(win, name)
+
+            def wrapped(label: str = name, call=original) -> None:
+                rendered.append(label)
+                call()
+
+            setattr(win, name, wrapped)
+        self.assertFalse(win.refresh_all())
+        self.assertFalse(win.refresh_all())
+        self._pump(win, lambda: not win._refreshing)
+        for name in ("_render_sidebar", "_render_thread", "_render_journal", "_render_computer"):
+            self.assertIn(name, rendered)
         self.assertGreaterEqual(len(win.conversations.conversations), 1)
         win.destroy()
 
@@ -647,7 +695,7 @@ class HeadlessUiTests(unittest.TestCase):
             win.conversations.attach_path(shot)
             win.input.get_buffer().set_text("voici la capture")
             win._on_send()
-            self._pump(win, lambda: not win._busy)
+            self._pump(win, lambda: not win._busy and not win._refreshing)
         self.assertTrue(win.send_btn.get_sensitive())
         self.assertTrue(win.error_banner.get_visible())
         self.assertIn("indisponible", win.error_banner.get_text())
@@ -863,6 +911,40 @@ class CaptureAndSendTests(unittest.TestCase):
         with self.assertRaises(ChatError) as caught:
             conv.send("bonjour")
         self.assertIn("interrompu", caught.exception.message)
+
+    def test_stop_shows_batch_wait_and_queues_next_send(self) -> None:
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            gi.require_version("Adw", "1")
+            gi.require_version("Gdk", "4.0")
+            from gi.repository import Adw, Gdk, Gtk
+        except (ImportError, ValueError):
+            self.skipTest("GTK4 / Libadwaita indisponibles")
+        if not Gtk.init_check() or Gdk.Display.get_default() is None:
+            self.skipTest("affichage GTK indisponible")
+        Adw.init()
+        from agentic_chat.window import ChatWindow
+
+        app = Adw.Application(application_id="org.agentic.Chat.StopQueue")
+        app.register(None)
+        win = ChatWindow(app, ConversationController(FakeClient()), SettingsController(FakeClient()))
+        win._busy = True
+        win._send_done = False
+        win._on_send_stop()
+        self.assertIn("termine le bloc en cours", win.error_banner.get_text())
+        win.input.get_buffer().set_text("salut")
+        win._on_send()
+        self.assertEqual(win._queued_send, "salut")
+        self.assertEqual(win.input.get_buffer().get_char_count(), 0)
+        self.assertIn("file d'attente", win.error_banner.get_text())
+        buf = win.input.get_buffer()
+        buf.set_text("abc")
+        win._on_input_key(None, Gdk.KEY_a, 0, Gdk.ModifierType.CONTROL_MASK)
+        bounds = buf.get_selection_bounds()
+        self.assertTrue(bounds)
+        win.destroy()
 
 
 if __name__ == "__main__":

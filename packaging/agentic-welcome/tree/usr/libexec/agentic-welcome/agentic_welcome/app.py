@@ -65,6 +65,10 @@ class WelcomeApplication(Adw.Application):
         if modal_dialog_open() and self._modal_tries < 300:
             return True
         self._modal_wait = False
+        if modal_dialog_open():
+            # La modale garde le focus : l'accueil s'affiche sans le prendre.
+            self.window.set_visible(True)
+            return False
         self.window.present()
         return False
 

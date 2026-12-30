@@ -11,6 +11,10 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio  # noqa: E402
 
+from .trace import trace
+
+trace("Gtk init")
+
 from . import APP_ID, VERSION
 from .client import DaemonClient
 from .controllers import ConversationController, SettingsController
@@ -49,7 +53,9 @@ class ChatApplication(Adw.Application):
     def do_activate(self) -> None:  # noqa: N802
         if self.window is None:
             self.window = ChatWindow(self, self.conversations, self.settings)
+            trace("construction")
         self.window.present()
+        trace("present")
         from gi.repository import GLib
 
         GLib.idle_add(self.window.refresh_all)

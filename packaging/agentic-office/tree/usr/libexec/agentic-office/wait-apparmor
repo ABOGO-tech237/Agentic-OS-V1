@@ -8,6 +8,15 @@ if command -v aa-enabled >/dev/null 2>&1; then
   if ! aa-enabled >/dev/null 2>&1; then
     exit 0
   fi
+else
+  enabled=${AGENTIC_APPARMOR_ENABLED:-/sys/module/apparmor/parameters/enabled}
+  if [ ! -r "$enabled" ]; then
+    exit 0
+  fi
+  case $(cat "$enabled" 2>/dev/null || true) in
+    Y|y) ;;
+    *) exit 0 ;;
+  esac
 fi
 announced=0
 i=0

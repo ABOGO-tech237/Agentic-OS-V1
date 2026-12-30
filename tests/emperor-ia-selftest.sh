@@ -7,7 +7,7 @@ python3 "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/assistant.py" se
 bash "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/start-server" --self-test
 bash "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/privileged" --self-test
 bash "$ROOT/build/package-emperor-ia.sh" "$ROOT/out/debs-ia-selftest"
-test -f "$ROOT/out/debs-ia-selftest/emperor-ia_0.3.7_all.deb"
+test -f "$ROOT/out/debs-ia-selftest/emperor-ia_0.3.8_all.deb"
 if grep -q 'Before=systemd-user-sessions.service' \
   "$ROOT/packaging/emperor-ia/tree/usr/lib/systemd/system/emperor-ia-apparmor.service"; then
   echo "emperor-ia-apparmor retarde encore la connexion" >&2
@@ -115,6 +115,15 @@ if ! AGENTIC_APPARMOR_STATE="$state" AGENTIC_APPARMOR_PROFILES="$profiles" \
   echo "require-apparmor a refusé un marqueur valide" >&2
   exit 1
 fi
+if [[ "$(id -u)" -eq 0 ]]; then
+  root_check=(sh "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/check-apparmor-state" "$state")
+else
+  root_check=(sudo -n sh "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/check-apparmor-state" "$state")
+fi
+if ! "${root_check[@]}"; then
+  echo "check-apparmor-state a refusé un marqueur valide en root" >&2
+  exit 1
+fi
 # Le contrôle non root tourne aussi en CI. nobody ne peut pas traverser
 # /home/runner : le script et la fixture sont copiés dans un dossier 0755.
 if ! id nobody >/dev/null 2>&1; then
@@ -151,7 +160,8 @@ if ! "${runner[@]}" env AGENTIC_APPARMOR_STATE="$state" \
   exit 1
 fi
 rm -rf "$nobody_dir"
-# PrivateTmp place le service dans un userns où root apparaît comme overflowuid.
+# Pour un service utilisateur, systemd doit créer un userns (équivalent à PrivateUsers) pour monter le /tmp privé : c'est là que root apparaît en 65534.
+# systemd.exec(5), PrivateTmp= : pour un service utilisateur, PrivateUsers= est activé implicitement.
 userns_dir=$(mktemp -d)
 chmod 0755 "$userns_dir"
 cp "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/require-apparmor" \

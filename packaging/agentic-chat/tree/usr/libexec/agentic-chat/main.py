@@ -17,6 +17,9 @@ def main(argv: list[str] | None = None) -> int:
     if "--version" in args or "-v" in args:
         print(f"agentic-chat {VERSION}")
         return 0
+    from agentic_chat.trace import trace
+
+    trace("début de main")
     from agentic_chat.app import main as app_main
 
     return app_main(args)

@@ -80,23 +80,30 @@ class LibsecretStore:
             ) from exc
         try:
             connection = secretstorage.dbus_init()
-            collection = secretstorage.get_default_collection(connection)
+            collections = list(secretstorage.get_all_collections(connection))
         except Exception as exc:  # noqa: BLE001 — message français, sans secret
             raise AgenticError(
                 "Le trousseau de session est indisponible. "
-                "Ouvrez une session XFCE avec GNOME Keyring.",
+                "Déverrouillez le trousseau de session, puis réessayez.",
                 code="coffre",
                 status=503,
             ) from exc
+        # Ne jamais créer un trousseau vide, ni demander son mot de passe.
+        if not collections:
+            raise AgenticError(
+                "Le trousseau de session est absent. "
+                "Déverrouillez le trousseau de session, puis réessayez.",
+                code="coffre",
+                status=503,
+            )
+        collection = collections[0]
         if collection.is_locked():
-            try:
-                collection.unlock()
-            except Exception as exc:  # noqa: BLE001
-                raise AgenticError(
-                    "Le trousseau est verrouillé.",
-                    code="coffre",
-                    status=503,
-                ) from exc
+            raise AgenticError(
+                "Le trousseau est verrouillé. "
+                "Déverrouillez le trousseau de session, puis réessayez.",
+                code="coffre",
+                status=503,
+            )
         self._backend = (secretstorage, collection)
         return self._backend
 

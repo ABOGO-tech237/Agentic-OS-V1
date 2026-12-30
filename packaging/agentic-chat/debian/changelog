@@ -1,3 +1,19 @@
+agentic-chat (2.4.17) resolute; urgency=medium
+
+  * refresh_all redessine la barre latérale, le fil, le journal
+    et l'état Computer Use. Le repli sans flux et l'observation
+    d'écran ont leur propre délai, distinct des 20 s.
+    Le chargement des conversations se fait dans un fil,
+    puis l'interface est mise à jour sans double interrogation.
+    La fenêtre démarre opaque. Le CSS est mis en cache.
+    AGENTIC_CHAT_TRACE=1 horodate le démarrage jusqu'au premier
+    after-paint et à la fin du premier chargement. Après Arrêter,
+    le chat affiche que le modèle termine le bloc en cours.
+    Un nouvel envoi pendant ce temps est mis en file. Le champ
+    est vidé dès l'envoi, et Ctrl+A sélectionne tout le texte.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 03:20:00 +0000
+
 agentic-chat (2.4.16) resolute; urgency=medium
 
   * Le journal des versions sépare chaque version dans sa

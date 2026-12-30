@@ -5,14 +5,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
-CSS_CANDIDATES = (
-    Path("/usr/share/agentic-chat/braise.css"),
-    Path(__file__).resolve().parents[3] / "share/agentic-chat/braise.css",
-    Path(__file__).resolve().parents[4] / "usr/share/agentic-chat/braise.css",
-)
+_CSS_PATH: Path | None = None
+_CSS_LOOKED_UP = False
+_CSS_PROVIDER = None
 
 
 def css_path() -> Path | None:
+    global _CSS_PATH, _CSS_LOOKED_UP
+    if _CSS_LOOKED_UP:
+        return _CSS_PATH
     env = Path(__file__).resolve()
     extra = [
         env.parents[3] / "usr/share/agentic-chat/braise.css",
@@ -24,8 +25,10 @@ def css_path() -> Path | None:
         extra.append(repo / "packaging/agentic-chat/tree/usr/share/agentic-chat/braise.css")
     for candidate in extra:
         if candidate.is_file():
-            return candidate
-    return None
+            _CSS_PATH = candidate
+            break
+    _CSS_LOOKED_UP = True
+    return _CSS_PATH
 
 
 def apply_braise(display=None) -> None:
@@ -39,8 +42,11 @@ def apply_braise(display=None) -> None:
     path = css_path()
     if path is None:
         return
-    provider = Gtk.CssProvider()
-    provider.load_from_path(str(path))
+    global _CSS_PROVIDER
+    if _CSS_PROVIDER is None:
+        _CSS_PROVIDER = Gtk.CssProvider()
+        _CSS_PROVIDER.load_from_path(str(path))
+    provider = _CSS_PROVIDER
     target = display or Gdk.Display.get_default()
     if target is None:
         return

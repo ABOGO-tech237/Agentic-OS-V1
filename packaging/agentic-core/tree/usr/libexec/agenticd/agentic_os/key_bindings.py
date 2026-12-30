@@ -24,6 +24,71 @@ FIXED_HOSTS = {
 }
 
 
+def presence_path() -> Path:
+    return bindings_path().with_name("key-presence.json")
+
+
+def load_presence() -> dict[str, bool]:
+    path = presence_path()
+    if path.is_symlink() or not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if isinstance(data, list):
+        return {str(item): True for item in data if isinstance(item, str) and item}
+    if not isinstance(data, dict):
+        return {}
+    clean: dict[str, bool] = {}
+    for provider, flag in data.items():
+        if isinstance(provider, str) and provider and isinstance(flag, bool):
+            clean[provider] = flag
+    return clean
+
+
+def save_presence(names: dict[str, bool]) -> None:
+    path = presence_path()
+    directory = path.parent
+    if directory.is_symlink() or path.is_symlink():
+        raise AgenticError("Le fichier de présence des clés est un lien.", code="hote")
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory.chmod(0o700)
+    fd, tmp_name = tempfile.mkstemp(prefix=".key-presence-", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(names, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp_name, 0o600)
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+    path.chmod(0o600)
+
+
+def record_presence(provider: str, present: bool = True) -> None:
+    names = load_presence()
+    names[provider] = bool(present)
+    save_presence(names)
+
+
+def forget_presence(provider: str) -> None:
+    record_presence(provider, False)
+
+
+def presence_known(provider: str) -> bool:
+    return provider in load_presence()
+
+
+def key_recorded(provider: str) -> bool:
+    return bool(load_presence().get(provider))
+
+
 def bindings_path() -> Path:
     env = os.environ.get("AGENTICD_KEY_BINDINGS")
     if env:

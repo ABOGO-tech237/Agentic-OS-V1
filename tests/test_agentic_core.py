@@ -209,8 +209,16 @@ class ProfileAndStoreTests(unittest.TestCase):
                 raise AgenticError("Impossible de démarrer le modèle local (emperor-ia-server).", code="profil")
 
         app = App.__new__(App)
+        app._profile_lock = threading.Lock()
         app.profiles = ProfileManager(self.db, Failing(active=False), "local")
         app.apply_startup_profile()
+
+    def test_local_profile_apply_is_idempotent(self) -> None:
+        self.profiles.apply("local")
+        starts = self.ctl.starts
+        self.profiles.apply("local")
+        self.assertEqual(self.ctl.starts, starts)
+        self.assertTrue(self.ctl.local_active())
 
     def test_local_and_hybrid_start_server(self) -> None:
         self.profiles.apply("api")
@@ -279,17 +287,15 @@ class RouterTests(unittest.TestCase):
     def setUp(self) -> None:
         self._apparmor_dir = tempfile.mkdtemp()
         os.chmod(self._apparmor_dir, 0o755)
-        subprocess = __import__("subprocess")
         state = Path(self._apparmor_dir) / "apparmor.state"
         state.write_text("/usr/bin/llama-server (enforce)\nemperor-ia (enforce)\n", encoding="utf-8")
         os.chmod(state, 0o644)
-        subprocess.run(["sudo", "-n", "chown", "0:0", str(state), self._apparmor_dir], check=True)
-        subprocess.run(["sudo", "-n", "chmod", "0755", self._apparmor_dir], check=True)
+        stub = Path(self._apparmor_dir) / "check-ok"
+        stub.write_text("#!/bin/sh\ntest -f \"$1\"\n", encoding="utf-8")
+        stub.chmod(0o755)
         self._apparmor = state
         os.environ["AGENTIC_APPARMOR_STATE"] = str(state)
-        os.environ["AGENTIC_APPARMOR_CHECK"] = str(
-            REPO / "packaging/emperor-ia/tree/usr/libexec/emperor-ia/check-apparmor-state"
-        )
+        os.environ["AGENTIC_APPARMOR_CHECK"] = str(stub)
         Path(os.environ["AGENTICD_KEY_BINDINGS"]).unlink(missing_ok=True)
         self.store = MemorySecretStore()
         self.store.set_key("openai", SECRET)
@@ -303,7 +309,7 @@ class RouterTests(unittest.TestCase):
             server.server_close()
         path = getattr(self, "_apparmor", None)
         if path is not None:
-            __import__("subprocess").run(["sudo", "-n", "rm", "-rf", str(path.parent)], check=False)
+            __import__("shutil").rmtree(path.parent, ignore_errors=True)
 
     def _config(self, providers: dict, roles: dict) -> dict:
         base = load_config(CONFIG)
@@ -1269,7 +1275,7 @@ class ProviderHostGuardTests(unittest.TestCase):
         app._persist_user(replay["id"], "bonjour", "rid-apres-arret")
         replayed = db.get_conversation(replay["id"])
         replay_users = [item["content"] for item in replayed["messages"] if item["role"] == "user"]
-        self.assertEqual(replay_users, ["bonjour"])
+        self.assertEqual(replay_users, ["bonjour", "bonjour"])
         other = db.create_conversation("autre")
         app._persist_user(other["id"], "encore", "rid-err")
         stored_other = db.get_conversation(other["id"])
@@ -1474,12 +1480,34 @@ class ProviderHostGuardTests(unittest.TestCase):
         )
         conv = db.create_conversation("vide")
         app._remember_cancel("reuse-1")
-        app.router.complete = lambda *_args, **_kwargs: {"content": "", "provider": "local"}  # type: ignore[method-assign]
-        reply = app._chat({"prompt": "bonjour", "conversation_id": conv["id"], "request_id": "reuse-1"})
-        self.assertEqual(reply.get("content"), "")
+        cancel_stream("reuse-1")
+        called = {"complete": 0, "stream": 0}
+
+        def complete(*_args, **_kwargs):
+            called["complete"] += 1
+            return {"content": "ne doit pas partir", "provider": "local"}
+
+        def stream(*_args, **_kwargs):
+            called["stream"] += 1
+            yield "delta", "ne doit pas partir"
+
+        app.router.complete = complete  # type: ignore[method-assign]
+        app.router.stream = stream  # type: ignore[method-assign]
+        with self.assertRaises(AgenticError) as caught:
+            app._chat({"prompt": "bonjour", "conversation_id": conv["id"], "request_id": "reuse-1"})
+        self.assertEqual(caught.exception.code, "annule")
+        self.assertEqual(called["complete"], 0)
         stored = db.get_conversation(conv["id"])
-        assistants = [item for item in stored["messages"] if item["role"] == "assistant"]
-        self.assertEqual(assistants, [])
+        self.assertEqual(stored["messages"], [])
+        app._remember_cancel("reuse-2")
+        cancel_stream("reuse-2")
+        early = list(
+            app.stream_chat({"prompt": "au revoir", "conversation_id": conv["id"], "request_id": "reuse-2"})
+        )
+        self.assertEqual(early[0].get("code"), "annule")
+        self.assertEqual(called["stream"], 0)
+        stored = db.get_conversation(conv["id"])
+        self.assertEqual(stored["messages"], [])
         db.close()
         tmp.cleanup()
 
@@ -1488,6 +1516,58 @@ class ProviderHostGuardTests(unittest.TestCase):
 
         close_stream("fin-normale")
         self.assertFalse(stream_cancelled("fin-normale"))
+
+    def test_key_status_uses_metadata_without_keyring(self) -> None:
+        from agentic_os.key_bindings import presence_path, record_presence
+
+        class Locked:
+            def has_key(self, provider: str) -> bool:
+                raise AssertionError("le statut ne doit pas ouvrir le trousseau")
+
+            def set_key(self, provider: str, secret: str) -> None:
+                return None
+
+            def get_key(self, provider: str) -> str | None:
+                raise AssertionError("le statut ne doit pas ouvrir le trousseau")
+
+            def delete_key(self, provider: str) -> bool:
+                return True
+
+        tmp = tempfile.TemporaryDirectory()
+        db = Store(Path(tmp.name) / "db.sqlite")
+        app = App(
+            config=load_config(CONFIG),
+            store=db,
+            secrets_store=Locked(),  # type: ignore[arg-type]
+            profiles=ProfileManager(db, MemoryServiceController(True), "api"),
+        )
+        record_presence("openai", True)
+        self.assertEqual(presence_path().stat().st_mode & 0o777, 0o600)
+        status, payload = 200, app._secrets("GET", "/v1/secrets/openai/status", {})[1]
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["present"])
+        app._secrets("DELETE", "/v1/secrets/openai", {})
+        _status, gone = app._secrets("GET", "/v1/secrets/openai/status", {})
+        self.assertFalse(gone["present"])
+        db.close()
+        tmp.cleanup()
+
+
+class AppArmorOwnerTests(unittest.TestCase):
+    def test_root_owned_marker_when_sudo_available(self) -> None:
+        sudo = __import__("subprocess").run(["sudo", "-n", "true"], check=False, capture_output=True)
+        if sudo.returncode != 0:
+            self.skipTest("sudo indisponible")
+        directory = Path(tempfile.mkdtemp())
+        state = directory / "apparmor.state"
+        state.write_text("/usr/bin/llama-server (enforce)\nemperor-ia (enforce)\n", encoding="utf-8")
+        subprocess = __import__("subprocess")
+        subprocess.run(["sudo", "-n", "chown", "0:0", str(state), str(directory)], check=True)
+        subprocess.run(["sudo", "-n", "chmod", "0755", str(directory)], check=True)
+        check = REPO / "packaging/emperor-ia/tree/usr/libexec/emperor-ia/check-apparmor-state"
+        done = subprocess.run([str(check), str(state)], check=False)
+        subprocess.run(["sudo", "-n", "rm", "-rf", str(directory)], check=False)
+        self.assertEqual(done.returncode, 0)
 
 
 if __name__ == "__main__":

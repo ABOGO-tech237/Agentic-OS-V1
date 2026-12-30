@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Any, Protocol
 from urllib.parse import urlparse
 
@@ -70,13 +71,22 @@ class WelcomeController:
         self.secret_present = False
         self.host_confirmed = False
         self._saved_providers: set[str] = set()
+        self._apply_lock = threading.Lock()
+        self.refresh_secret()
 
     def refresh_secret(self) -> None:
+        # Le statut du service ne lit pas le trousseau.
         try:
             status = self.client.secret_status(self.provider)
-        except Exception:  # noqa: BLE001
+        except WelcomeError as exc:
+            self.secret_present = self.provider in self._saved_providers
+            if exc.code == "coffre":
+                self.status = exc.message
             return
-        self.secret_present = bool(status.get("present"))
+        except Exception:  # noqa: BLE001
+            self.secret_present = self.provider in self._saved_providers
+            return
+        self.secret_present = bool(status.get("present")) or self.provider in self._saved_providers
 
     def provider_label(self) -> str:
         """Nom affiché du fournisseur (jamais son identifiant interne)."""
@@ -104,8 +114,7 @@ class WelcomeController:
             raise WelcomeError("Fournisseur inconnu.", code="fournisseur")
         self.provider = provider
         self.model = PROVIDER_MODELS.get(provider, self.model)
-        # Le trousseau n'est lu qu'après « Enregistrer la clé ».
-        self.secret_present = provider in self._saved_providers
+        self.refresh_secret()
         return self.provider
 
     def key_binding(self) -> tuple[bool, str, int, str, bool]:
@@ -184,13 +193,21 @@ class WelcomeController:
         if self.provider == "openai_compat" and self.endpoint:
             self.apply_endpoint()
         typed = (key or "").strip()
-        # Sans clé saisie et sans clé déjà connue, ne pas ouvrir le trousseau.
+        # Un clic explicite sur Tester avec le champ vide interroge le démon.
+        # Pour une ancienne clé sans métadonnée, le démon peut alors lire le trousseau.
         if not typed and not self.secret_present:
-            raise WelcomeError("Saisissez une clé API", code="cle_absente")
+            self.refresh_secret()
         # La clé saisie sert au test sans passer par le trousseau.
         try:
+            from .trace import trace
+
+            trace("appel de la sonde")
             result = self.client.secret_probe(self.provider, typed)
+            trace("retour de la sonde")
         except WelcomeError as exc:
+            from .trace import trace
+
+            trace("retour de la sonde")
             if exc.code == "auth" or "401" in exc.message:
                 raise WelcomeError("Clé refusée par le fournisseur (401).", code="auth") from exc
             raise
@@ -200,10 +217,19 @@ class WelcomeController:
         _ = dumped
         if not result.get("reachable") and not result.get("verified"):
             raise WelcomeError("La connexion au fournisseur a échoué.", code="reseau")
+        if not typed:
+            self.secret_present = True
+            self._saved_providers.add(self.provider)
         self.status = f"Connexion réussie avec {self.provider_label()}."
         return result
 
     def apply(self) -> dict[str, Any]:
+        with self._apply_lock:
+            return self._apply_locked()
+
+    def _apply_locked(self) -> dict[str, Any]:
+        if self.applied:
+            return {"ok": True, "profile": self.profile}
         if self.needs_api():
             if self.provider == "openai_compat":
                 if not self.endpoint:
@@ -212,6 +238,7 @@ class WelcomeController:
                         code="config",
                     )
                 self.apply_endpoint()
+            self.refresh_secret()
             present = self.secret_present
             if not present:
                 raise WelcomeError(
