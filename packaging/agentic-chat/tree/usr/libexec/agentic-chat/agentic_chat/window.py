@@ -7,6 +7,7 @@ import os
 import sys
 import threading
 import time
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -42,7 +43,7 @@ class ChatWindow(Adw.ApplicationWindow):
         self.settings = settings
         self._busy = False
         self._stopping = False
-        self._queued_send = ""
+        self._queues: dict[str, deque[str]] = {}
         self._send_done = False
         self._send_token = 0
         self._pending: dict[str, str] | None = None
@@ -57,6 +58,7 @@ class ChatWindow(Adw.ApplicationWindow):
         self._centered = False
         self._center_tries = 0
         self._refreshing = False
+        self._refresh_again = False
         self._polling = False
         self._rendering_sidebar = False
 
@@ -70,14 +72,31 @@ class ChatWindow(Adw.ApplicationWindow):
         settings_btn.connect("clicked", self._on_settings)
         header.pack_end(settings_btn)
         toolbar.add_top_bar(header)
+        self._toolbar = toolbar
+        # Fenêtre légère d'abord. La barre latérale, le fil et le mode
+        # ordinateur sont construits ensuite, pour que le premier affichage
+        # n'attende pas tout le CSS et les widgets.
+        placeholder = Gtk.Label(label="Chargement d’Agentic Chat…")
+        placeholder.add_css_class("muted")
+        toolbar.set_content(placeholder)
+        self.set_content(toolbar)
+        self._built = False
+        GLib.idle_add(self._finish_build)
 
+    def _finish_build(self) -> bool:
+        if self._built:
+            return False
         split = Adw.OverlaySplitView()
         split.set_sidebar(self._build_sidebar())
         split.set_content(self._build_thread())
         split.set_min_sidebar_width(240)
         split.set_max_sidebar_width(320)
-        toolbar.set_content(split)
-        self.set_content(toolbar)
+        self._toolbar.set_content(split)
+        self._built = True
+        from .trace import trace
+
+        trace("construction différée terminée")
+        return False
 
     def _build_sidebar(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -120,7 +139,7 @@ class ChatWindow(Adw.ApplicationWindow):
         box.append(self.settings_from_error)
 
         self.cu_banner = Gtk.Label(
-            label="Agent en contrôle de l'écran — Ctrl+Alt+Échap pour arrêter",
+            label="Agent en contrôle de l’écran — Ctrl+Alt+Échap pour arrêter",
             xalign=0,
         )
         self.cu_banner.add_css_class("cu-banner")
@@ -129,6 +148,8 @@ class ChatWindow(Adw.ApplicationWindow):
 
         scroller = Gtk.ScrolledWindow()
         scroller.set_vexpand(True)
+        scroller.set_hexpand(True)
+        self.thread_scroll = scroller
         self.thread_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.thread_box.set_margin_top(12)
         self.thread_box.set_margin_bottom(12)
@@ -139,10 +160,19 @@ class ChatWindow(Adw.ApplicationWindow):
 
         self.journal_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.journal_box.add_css_class("journal")
-        self.journal_box.set_margin_start(16)
-        self.journal_box.set_margin_end(16)
-        self.journal_box.set_margin_bottom(8)
-        box.append(self.journal_box)
+        journal_scroll = Gtk.ScrolledWindow()
+        journal_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        journal_scroll.set_min_content_height(0)
+        journal_scroll.set_max_content_height(120)
+        journal_scroll.set_propagate_natural_height(True)
+        journal_scroll.set_vexpand(False)
+        journal_scroll.set_margin_start(16)
+        journal_scroll.set_margin_end(16)
+        journal_scroll.set_margin_bottom(8)
+        journal_scroll.add_css_class("journal-scroll")
+        journal_scroll.set_child(self.journal_box)
+        self.journal_scroll = journal_scroll
+        box.append(journal_scroll)
 
         composer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         composer.add_css_class("composer")
@@ -195,7 +225,7 @@ class ChatWindow(Adw.ApplicationWindow):
         send_btn.add_css_class("accent")
         send_btn.connect("clicked", self._on_send)
         self.send_btn = send_btn
-        send_stop = Gtk.Button(label="Arrêter l'envoi")
+        send_stop = Gtk.Button(label="Arrêter l’envoi")
         send_stop.add_css_class("deny")
         send_stop.set_sensitive(False)
         send_stop.connect("clicked", self._on_send_stop)
@@ -215,7 +245,7 @@ class ChatWindow(Adw.ApplicationWindow):
         )
         self.autonomy_combo.set_selected(AUTONOMY_LEVELS.index("assiste"))
         self.autonomy_combo.connect("notify::selected", self._on_autonomy)
-        act_btn = Gtk.Button(label="Agir sur l'écran")
+        act_btn = Gtk.Button(label="Agir sur l’écran")
         act_btn.connect("clicked", self._on_computer_start)
         self.stop_btn = Gtk.Button(label="Arrêter")
         self.stop_btn.add_css_class("deny")
@@ -238,8 +268,10 @@ class ChatWindow(Adw.ApplicationWindow):
 
     def refresh_all(self) -> bool:
         if self._refreshing:
+            self._refresh_again = True
             return False
         self._refreshing = True
+        self._refresh_again = False
 
         def worker() -> None:
             error = ""
@@ -269,6 +301,9 @@ class ChatWindow(Adw.ApplicationWindow):
             from .trace import trace
 
             trace("fin du premier chargement")
+        if self._refresh_again:
+            self._refresh_again = False
+            self.refresh_all()
         return False
 
     def _render_sidebar(self) -> None:
@@ -301,6 +336,9 @@ class ChatWindow(Adw.ApplicationWindow):
         shown = list(self.conversations.messages)
         if self._pending is not None:
             shown.append(self._pending)
+        cid = self.conversations.current_id or ""
+        for queued in self._queue_for(cid):
+            shown.append({"role": "user", "content": queued, "queued": "1"})
         if not shown:
             empty = _label("Aucun message. Écrivez pour commencer.", "muted")
             self.thread_box.append(empty)
@@ -311,6 +349,8 @@ class ChatWindow(Adw.ApplicationWindow):
             bubble = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             bubble.add_css_class("bubble-user" if role == "user" else "bubble-assistant")
             who = "Vous" if role == "user" else "Assistant"
+            if message.get("queued"):
+                who = "Vous — En file"
             bubble.append(_label(who, "muted", wrap=False))
             for block in split_blocks(content):
                 if block["type"] == "code":
@@ -346,7 +386,7 @@ class ChatWindow(Adw.ApplicationWindow):
 
     def _render_journal(self) -> None:
         self._clear_box(self.journal_box)
-        title = Gtk.Label(label="Journal d'actions", xalign=0)
+        title = Gtk.Label(label="Journal d’actions", xalign=0)
         title.add_css_class("muted")
         self.journal_box.append(title)
         if not self.conversations.actions:
@@ -360,7 +400,10 @@ class ChatWindow(Adw.ApplicationWindow):
         self.attach_label.set_text(f"Pièces jointes : {names}" if names else "")
         self.attach_label.set_visible(bool(names))
         # Journal masqué tant qu'aucune action ni validation n'est en cours.
-        self.journal_box.set_visible(bool(self.conversations.actions or self.conversations.approvals))
+        visible = bool(self.conversations.actions or self.conversations.approvals)
+        self.journal_box.set_visible(visible)
+        if hasattr(self, "journal_scroll"):
+            self.journal_scroll.set_visible(visible)
         self._render_computer()
 
     def _render_computer(self) -> None:
@@ -578,22 +621,34 @@ class ChatWindow(Adw.ApplicationWindow):
             return True
         return False
 
+    def _queue_for(self, cid: str) -> deque[str]:
+        return self._queues.setdefault(cid, deque())
+
     def _on_send(self, *_args: object) -> None:
         if self._busy or self._stopping:
             queued = self._input_text().strip()
             if queued:
-                self._queued_send = queued
+                cid = self.conversations.current_id or ""
+                self._queue_for(cid).append(queued)
                 self.input.get_buffer().set_text("")
-                self.show_error(
-                    "Message mis en file d'attente. Il partira quand le modèle aura libéré le créneau."
+                waiting = (
+                    "Message mis en file d’attente. Il partira quand le modèle aura libéré le créneau."
                 )
+                if self._stopping:
+                    self.show_error(
+                        "Arrêt en cours, le modèle termine le bloc en cours… " + waiting
+                    )
+                else:
+                    self.show_error(waiting)
             else:
                 self.show_error("Un envoi est déjà en cours.")
             return
+        self._begin_send(self._input_text(), clear_input=True)
+
+    def _begin_send(self, text: str, clear_input: bool) -> None:
         if self._capture is not None:
-            self.show_error("La capture d'écran est encore en cours.")
+            self.show_error("La capture d’écran est encore en cours.")
             return
-        text = self._input_text()
         if not text.strip() and not self.conversations.attachments:
             self.show_error("Écrivez un message ou joignez un fichier.")
             return
@@ -611,7 +666,8 @@ class ChatWindow(Adw.ApplicationWindow):
         self._pending = {"role": "user", "content": pending or "Pièce jointe", "pending": "1"}
         self._render_thread()
         self._sent_text = text
-        self.input.get_buffer().set_text("")
+        if clear_input:
+            self.input.get_buffer().set_text("")
         self.show_error("Génération…")
 
         def worker() -> None:
@@ -626,7 +682,7 @@ class ChatWindow(Adw.ApplicationWindow):
                 self._send_error_code = exc.code
             except Exception as exc:  # noqa: BLE001
                 print(f"agentic-chat: envoi impossible ({exc})", file=sys.stderr)
-                error = "L'envoi a échoué. Réessayez."
+                error = "L’envoi a échoué. Réessayez."
             self._send_done = True
             GLib.idle_add(self._after_send, error, token)
 
@@ -664,7 +720,7 @@ class ChatWindow(Adw.ApplicationWindow):
 
         def chosen(_dialog: Adw.MessageDialog, response: str) -> None:
             if response != "allow":
-                self._after_send("Envoi annulé. Le fichier n'a pas été transmis.", token)
+                self._after_send("Envoi annulé. Le fichier n’a pas été transmis.", token)
                 return
 
             def worker() -> None:
@@ -675,7 +731,7 @@ class ChatWindow(Adw.ApplicationWindow):
                     error = exc.message
                 except Exception as exc:  # noqa: BLE001
                     print(f"agentic-chat: envoi impossible ({exc})", file=sys.stderr)
-                    error = "L'envoi a échoué. Réessayez."
+                    error = "L’envoi a échoué. Réessayez."
                 GLib.idle_add(self._after_send, error, token)
 
             threading.Thread(target=worker, daemon=True).start()
@@ -692,30 +748,72 @@ class ChatWindow(Adw.ApplicationWindow):
         self.send_btn.set_sensitive(True)
         self.send_stop.set_sensitive(False)
         stopped = self._stopping
+        if stopped:
+            # La fermeture du flux ne libère pas encore le slot.
+            self._busy = False
+            self._stopping = True
+            self.send_btn.set_sensitive(True)
+            self.send_stop.set_sensitive(False)
+            self.show_error("Arrêt en cours, le modèle termine le bloc en cours…")
+            self._wait_for_slot(token)
+            return False
         self._stopping = False
         if not error:
-            self.input.get_buffer().set_text("")
             self.show_error("")
             self._drop_capture()
         self.refresh_all()
         if stopped:
             self.show_error("Envoi arrêté.")
         elif error:
-            if not self._input_text().strip():
-                self.input.get_buffer().set_text(getattr(self, "_sent_text", ""))
+            failed = getattr(self, "_sent_text", "")
+            current = self._input_text()
+            if failed and failed.strip() and failed.strip() not in current:
+                restored = failed if not current.strip() else failed.rstrip() + "\n" + current
+                self.input.get_buffer().set_text(restored)
             self.show_error(error, getattr(self, "_send_error_code", ""))
             self._send_error_code = ""
         elif not self.conversations.messages:
-            self.show_error("Le message n'a pas été enregistré. Réessayez.")
-        queued = self._queued_send
-        self._queued_send = ""
-        if queued:
-            self.input.get_buffer().set_text(queued)
-            GLib.idle_add(self._send_queued)
+            self.show_error("Le message n’a pas été enregistré. Réessayez.")
+        cid = self.conversations.current_id or ""
+        queue = self._queue_for(cid)
+        if queue:
+            GLib.idle_add(self._send_queued, cid)
         return False
 
-    def _send_queued(self) -> bool:
-        self._on_send()
+    def _wait_for_slot(self, token: int) -> None:
+        def worker() -> None:
+            while True:
+                busy = False
+                try:
+                    status = self.conversations.client.status()
+                    busy = bool(status.get("local_slot_busy"))
+                except Exception:
+                    busy = False
+                if not busy:
+                    break
+                time.sleep(0.2)
+            GLib.idle_add(self._finish_stop, token)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _finish_stop(self, token: int) -> bool:
+        if token != self._send_token:
+            return False
+        self._stopping = False
+        self._busy = False
+        self.show_error("Envoi arrêté.")
+        self.refresh_all()
+        cid = self.conversations.current_id or ""
+        if self._queue_for(cid):
+            GLib.idle_add(self._send_queued, cid)
+        return False
+
+    def _send_queued(self, cid: str) -> bool:
+        queue = self._queue_for(cid)
+        if not queue or self._busy:
+            return False
+        text = queue.popleft()
+        self._begin_send(text, clear_input=False)
         return False
 
     def _c_env(self) -> dict[str, str]:
@@ -745,7 +843,17 @@ class ChatWindow(Adw.ApplicationWindow):
             return
         # Le centrage attend le premier after-paint, pour ne pas
         # retarder le dessin avec xprop et xdotool.
+        display = self.get_display()
+        if display is not None and not getattr(self, "_monitor_watch", False):
+            self._monitor_watch = True
+            monitors = display.get_monitors()
+            monitors.connect("items-changed", self._on_monitor_changed)
         return
+
+    def _on_monitor_changed(self, *_args: object) -> None:
+        self._centered = False
+        self._center_tries = 0
+        GLib.idle_add(self._center_on_workarea)
 
     def _screen_area(self) -> tuple[int, int, int, int] | None:
         try:
@@ -954,7 +1062,7 @@ class ChatWindow(Adw.ApplicationWindow):
                 error = exc.message
             except Exception as exc:  # noqa: BLE001
                 print(f"agentic-chat: pièce jointe illisible ({exc})", file=sys.stderr)
-                error = "La pièce jointe n'a pas pu être lue."
+                error = "La pièce jointe n’a pas pu être lue."
             GLib.idle_add(self._after_attach, error)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -973,17 +1081,17 @@ class ChatWindow(Adw.ApplicationWindow):
             return
         runtime = os.environ.get("XDG_RUNTIME_DIR") or ""
         if not runtime or not Path(runtime).is_dir():
-            self.show_error("La capture d'écran a échoué. Le dossier d'exécution est absent.")
+            self.show_error("La capture d’écran a échoué. Le dossier d’exécution est absent.")
             return
         folder = Path(runtime) / "agentic-chat" / f"captures-{os.getpid()}"
         previous_umask = os.umask(0o077)
         try:
             folder.parent.mkdir(mode=0o700, exist_ok=True)
             if folder.parent.is_symlink() or folder.is_symlink():
-                self.show_error("La capture d'écran a échoué. Le dossier de capture est refusé.")
+                self.show_error("La capture d’écran a échoué. Le dossier de capture est refusé.")
                 return
             if folder.parent.stat().st_uid != os.getuid():
-                self.show_error("La capture d'écran a échoué. Le dossier de capture est refusé.")
+                self.show_error("La capture d’écran a échoué. Le dossier de capture est refusé.")
                 return
             folder.mkdir(mode=0o700, exist_ok=True)
             os.chmod(folder, 0o700)
@@ -998,7 +1106,7 @@ class ChatWindow(Adw.ApplicationWindow):
         job = CaptureJob(dest)
         self._capture = job
         self.shot_btn.set_label("Annuler")
-        self.show_error("Capture de tout l'écran en cours.")
+        self.show_error("Capture de tout l’écran en cours.")
         self._chat_xid = ""
         self._chat_window_id()
         self._saved_geometry = self._window_geometry()
@@ -1013,7 +1121,7 @@ class ChatWindow(Adw.ApplicationWindow):
                 error = exc.message
             except Exception as exc:  # noqa: BLE001
                 print(f"agentic-chat: capture impossible ({exc})", file=sys.stderr)
-                error = "La capture d'écran a échoué."
+                error = "La capture d’écran a échoué."
             GLib.idle_add(self._after_capture, path, error)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -1028,7 +1136,7 @@ class ChatWindow(Adw.ApplicationWindow):
                 self.show_error(error)
                 return False
             if path is None:
-                self.show_error("La capture d'écran a échoué.")
+                self.show_error("La capture d’écran a échoué.")
                 return False
             try:
                 self.conversations.attach_path(path)

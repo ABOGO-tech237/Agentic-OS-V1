@@ -132,6 +132,9 @@ class FakeClient:
             "key_scheme": str(getattr(self, "key_schemes", {}).get(provider) or "https"),
         }
 
+    def secret_recover(self, provider: str) -> dict:
+        return {"ok": True, "provider": provider, "present": provider in self.secrets}
+
     def secret_set(self, provider: str, key: str) -> dict:
         self.secrets[provider] = key
         host = (self.providers.get(provider) or {}).get("base_url") or "https://api.openai.com/v1"
@@ -219,6 +222,23 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(caught.exception.message, "Saisissez une clé API")
         self.assertTrue(self.client.probed)
 
+    def test_recover_runs_only_when_asked(self) -> None:
+        self.ctl.choose_profile("api")
+        self.client.secrets["openai"] = SECRET
+        self.client.recover_calls = 0
+
+        def recover(provider: str) -> dict:
+            self.client.recover_calls += 1
+            return {"ok": True, "provider": provider, "present": provider in self.client.secrets}
+
+        self.client.secret_recover = recover  # type: ignore[method-assign]
+        self.ctl.refresh_secret()
+        self.assertEqual(self.client.recover_calls, 0)
+        found = self.ctl.recover_key()
+        self.assertEqual(self.client.recover_calls, 1)
+        self.assertTrue(found["present"])
+        self.assertNotIn(SECRET, str(found))
+
     def test_reopened_welcome_reads_saved_key_status(self) -> None:
         self.client.secrets["openai"] = SECRET
         restarted = WelcomeController(self.client)
@@ -278,7 +298,7 @@ class ControllerTests(unittest.TestCase):
         with self.assertRaises(WelcomeError) as caught:
             self.ctl.apply_endpoint()
         self.assertEqual(caught.exception.code, "hote")
-        self.assertIn("La clé sera envoyée à autre.example. Continuer ?", caught.exception.message)
+        self.assertIn("La clé sera envoyée à https://autre.example:443. Continuer ?", caught.exception.message)
         self.ctl.apply_endpoint(confirm_host_change=True)
         self.assertTrue(self.client.last_confirm)
         self.assertEqual(self.client.providers["openai_compat"]["base_url"], "https://autre.example/v1")

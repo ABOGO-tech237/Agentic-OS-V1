@@ -1,5 +1,9 @@
-emperor-ia (0.3.8) resolute; urgency=medium
+emperor-ia (0.3.9) resolute; urgency=medium
 
+  * check-apparmor-state n'accepte un marqueur uid 0 que si
+    /proc/self/uid_map commence par « 0 0 ». awk, stat et id
+    sont appelés par chemin absolu. Un uid_map illisible
+    refuse le marqueur.
   * check-apparmor-state accepte un marqueur root même
     lorsqu'il tourne en root. L'overflowuid n'est accepté
     que si /run/emperor-ia est vu avec le même uid.

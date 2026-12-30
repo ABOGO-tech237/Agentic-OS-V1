@@ -1,5 +1,17 @@
-agentic-core (2.3.17) resolute; urgency=medium
+agentic-core (2.3.18) resolute; urgency=medium
 
+  * Le coffre lit la collection par défaut, jamais la collection
+    session ni la première collection trouvée. La métadonnée de
+    clé est alignée sur le trousseau au moment de l'utiliser.
+    agentic-secret met aussi cette métadonnée à jour. Une
+    annulation traitée ne bloque plus le renvoi du même
+    request_id. Sans clé dans key-presence.json, le trousseau
+    n'est pas ouvert. Le bouton « Retrouver une clé déjà
+    enregistrée » est le seul chemin qui cherche une ancienne
+    clé, sans en lire la valeur. Une nouvelle clé sans adresse
+    reprend la liaison officielle. Le statut indique si le
+    slot du modèle local est encore occupé. Le paquet dépend de
+    emperor-ia (>= 0.3.9).
   * Une annulation reçue avant le début du flux empêche
     l'appel au fournisseur et l'enregistrement. Le statut
     d'une clé se lit sans ouvrir le trousseau. Un trousseau

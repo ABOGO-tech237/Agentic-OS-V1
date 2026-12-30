@@ -53,14 +53,14 @@ class CaptureJob:
         if self.dest.exists():
             self.dest.unlink()
         deadline = time.monotonic() + self.timeout
-        last_error = "Aucun outil de capture n'est disponible."
+        last_error = "Aucun outil de capture n’est disponible."
         for cmd in capture_commands(self.dest):
             if self._cancel.is_set():
                 raise ChatError("Capture annulée.", code="capture")
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise ChatError(
-                    "La capture d'écran a dépassé le délai. Réessayez.",
+                    "La capture d’écran a dépassé le délai. Réessayez.",
                     code="capture",
                 )
             previous_umask = os.umask(0o077)
@@ -87,7 +87,7 @@ class CaptureJob:
                 self._stop(proc)
                 proc.communicate()
                 raise ChatError(
-                    "La capture d'écran a dépassé le délai. Réessayez.",
+                    "La capture d’écran a dépassé le délai. Réessayez.",
                     code="capture",
                 ) from None
             finally:
@@ -105,6 +105,6 @@ class CaptureJob:
             detail = (stderr or "").strip()
             last_error = detail or f"{cmd[0]} a échoué."
         raise ChatError(
-            "La capture d'écran a échoué. " + last_error,
+            "La capture d’écran a échoué. " + last_error,
             code="capture",
         )

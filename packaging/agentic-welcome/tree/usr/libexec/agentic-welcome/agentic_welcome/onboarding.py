@@ -1,5 +1,5 @@
 # Marqueur de premier démarrage. GNU GPL v3.
-"""Le fichier ~/.config/agentic-os/onboarding-done n'est écrit qu'à la fin."""
+"""Le fichier ~/.config/agentic-os/onboarding-done n’est écrit qu’à la fin."""
 
 from __future__ import annotations
 

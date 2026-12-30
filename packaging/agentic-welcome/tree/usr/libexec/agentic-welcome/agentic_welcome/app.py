@@ -1,5 +1,5 @@
 # Application GTK de l'assistant de premier démarrage. GNU GPL v3.
-"""Ne s'ouvre en autostart que si le marqueur est absent."""
+"""Ne s’ouvre en autostart que si le marqueur est absent."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ class WelcomeApplication(Adw.Application):
             ord("a"),
             0,
             0,
-            "Ne s'ouvre que si l'accueil n'est pas terminé",
+            "Ne s’ouvre que si l’accueil n’est pas terminé",
             None,
         )
         self.add_main_option("version", ord("v"), 0, 0, "Affiche la version", None)
@@ -66,9 +66,12 @@ class WelcomeApplication(Adw.Application):
             return True
         self._modal_wait = False
         if modal_dialog_open():
-            # La modale garde le focus : l'accueil s'affiche sans le prendre.
+            # Après 120 s, la modale garde le focus. L'accueil s'affiche
+            # sans le demander.
+            self.window.set_focus_on_map(False)
             self.window.set_visible(True)
             return False
+        self.window.set_focus_on_map(True)
         self.window.present()
         return False
 

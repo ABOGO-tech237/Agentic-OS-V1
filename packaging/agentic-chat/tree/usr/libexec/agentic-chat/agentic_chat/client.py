@@ -215,14 +215,14 @@ class DaemonClient:
             raise
         except TimeoutError as exc:
             raise ChatError(
-                "La génération a dépassé le délai. Réessayez ou arrêtez l'envoi.",
+                "La génération a dépassé le délai. Réessayez ou arrêtez l’envoi.",
                 code="delai",
             ) from exc
         except (OSError, http.client.HTTPException) as exc:
             if self._cancelled:
                 raise ChatError("Envoi arrêté.", code="annule") from exc
             raise ChatError(
-                "L'envoi a été interrompu. Réessayez.",
+                "L’envoi a été interrompu. Réessayez.",
                 code="reseau",
             ) from exc
         finally:
@@ -291,6 +291,9 @@ class DaemonClient:
 
     def secret_status(self, provider: str) -> dict[str, Any]:
         return self.request("GET", f"/v1/secrets/{provider}/status")
+
+    def secret_recover(self, provider: str) -> dict[str, Any]:
+        return self.request("POST", f"/v1/secrets/{provider}/recover")
 
     def secret_set(self, provider: str, key: str) -> dict[str, Any]:
         return self.request("PUT", f"/v1/secrets/{provider}", {"key": key})

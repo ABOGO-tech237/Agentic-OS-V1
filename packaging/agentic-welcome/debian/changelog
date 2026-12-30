@@ -1,10 +1,19 @@
-agentic-welcome (2.6.12) resolute; urgency=medium
+agentic-welcome (2.6.13) resolute; urgency=medium
 
+  * À l'étape de la clé, un secret déjà enregistré affiche
+    « Clé déjà enregistrée ». Le test de connexion ne laisse
+    plus le pont d'accessibilité retenir la boucle GTK.
+  * Si aucune clé n'est notée, le bouton « Retrouver une clé
+    déjà enregistrée » cherche une ancienne clé sans en lire
+    la valeur. La confirmation d'adresse montre schéma://hôte:port.
+  * Le statut d'une clé suit uniquement la réponse du service.
+    Après 120 s, si une modale est encore ouverte, l'accueil
+    s'affiche sans prendre le focus.
   * Au redémarrage, une clé déjà enregistrée est reconnue
     par le statut du service, sans ouvrir le trousseau.
     Si le trousseau est verrouillé ou absent, l'accueil
     demande de le déverrouiller et n'en crée pas un vide.
-    Le paquet dépend d'agentic-core (>= 2.3.17) pour le statut
+    Le paquet dépend d'agentic-core (>= 2.3.18) pour le statut
     de clé sans lecture du trousseau. Tester avec le champ vide
     interroge le démon pour une ancienne clé. Le centrage
     utilise le moniteur de la surface, ou le premier moniteur.

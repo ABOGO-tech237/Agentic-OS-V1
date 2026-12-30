@@ -1,5 +1,5 @@
 # État visuel du panneau Agentic IA pendant une génération. GNU GPL v3.
-"""Couleurs et activation des boutons, indépendantes d'UNO."""
+"""Couleurs et activation des boutons, indépendantes d’UNO."""
 
 from __future__ import annotations
 

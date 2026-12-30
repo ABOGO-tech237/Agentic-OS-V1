@@ -15,7 +15,7 @@ _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
 def extract_json(text: str) -> Any:
     raw = (text or "").strip()
     if not raw:
-        raise OfficeError("Le modèle n'a renvoyé aucun contenu.", code="reponse")
+        raise OfficeError("Le modèle n’a renvoyé aucun contenu.", code="reponse")
     fenced = _FENCE.search(raw)
     if fenced:
         raw = fenced.group(1).strip()
@@ -29,11 +29,11 @@ def extract_json(text: str) -> Any:
                 return json.loads(raw[start : end + 1])
             except json.JSONDecodeError as exc:
                 raise OfficeError(
-                    "La réponse du modèle n'est pas un JSON exploitable.",
+                    "La réponse du modèle n’est pas un JSON exploitable.",
                     code="reponse",
                 ) from exc
         raise OfficeError(
-            "La réponse du modèle n'est pas un JSON exploitable.",
+            "La réponse du modèle n’est pas un JSON exploitable.",
             code="reponse",
         )
 
@@ -50,4 +50,4 @@ def extract_formula(text: str) -> str:
             return candidate
     if raw.startswith("="):
         return raw.splitlines()[0].strip()
-    raise OfficeError("Aucune formule n'a été produite.", code="formule")
+    raise OfficeError("Aucune formule n’a été produite.", code="formule")

@@ -1,5 +1,5 @@
 # Adaptateurs de documents, mockables. GNU GPL v3.
-"""Contrats Docs, Sheets et Slides, indépendants d'UNO."""
+"""Contrats Docs, Sheets et Slides, indépendants d’UNO."""
 
 from __future__ import annotations
 

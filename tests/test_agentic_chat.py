@@ -75,6 +75,9 @@ class FakeClient:
     def health(self) -> dict:
         return {"ok": True}
 
+    def status(self) -> dict:
+        return {"ok": True, "local_slot_busy": False}
+
     def list_conversations(self, query: str = "") -> list[dict]:
         self.list_calls += 1
         items = list(self.conversations.values())
@@ -600,6 +603,7 @@ class HeadlessUiTests(unittest.TestCase):
         from agentic_chat.window import ChatWindow
 
         win = ChatWindow(app, ConversationController(FakeClient()), SettingsController(FakeClient()))
+        win._finish_build()
         self.assertEqual(win.get_opacity(), 1)
         win._center_tries = 0
         win._chat_window_id = lambda: ""
@@ -630,6 +634,7 @@ class HeadlessUiTests(unittest.TestCase):
         app.register(None)
         client = FakeClient()
         win = ChatWindow(app, ConversationController(client), SettingsController(client))
+        win._finish_build()
         self.assertEqual(win.get_title(), "Agentic Chat")
         self.assertEqual(client.list_calls, 0)
         win.conversations.create("Headless")
@@ -686,6 +691,7 @@ class HeadlessUiTests(unittest.TestCase):
         app.register(None)
         client = FailingClient()
         win = ChatWindow(app, ConversationController(client), SettingsController(client))
+        win._finish_build()
         with tempfile.TemporaryDirectory() as tmp:
             shot = Path(tmp) / "agentic-chat-capture.png"
             shot.write_bytes(
@@ -729,6 +735,7 @@ class HeadlessUiTests(unittest.TestCase):
         app.register(None)
         client = RecordingClient()
         win = ChatWindow(app, ConversationController(client), SettingsController(client))
+        win._finish_build()
         with tempfile.TemporaryDirectory() as tmp:
             shot = Path(tmp) / "agentic-chat-capture.png"
             shot.write_bytes(b"\x89PNG\r\n\x1a\nfake")
@@ -861,6 +868,7 @@ class CaptureAndSendTests(unittest.TestCase):
         app.register(None)
         client = Recording()
         win = ChatWindow(app, ConversationController(client), SettingsController(client))
+        win._finish_build()
         win.conversations.create("Une fois")
         win.input.get_buffer().set_text("bonjour unique")
         win._on_send()
@@ -892,6 +900,7 @@ class CaptureAndSendTests(unittest.TestCase):
         app.register(None)
         client = FakeClient()
         win = ChatWindow(app, ConversationController(client), SettingsController(client))
+        win._finish_build()
         win.input.get_buffer().set_text("ne pas effacer")
         win._busy = True
         win._send_done = True
@@ -930,15 +939,22 @@ class CaptureAndSendTests(unittest.TestCase):
         app = Adw.Application(application_id="org.agentic.Chat.StopQueue")
         app.register(None)
         win = ChatWindow(app, ConversationController(FakeClient()), SettingsController(FakeClient()))
+        win._finish_build()
         win._busy = True
         win._send_done = False
         win._on_send_stop()
         self.assertIn("termine le bloc en cours", win.error_banner.get_text())
         win.input.get_buffer().set_text("salut")
         win._on_send()
-        self.assertEqual(win._queued_send, "salut")
+        cid = win.conversations.current_id or ""
+        self.assertEqual(list(win._queue_for(cid)), ["salut"])
+        win.input.get_buffer().set_text("encore")
+        win._on_send()
+        self.assertEqual(list(win._queue_for(cid)), ["salut", "encore"])
         self.assertEqual(win.input.get_buffer().get_char_count(), 0)
-        self.assertIn("file d'attente", win.error_banner.get_text())
+        banner = win.error_banner.get_text()
+        self.assertIn("termine le bloc en cours", banner)
+        self.assertIn("file d’attente", banner)
         buf = win.input.get_buffer()
         buf.set_text("abc")
         win._on_input_key(None, Gdk.KEY_a, 0, Gdk.ModifierType.CONTROL_MASK)

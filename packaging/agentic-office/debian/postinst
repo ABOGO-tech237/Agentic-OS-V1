@@ -57,6 +57,7 @@ if [ "$1" = "configure" ]; then
       if ! "$parser" -Q "$profile" >/dev/null 2>&1; then
         echo "agentic-office: le profil $(basename "$profile") ne compile pas" >&2
       fi
+      # Le rechargement réel, avec attach_disconnected, est fait par load-apparmor.
       features=""
       for candidate in /etc/apparmor.d/abi/4.0 /etc/apparmor/features /etc/apparmor.d/features /var/lib/apparmor/features; do
         if [ -f "$candidate" ]; then

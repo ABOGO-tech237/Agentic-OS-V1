@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 python3 "$ROOT/tests/test_agentic_core.py"
 bash "$ROOT/build/package-agentic-core.sh" "$ROOT/out/debs-v21-selftest"
-test -f "$ROOT/out/debs-v21-selftest/agentic-core_2.3.17_all.deb"
+test -f "$ROOT/out/debs-v21-selftest/agentic-core_2.3.18_all.deb"
 python3 - "$ROOT/packaging/agentic-core/tree/usr/libexec/agenticd/main.py" <<'PY'
 import sys
 from pathlib import Path
@@ -21,5 +21,6 @@ if grep -q 'lightdm-autologin\|lightdm-greeter' "$ROOT/build/install-v21.sh"; th
   echo "install-v21 ne doit pas modifier l'autologin ni le greeter" >&2
   exit 1
 fi
-grep -q 'emperor-ia (>= 0.3.7)' "$ROOT/packaging/agentic-core/debian/control"
+grep -q 'emperor-ia (>= 0.3.9)' "$ROOT/packaging/agentic-core/debian/control"
+python3 "$ROOT/tests/test_ai_bench_cancel.py"
 echo "agentic-core-selftest ok"

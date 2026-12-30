@@ -7,7 +7,7 @@ python3 "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/assistant.py" se
 bash "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/start-server" --self-test
 bash "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/privileged" --self-test
 bash "$ROOT/build/package-emperor-ia.sh" "$ROOT/out/debs-ia-selftest"
-test -f "$ROOT/out/debs-ia-selftest/emperor-ia_0.3.8_all.deb"
+test -f "$ROOT/out/debs-ia-selftest/emperor-ia_0.3.9_all.deb"
 if grep -q 'Before=systemd-user-sessions.service' \
   "$ROOT/packaging/emperor-ia/tree/usr/lib/systemd/system/emperor-ia-apparmor.service"; then
   echo "emperor-ia-apparmor retarde encore la connexion" >&2
@@ -170,6 +170,7 @@ cp "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/check-apparmor-state"
   "$userns_dir/check-apparmor-state"
 chmod 0755 "$userns_dir/require-apparmor" "$userns_dir/check-apparmor-state"
 userns_ok=0
+userns_map=""
 if command -v systemd-run >/dev/null 2>&1 \
   && systemd-run --user --quiet --wait --collect -p PrivateTmp=yes \
     --setenv=AGENTIC_APPARMOR_STATE="$state" \
@@ -177,20 +178,156 @@ if command -v systemd-run >/dev/null 2>&1 \
     --setenv=AGENTIC_APPARMOR_WAIT_SEC=2 \
     /bin/sh "$userns_dir/require-apparmor"; then
   userns_ok=1
-elif command -v unshare >/dev/null 2>&1 \
-  && unshare -U --map-user="$(id -u)" --map-group="$(id -g)" \
+  userns_map=$(systemd-run --user --quiet --wait --collect -p PrivateTmp=yes cat /proc/self/uid_map)
+elif command -v unshare >/dev/null 2>&1; then
+  userns_map=$(unshare -U --map-user="$(id -u)" --map-group="$(id -g)" cat /proc/self/uid_map)
+  if unshare -U --map-user="$(id -u)" --map-group="$(id -g)" \
     env AGENTIC_APPARMOR_STATE="$state" \
     AGENTIC_APPARMOR_CHECK="$userns_dir/check-apparmor-state" \
     AGENTIC_APPARMOR_WAIT_SEC=2 \
     sh "$userns_dir/require-apparmor"; then
-  userns_ok=1
+    userns_ok=1
+  fi
+fi
+if [[ -z "${userns_map:-}" ]]; then
+  echo "le test userns n'a pas lu /proc/self/uid_map" >&2
+  rm -rf "$userns_dir"
+  exit 1
+fi
+if printf '%s\n' "$userns_map" | awk '$1 == 0 && $2 == 0 { found = 1 } END { exit found ? 0 : 1 }'; then
+  echo "uid_map de l'espace de noms mappe encore root vers root : $userns_map" >&2
+  rm -rf "$userns_dir"
+  exit 1
+fi
+if [[ "$userns_ok" -eq 1 && -n "${userns_map:-}" ]] \
+  && ! printf '%s\n' "$userns_map" | awk -v me="$(id -u)" '
+    $1 == me && $2 == me { found = 1 }
+    $1 == 0 && $2 != 0 { found = 1 }
+    END { exit found ? 0 : 1 }
+  '; then
+  echo "mappage userns inattendu : $userns_map" >&2
+  rm -rf "$userns_dir"
+  exit 1
 fi
 if [[ "$userns_ok" -ne 1 ]]; then
   echo "require-apparmor a échoué dans un espace de noms où root n'est pas mappé" >&2
+  echo "uid_map=$userns_map" >&2
   rm -rf "$userns_dir"
   exit 1
 fi
 rm -rf "$userns_dir"
+# Marqueur appartenant à nobody, hors de tout userns : refus.
+nobody_owned=$(mktemp -d)
+chmod 0755 "$nobody_owned"
+printf '%s\n' '/usr/bin/llama-server (enforce)' 'emperor-ia (enforce)' >"$nobody_owned/apparmor.state"
+chmod 0644 "$nobody_owned/apparmor.state"
+if [[ "$(id -u)" -eq 0 ]]; then
+  chown 0:0 "$nobody_owned"
+  chown nobody:nogroup "$nobody_owned/apparmor.state"
+else
+  sudo -n chown 0:0 "$nobody_owned"
+  sudo -n chmod 0755 "$nobody_owned"
+  sudo -n chown nobody:nogroup "$nobody_owned/apparmor.state"
+fi
+if sh "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/check-apparmor-state" "$nobody_owned/apparmor.state"; then
+  echo "check-apparmor-state a accepté un marqueur appartenant à nobody hors userns" >&2
+  sudo -n rm -rf "$nobody_owned"
+  exit 1
+fi
+nobody_rc=0
+sh "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/check-apparmor-state" "$nobody_owned/apparmor.state" || nobody_rc=$?
+if [[ "$nobody_rc" -ne 1 ]]; then
+  echo "le refus du marqueur nobody doit rendre 1, pas $nobody_rc" >&2
+  sudo -n rm -rf "$nobody_owned"
+  exit 1
+fi
+sudo -n rm -rf "$nobody_owned"
+# uid 0 n'est accepté que si uid_map vaut « 0 0 ».
+host_map=$(awk 'NR == 1 { print $1, $2 }' /proc/self/uid_map)
+if [[ "$host_map" != "0 0" ]]; then
+  echo "la carte uid de l'hôte ne commence pas par 0 0 : $host_map" >&2
+  exit 1
+fi
+if [[ "$(id -u)" -eq 0 ]]; then
+  root_map_check=(sh "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/check-apparmor-state" "$state")
+else
+  root_map_check=(sudo -n sh "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/check-apparmor-state" "$state")
+fi
+if ! "${root_map_check[@]}"; then
+  echo "check-apparmor-state a refusé uid 0 alors que uid_map vaut 0 0" >&2
+  exit 1
+fi
+# unshare -Ur donne uid 0, mais la carte ne commence pas par « 0 0 ».
+# Un marqueur forgé dans cet espace doit être refusé.
+if command -v unshare >/dev/null 2>&1; then
+  forged=$(mktemp -d)
+  chmod 0755 "$forged"
+  printf '%s\n' '/usr/bin/llama-server (enforce)' 'emperor-ia (enforce)' >"$forged/apparmor.state"
+  chmod 0644 "$forged/apparmor.state"
+  forged_map=$(unshare -Ur cat /proc/self/uid_map)
+  forged_head=$(printf '%s\n' "$forged_map" | awk 'NR == 1 { print $1, $2 }')
+  if [[ "$forged_head" == "0 0" ]]; then
+    echo "unshare -Ur a produit une carte 0 0 : $forged_map" >&2
+    rm -rf "$forged"
+    exit 1
+  fi
+  if [[ "$forged_head" != "0 $(id -u)" ]]; then
+    echo "mappage unshare -Ur inattendu : $forged_map" >&2
+    rm -rf "$forged"
+    exit 1
+  fi
+  if unshare -Ur sh "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/check-apparmor-state" "$forged/apparmor.state"; then
+    echo "check-apparmor-state a accepté un marqueur forgé dans unshare -Ur" >&2
+    rm -rf "$forged"
+    exit 1
+  fi
+  rm -rf "$forged"
+fi
+# uid_map illisible, ou awk en échec : le contrôle refuse.
+hard_dir=$(mktemp -d)
+chmod 0755 "$hard_dir"
+marker_dir=$hard_dir/marker
+mkdir "$marker_dir"
+printf '%s\n' '/usr/bin/llama-server (enforce)' 'emperor-ia (enforce)' >"$marker_dir/apparmor.state"
+chmod 0644 "$marker_dir/apparmor.state"
+if [[ "$(id -u)" -eq 0 ]]; then
+  chown 0:0 "$marker_dir" "$marker_dir/apparmor.state"
+  chmod 0755 "$marker_dir"
+else
+  sudo -n chown 0:0 "$marker_dir" "$marker_dir/apparmor.state"
+  sudo -n chmod 0755 "$marker_dir"
+fi
+unread_map=$hard_dir/uid_map-absent
+sed "s|/proc/self/uid_map|$unread_map|g" \
+  "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/check-apparmor-state" >"$hard_dir/check-unreadable"
+chmod 0755 "$hard_dir/check-unreadable"
+if [[ "$(id -u)" -eq 0 ]]; then
+  unread_cmd=(sh "$hard_dir/check-unreadable" "$marker_dir/apparmor.state")
+else
+  unread_cmd=(sudo -n sh "$hard_dir/check-unreadable" "$marker_dir/apparmor.state")
+fi
+if "${unread_cmd[@]}"; then
+  echo "check-apparmor-state a accepté un uid_map illisible" >&2
+  sudo -n rm -rf "$hard_dir"
+  exit 1
+fi
+fail_awk=$hard_dir/awk-fail
+printf '%s\n' '#!/bin/sh' 'exit 1' >"$fail_awk"
+chmod 0755 "$fail_awk"
+sed "s|/usr/bin/awk|$fail_awk|g" \
+  "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/check-apparmor-state" >"$hard_dir/check-awk"
+chmod 0755 "$hard_dir/check-awk"
+if [[ "$(id -u)" -eq 0 ]]; then
+  awk_cmd=(sh "$hard_dir/check-awk" "$marker_dir/apparmor.state")
+else
+  awk_cmd=(sudo -n sh "$hard_dir/check-awk" "$marker_dir/apparmor.state")
+fi
+if "${awk_cmd[@]}"; then
+  echo "check-apparmor-state a accepté un marqueur alors que awk échoue" >&2
+  sudo -n rm -rf "$hard_dir"
+  exit 1
+fi
+sudo -n rm -rf "$hard_dir"
 chmod 0644 "$profiles"
 if [[ "$(id -u)" -eq 0 ]]; then
   rm -f "$state" "$profiles"

@@ -1,5 +1,5 @@
 # Opérations UNO sur Writer, Calc et Impress. GNU GPL v3.
-"""Insertion native, regroupée dans un seul contexte d'annulation."""
+"""Insertion native, regroupée dans un seul contexte d’annulation."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def current_document(ctx: Any) -> Any:
     )
     doc = desktop.getCurrentComponent()
     if doc is None:
-        raise OfficeError("Aucun document n'est ouvert.", code="document")
+        raise OfficeError("Aucun document n’est ouvert.", code="document")
     return doc
 
 

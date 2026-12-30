@@ -336,6 +336,36 @@ def local_server_started(base_url: str) -> bool:
         return False
 
 
+def local_slot_busy(base_url: str = "http://127.0.0.1:8088/v1") -> bool:
+    """Vrai tant que llama-server traite encore une requête, même après l'annulation."""
+    import urllib.error
+    import urllib.request
+    from urllib.parse import urlparse
+
+    parsed = urlparse(base_url)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or 8088
+    url = f"http://{host}:{port}/slots"
+    try:
+        with urllib.request.urlopen(url, timeout=1.5) as response:
+            raw = response.read().decode("utf-8", errors="replace")
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return False
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        return False
+    slots = payload if isinstance(payload, list) else payload.get("slots") if isinstance(payload, dict) else None
+    if not isinstance(slots, list):
+        return False
+    for slot in slots:
+        if not isinstance(slot, dict):
+            continue
+        if slot.get("is_processing") is True or slot.get("processing") is True:
+            return True
+    return False
+
+
 def require_local_server(base_url: str) -> None:
     if not apparmor_confinement_ready():
         raise AgenticError(

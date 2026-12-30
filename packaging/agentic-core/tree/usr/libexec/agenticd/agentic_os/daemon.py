@@ -36,6 +36,7 @@ from .key_bindings import (
     presence_known,
     record_presence,
     remember_binding,
+    remember_official_binding,
     verify_key_binding,
 )
 from .redact import redact_obj, redact_text
@@ -160,7 +161,18 @@ class App:
             "conversations": len(self.db.list_conversations()),
             "tasks": len(self.db.list_tasks()),
             "computer": self.computer.status(),
+            "local_slot_busy": self._local_slot_busy(),
         }
+
+    def _local_slot_busy(self) -> bool:
+        from .adapters import local_slot_busy
+
+        spec = (self.config.get("providers") or {}).get("local") or {}
+        base = str(spec.get("base_url") or "http://127.0.0.1:8088/v1")
+        try:
+            return bool(local_slot_busy(base))
+        except Exception:
+            return False
 
     def handle(self, method: str, path: str, body: dict[str, Any] | None) -> tuple[int, dict[str, Any]]:
         try:
@@ -295,6 +307,18 @@ class App:
                 return False
         return key_recorded(provider)
 
+    def _sync_key_presence(self, provider: str) -> None:
+        from .secrets import MemorySecretStore
+
+        if isinstance(self.secrets, MemorySecretStore):
+            return
+        try:
+            present = bool(self.secrets.has_key(provider))
+        except AgenticError:
+            return
+        if not presence_known(provider) or key_recorded(provider) != present:
+            record_presence(provider, present)
+
     def catalog(self) -> dict[str, Any]:
         profile = self.profiles.profile
         providers = []
@@ -397,11 +421,11 @@ class App:
         adapter = str(spec.get("adapter") or "")
         ephemeral = (ephemeral_key or "").strip()
         if adapter != "local_llama" and not ephemeral:
+            self._sync_key_presence(provider)
             require_key(self.secrets, provider)
-            if not presence_known(provider) and not isinstance(self.secrets, MemorySecretStore):
-                record_presence(provider, True)
         key = ephemeral or None
         if not key and self.secrets.has_key(provider):
+            self._sync_key_presence(provider)
             verify_key_binding(provider, spec, self.secrets)
         if os.environ.get("AGENTICD_PROBE", "") == "mock":
             return {
@@ -677,6 +701,7 @@ class App:
             if not finished:
                 self.db.finish_action(action["id"], "cancelled", "Envoi interrompu.")
             self._forget_request(request_id)
+            clear_cancel(request_id)
 
     def _cancel_pending(self, request_id: str) -> bool:
         if not request_id:
@@ -699,6 +724,7 @@ class App:
         # L'identifiant persisté reste : un même request_id ne doit pas
         # enregistrer le message utilisateur une seconde fois.
         self._cancelled.discard(request_id)
+        clear_cancel(request_id)
 
     def _trim_request_ids(self) -> None:
         for bucket in (self._cancelled, self._persisted_requests):
@@ -717,7 +743,10 @@ class App:
             record_presence(provider)
             spec = self.config["providers"].get(provider) or {}
             base = str(spec.get("base_url") or "")
-            remembered = remember_binding(provider, base) if base else {}
+            if base:
+                remembered = remember_binding(provider, base)
+            else:
+                remembered = remember_official_binding(provider)
             self._key_hosts[provider] = str(remembered.get("host") or _url_host(base))
             return 200, {"ok": True, "provider": provider, "present": True}
         if method == "DELETE" and not action:
@@ -739,6 +768,11 @@ class App:
                 payload["key_port"] = int(bound.get("port") or 0)
                 payload["key_scheme"] = str(bound.get("scheme") or "")
             return 200, {"ok": True, **payload}
+        if method == "POST" and action == "recover":
+            # Clic explicite seulement. La valeur de la clé n'est pas lue.
+            present = bool(self.secrets.probe_presence(provider))
+            record_presence(provider, present)
+            return 200, {"ok": True, "provider": provider, "present": present}
         if method == "POST" and action == "verify":
             present = self.secrets.has_key(provider)
             if not present:

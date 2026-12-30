@@ -5,7 +5,7 @@ from __future__ import annotations
 
 
 class ChatError(Exception):
-    """Erreur montrée dans l'interface, sans secret."""
+    """Erreur montrée dans l’interface, sans secret."""
 
     def __init__(self, message: str, code: str = "erreur") -> None:
         super().__init__(message)
@@ -15,7 +15,7 @@ class ChatError(Exception):
 
 def daemon_unreachable() -> ChatError:
     return ChatError(
-        "Le daemon agenticd n'est pas joignable. "
+        "Le daemon agenticd n’est pas joignable. "
         "Vérifiez que le service utilisateur agenticd est démarré.",
         code="daemon",
     )

@@ -184,7 +184,7 @@ class OfficeTests(unittest.TestCase):
         self.assertIn("org.agentic.office", desc)
         self.assertIn("Agentic IA", desc)
         addons = (EXT / "Addons.xcu").read_text(encoding="utf-8")
-        self.assertIn("Rédiger avec l'IA", addons)
+        self.assertIn("Rédiger avec l’IA", addons)
         self.assertIn("Générer une formule", addons)
         self.assertIn("Créer des diapositives", addons)
         self.assertIn("OfficeNotebookBar", addons)
@@ -217,8 +217,10 @@ class OfficeTests(unittest.TestCase):
         self.assertEqual(doc.undo.undo(), "Agentic IA : reformuler")
         docs_summarize(WriterDoc(text="abc", selection="abc"), MockCompleter(default="Résumé"))
         proof = WriterDoc(text="fote", selection="fote")
-        docs_proofread(proof, MockCompleter(default="faute"))
+        proof_mock = MockCompleter(default="faute")
+        docs_proofread(proof, proof_mock)
         self.assertEqual(proof.selection, "faute")
+        self.assertTrue(proof_mock.calls)
         structured = WriterDoc(text="idee", selection="idee")
         docs_structure(
             structured,
@@ -381,9 +383,7 @@ class MockHttpOfficeTests(unittest.TestCase):
             token.write_text("jeton-test\n", encoding="utf-8")
             sock = Path(tmp.name) / "missing.sock"
             bridge = DaemonBridge(sock=sock, token_file=token, host=str(host), port=int(port))
-            with self.assertRaises(OfficeError) as ctx:
-                bridge.complete("Consigne")
-            self.assertEqual(ctx.exception.code, "daemon")
+            self.assertEqual(bridge.complete("Consigne"), "Texte office")
             tmp.cleanup()
         finally:
             server.shutdown()
@@ -392,7 +392,7 @@ class MockHttpOfficeTests(unittest.TestCase):
 
 class PackageTests(unittest.TestCase):
     def test_built_oxt_if_present(self) -> None:
-        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.5.18_all.deb"
+        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.5.19_all.deb"
         if not oxt.is_file():
             self.skipTest("paquet non construit")
         # Contrôle effectué par le selftest shell ; ici on relit l'oxt du stage si besoin.
@@ -418,10 +418,10 @@ class SidebarAndBridgeTests(unittest.TestCase):
         writer = [label for _cmd, label, _primary in buttons_for("writer")]
         calc = [label for _cmd, label, _primary in buttons_for("calc")]
         impress = [label for _cmd, label, _primary in buttons_for("impress")]
-        self.assertIn("Corriger l'orthographe", writer)
+        self.assertIn("Corriger l’orthographe", writer)
         self.assertNotIn("Générer une formule", writer)
         self.assertIn("Générer une formule", calc)
-        self.assertNotIn("Corriger l'orthographe", calc)
+        self.assertNotIn("Corriger l’orthographe", calc)
         self.assertIn("Créer des diapositives", impress)
         self.assertEqual(writer.count("Réglages"), 0)
         self.assertEqual(calc.count("Réglages"), 0)
@@ -464,25 +464,34 @@ class SidebarAndBridgeTests(unittest.TestCase):
 
     def test_wait_apparmor_returns_when_profile_is_listed(self) -> None:
         script = REPO / "packaging/agentic-office/tree/usr/libexec/agentic-office/wait-apparmor"
+        source = script.read_text(encoding="utf-8")
+        self.assertNotIn("apparmor/profiles", source.split("profiles", 1)[-1] if "grep" in source else "")
+        self.assertNotIn("grep -q 'libreoffice-soffice'", source)
+        self.assertIn("/sys/module/apparmor/parameters/enabled", source)
+        self.assertIn("systemctl is-active agentic-office-apparmor.service", source)
         with tempfile.TemporaryDirectory() as tmp:
-            profiles = Path(tmp) / "profiles"
-            profiles.write_text("libreoffice-soffice (complain)\n", encoding="utf-8")
+            enabled = Path(tmp) / "enabled"
+            enabled.write_text("Y\n", encoding="utf-8")
+            fake_bin = Path(tmp) / "bin"
+            fake_bin.mkdir()
+            systemctl = fake_bin / "systemctl"
+            systemctl.write_text("#!/bin/sh\necho active\nexit 0\n", encoding="utf-8")
+            systemctl.chmod(0o755)
             env = os.environ.copy()
-            env["AGENTIC_APPARMOR_PROFILES"] = str(profiles)
+            env["PATH"] = f"{fake_bin}:/usr/bin:/bin"
+            env["AGENTIC_APPARMOR_ENABLED"] = str(enabled)
+            env["AGENTIC_APPARMOR_STATE"] = str(Path(tmp) / "absent")
             env["AGENTIC_APPARMOR_WAIT_SEC"] = "2"
             started = __import__("time").time()
             result = subprocess.run(["sh", str(script)], env=env, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertLess(__import__("time").time() - started, 1.5)
         with tempfile.TemporaryDirectory() as tmp:
-            fake_bin = Path(tmp) / "bin"
-            fake_bin.mkdir()
-            aa_enabled = fake_bin / "aa-enabled"
-            aa_enabled.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
-            aa_enabled.chmod(0o755)
+            enabled = Path(tmp) / "enabled"
+            enabled.write_text("N\n", encoding="utf-8")
             env = os.environ.copy()
-            env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
-            env["AGENTIC_APPARMOR_PROFILES"] = str(Path(tmp) / "absent")
+            env["AGENTIC_APPARMOR_ENABLED"] = str(enabled)
+            env["AGENTIC_APPARMOR_STATE"] = str(Path(tmp) / "absent")
             env["AGENTIC_APPARMOR_WAIT_SEC"] = "20"
             started = __import__("time").time()
             result = subprocess.run(["sh", str(script)], env=env, text=True, capture_output=True)
@@ -490,42 +499,54 @@ class SidebarAndBridgeTests(unittest.TestCase):
             self.assertLess(__import__("time").time() - started, 1.5)
             self.assertNotIn("Préparation de la sécurité", result.stderr)
         with tempfile.TemporaryDirectory() as tmp:
+            enabled = Path(tmp) / "enabled"
+            enabled.write_text("Y\n", encoding="utf-8")
+            marker = Path(tmp) / "apparmor.state"
+            marker.write_text("libreoffice-soffice (loaded)\n", encoding="utf-8")
             fake_bin = Path(tmp) / "bin"
             fake_bin.mkdir()
+            systemctl = fake_bin / "systemctl"
+            systemctl.write_text("#!/bin/sh\necho inactive\nexit 3\n", encoding="utf-8")
+            systemctl.chmod(0o755)
             env = os.environ.copy()
             env["PATH"] = f"{fake_bin}:/usr/bin:/bin"
-            env["AGENTIC_APPARMOR_ENABLED"] = str(Path(tmp) / "enabled")
-            Path(env["AGENTIC_APPARMOR_ENABLED"]).write_text("N\n", encoding="utf-8")
-            env["AGENTIC_APPARMOR_PROFILES"] = str(Path(tmp) / "absent")
-            env["AGENTIC_APPARMOR_WAIT_SEC"] = "20"
-            started = __import__("time").time()
-            result = subprocess.run(["sh", str(script)], env=env, text=True, capture_output=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertLess(__import__("time").time() - started, 1.5)
-            self.assertNotIn("Préparation de la sécurité", result.stderr)
+            env["AGENTIC_APPARMOR_ENABLED"] = str(enabled)
+            env["AGENTIC_APPARMOR_STATE"] = str(marker)
+            env["AGENTIC_APPARMOR_WAIT_SEC"] = "2"
+            sudo = subprocess.run(["sudo", "-n", "true"], check=False, capture_output=True)
+            if sudo.returncode == 0:
+                subprocess.run(["sudo", "-n", "chown", "0:0", str(marker)], check=True)
+                started = __import__("time").time()
+                result = subprocess.run(["sh", str(script)], env=env, text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertLess(__import__("time").time() - started, 1.5)
         with tempfile.TemporaryDirectory() as tmp:
-            profiles = Path(tmp) / "profiles"
-            profiles.write_text("autre-profil (enforce)\n", encoding="utf-8")
             clock = Path(tmp) / "clock"
             clock.write_text("0\n", encoding="utf-8")
             fake_bin = Path(tmp) / "bin"
             fake_bin.mkdir()
             systemctl = fake_bin / "systemctl"
-            systemctl.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            systemctl.write_text("#!/bin/sh\necho inactive\nexit 3\n", encoding="utf-8")
             systemctl.chmod(0o755)
-            aa_enabled = fake_bin / "aa-enabled"
-            aa_enabled.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-            aa_enabled.chmod(0o755)
             env = os.environ.copy()
-            env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
-            env["AGENTIC_APPARMOR_PROFILES"] = str(profiles)
+            env["PATH"] = f"{fake_bin}:/usr/bin:/bin"
+            enabled = Path(tmp) / "enabled"
+            enabled.write_text("Y\n", encoding="utf-8")
+            env["AGENTIC_APPARMOR_ENABLED"] = str(enabled)
+            env["AGENTIC_APPARMOR_STATE"] = str(Path(tmp) / "absent")
             env["AGENTIC_APPARMOR_WAIT_SEC"] = "20"
             env["AGENTIC_APPARMOR_FAKE_CLOCK"] = str(clock)
+            env["AGENTIC_TRACE"] = "1"
             started = __import__("time").time()
             result = subprocess.run(["sh", str(script)], env=env, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(clock.read_text(encoding="utf-8").strip(), "20")
             self.assertLess(__import__("time").time() - started, 2)
+            self.assertIn("wait-apparmor i=0", result.stderr)
+            self.assertIn("service_src=systemctl", result.stderr)
+            self.assertIn("state_src=", result.stderr)
+            self.assertIn("enabled_src=", result.stderr)
+            self.assertEqual(result.stderr.count("wait-apparmor i="), 20)
         unit = (
             REPO / "packaging/agentic-office/tree/usr/lib/systemd/system/agentic-office-apparmor.service"
         ).read_text(encoding="utf-8")
@@ -540,6 +561,35 @@ class SidebarAndBridgeTests(unittest.TestCase):
         self.assertNotIn("display-manager.service", unit)
         postinst = (REPO / "packaging/agentic-office/debian/postinst").read_text(encoding="utf-8")
         self.assertIn("/sys/kernel/security/apparmor/profiles", postinst)
+
+    def test_office_socket_rule_compiles_with_apparmor_parser(self) -> None:
+        parser = "/usr/sbin/apparmor_parser"
+        if not Path(parser).is_file():
+            self.skipTest("apparmor_parser absent")
+        local = REPO / "packaging/agentic-office/tree/usr/share/agentic-office/apparmor-local-soffice"
+        text = local.read_text(encoding="utf-8")
+        self.assertIn("/run/user/[0-9]*/agenticd.sock rw,", text)
+        self.assertNotIn("/run/user/[0-9]*/**", text)
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp) / "libreoffice-soffice"
+            profile.write_text(
+                "#include <tunables/global>\n"
+                "profile libreoffice-soffice flags=(attach_disconnected) {\n"
+                f"  #include \"{local}\"\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            done = subprocess.run(
+                [parser, "-Q", str(profile)],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+        load = (
+            REPO / "packaging/agentic-office/tree/usr/libexec/agentic-office/load-apparmor"
+        ).read_text(encoding="utf-8")
+        self.assertIn("attach_disconnected", load)
 
     def test_bridge_reads_per_user_loopback_port(self) -> None:
         from agentic_office.bridge import loopback_port

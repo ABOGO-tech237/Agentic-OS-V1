@@ -98,15 +98,32 @@ class DaemonBridge:
 
     def _connect(self) -> tuple[http.client.HTTPConnection, dict[str, str]]:
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
-        if not self.sock.exists():
-            raise daemon_unreachable()
-        conn = UnixHTTPConnection(str(self.sock))
+        unix_error: OSError | None = None
+        if self.sock.exists():
+            conn = UnixHTTPConnection(str(self.sock))
+            try:
+                conn.connect()
+                return conn, headers
+            except OSError as exc:
+                unix_error = exc
+                _log_bridge_error(exc, self.sock)
+        # AppArmor peut refuser le socket Unix (chemin déconnecté).
+        # La boucle locale déjà prévue pour Office prend le relais.
         try:
-            conn.connect()
+            token = self.token_file.read_text(encoding="utf-8").strip()
+        except OSError:
+            token = ""
+        if not token:
+            if unix_error is not None:
+                raise daemon_unreachable() from unix_error
+            raise daemon_unreachable()
+        headers["Authorization"] = f"Bearer {token}"
+        loop = http.client.HTTPConnection(self.host, self.port, timeout=360.0)
+        try:
+            loop.connect()
         except OSError as exc:
-            _log_bridge_error(exc, self.sock)
             raise daemon_unreachable() from exc
-        return conn, headers
+        return loop, headers
 
     def request(
         self,

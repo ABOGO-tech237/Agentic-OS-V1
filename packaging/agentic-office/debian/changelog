@@ -1,8 +1,13 @@
-agentic-office (2.5.18) resolute; urgency=medium
+agentic-office (2.5.19) resolute; urgency=medium
 
-  * Si aa-enabled est absent, le lanceur lit
-    /sys/module/apparmor/parameters/enabled et n'attend pas
-    le profil quand AppArmor est inactif.
+  * Le lanceur lit /sys/module/apparmor/parameters/enabled et
+    n'attend plus /sys/kernel/security/apparmor/profiles.
+    Il attend que agentic-office-apparmor.service soit actif,
+    ou un marqueur root écrit par load-apparmor.
+    En CI, chaque tour d'attente écrit la source et la valeur lues.
+    Le profil LibreOffice rattache les chemins déconnectés et
+    n'autorise que le socket agenticd. Si ce socket est refusé,
+    Office passe par la boucle locale.
 
  -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 03:20:00 +0000
 

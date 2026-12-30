@@ -123,7 +123,7 @@ def sheets_analyze(doc: CalcDoc, completer: Completer) -> dict[str, Any]:
     raw = completer.complete("\n".join(lines), prompts.SHEETS_ANALYZE)
     data = extract_json(raw)
     if not isinstance(data, dict):
-        raise OfficeError("L'analyse de plage est illisible.", code="reponse")
+        raise OfficeError("L’analyse de plage est illisible.", code="reponse")
     rows = data.get("rows") or []
     summary = str(data.get("summary") or "")
     undo = _undo(doc, "Agentic IA : analyser la plage")
@@ -159,7 +159,7 @@ def slides_build(doc: ImpressDoc, completer: Completer, prompt: str) -> list[dic
     data = extract_json(raw)
     slides = data.get("slides") if isinstance(data, dict) else data
     if not isinstance(slides, list) or not slides:
-        raise OfficeError("Aucune diapositive n'a été produite.", code="reponse")
+        raise OfficeError("Aucune diapositive n’a été produite.", code="reponse")
     undo = _undo(doc, "Agentic IA : diapositives")
     try:
         doc.add_slides(slides)

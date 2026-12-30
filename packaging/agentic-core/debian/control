@@ -1,11 +1,11 @@
 Package: agentic-core
-Version: 2.3.17
+Version: 2.3.18
 Section: admin
 Priority: optional
 Architecture: all
 Maintainer: Agentic OS <agentic-os@localhost>
 Homepage: https://github.com/ABOGO-tech237/Agentic-OS-V1
-Depends: python3, emperor-ia (>= 0.3.7), libsecret-1-0, python3-secretstorage, systemd-zram-generator, python3-pil, python3-gi, gir1.2-atspi-2.0, gir1.2-gtk-3.0, at-spi2-core, xdotool, wmctrl, x11-utils, xclip, scrot, imagemagick, xfconf
+Depends: python3, emperor-ia (>= 0.3.9), libsecret-1-0, python3-secretstorage, systemd-zram-generator, python3-pil, python3-gi, gir1.2-atspi-2.0, gir1.2-gtk-3.0, at-spi2-core, xdotool, wmctrl, x11-utils, xclip, scrot, imagemagick, xfconf
 Recommends: gnome-keyring, libpam-gnome-keyring, gir1.2-gtk-4.0
 Description: Socle Agentic OS v2 — daemon, routeur, coffre-fort et Computer Use
  Daemon utilisateur agenticd, routeur multi-modèles, coffre-fort

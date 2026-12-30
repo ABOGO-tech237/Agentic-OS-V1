@@ -13,7 +13,7 @@
   <item oor:path="/org.openoffice.Office.UI.WriterWindowState/UIElements/States/org.openoffice.Office.UI.WindowState:WindowStateType['private:resource/menubar/menubar']"><prop oor:name="Visible" oor:op="fuse"><value>false</value></prop></item>
   <item oor:path="/org.openoffice.Office.UI.CalcWindowState/UIElements/States/org.openoffice.Office.UI.WindowState:WindowStateType['private:resource/menubar/menubar']"><prop oor:name="Visible" oor:op="fuse"><value>false</value></prop></item>
   <item oor:path="/org.openoffice.Office.UI.ImpressWindowState/UIElements/States/org.openoffice.Office.UI.WindowState:WindowStateType['private:resource/menubar/menubar']"><prop oor:name="Visible" oor:op="fuse"><value>false</value></prop></item>
-  <!-- Masquer la barre d'outils de dessin en doublon sous le ruban d'Agentic Slides -->
+  <!-- Masquer la barre d’outils de dessin en doublon sous le ruban d’Agentic Slides -->
   <item oor:path="/org.openoffice.Office.UI.ImpressWindowState/UIElements/States/org.openoffice.Office.UI.WindowState:WindowStateType['private:resource/toolbar/toolbar']"><prop oor:name="Visible" oor:op="fuse"><value>false</value></prop></item>
   <item oor:path="/org.openoffice.Office.UI.ImpressWindowState/UIElements/States/org.openoffice.Office.UI.WindowState:WindowStateType['private:resource/toolbar/drawingobjectbar']"><prop oor:name="Visible" oor:op="fuse"><value>false</value></prop></item>
 
@@ -28,7 +28,7 @@
   <item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="NotebookbarIconSize" oor:op="fuse"><value>1</value></prop></item>
   <item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="SidebarIconSize" oor:op="fuse"><value>1</value></prop></item>
 
-  <!-- Suppression de l'assistant de bienvenue, des nouveautés, de l'astuce du jour et du sélecteur de modèles Slides -->
+  <!-- Suppression de l’assistant de bienvenue, des nouveautés, de l’astuce du jour et du sélecteur de modèles Slides -->
   <item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="ShowTipOfTheDay" oor:op="fuse"><value>false</value></prop></item>
   <item oor:path="/org.openoffice.Setup/Product"><prop oor:name="WhatsNew" oor:op="fuse"><value>false</value></prop></item>
   <item oor:path="/org.openoffice.Setup/Product"><prop oor:name="WhatsNewDialog" oor:op="fuse"><value>false</value></prop></item>

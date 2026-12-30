@@ -1,2 +1,6 @@
 # Règle locale Agentic OS : LibreOffice joint le socket utilisateur d'agenticd.
+# Le chemin peut être vu comme déconnecté si soffice est dans un espace de
+# noms de montage. Le chargement ajoute alors flags=(attach_disconnected).
+# La règle reste limitée à ce socket.
 owner /run/user/[0-9]*/agenticd.sock rw,
+/run/user/[0-9]*/agenticd.sock rw,

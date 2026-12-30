@@ -9,7 +9,13 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import os
+
 from agentic_welcome import VERSION
+
+# GTK parle à AT-SPI par D-Bus sur le thread principal. Si ce bus ne
+# répond pas, l'attente par défaut est 25 s et retient idle_add.
+os.environ.setdefault("NO_AT_BRIDGE", "1")
 
 
 def main(argv: list[str] | None = None) -> int:

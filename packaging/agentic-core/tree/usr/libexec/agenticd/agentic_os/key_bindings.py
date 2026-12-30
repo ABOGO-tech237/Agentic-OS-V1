@@ -184,6 +184,17 @@ def remember_binding(provider: str, base_url: str) -> dict[str, Any]:
     return data[provider]
 
 
+def remember_official_binding(provider: str) -> dict[str, Any]:
+    official = FIXED_HOSTS.get(provider)
+    if official is None:
+        forget_binding(provider)
+        return {}
+    host, port, scheme = official
+    default_port = 443 if scheme == "https" else 80
+    base = f"{scheme}://{host}" if port == default_port else f"{scheme}://{host}:{port}"
+    return remember_binding(provider, base)
+
+
 def forget_binding(provider: str) -> None:
     data = load_bindings()
     if provider in data:
@@ -234,7 +245,7 @@ def verify_key_binding(provider: str, spec: dict[str, Any], store: Any) -> None:
                 code="hote",
             )
         raise AgenticError(
-            "L'hôte du fournisseur a changé. Confirmez avant de réutiliser la clé.",
+            f"L'hôte du fournisseur a changé. Confirmez avant de réutiliser la clé ({scheme}://{host}:{port}).",
             code="hote",
         )
     if (
@@ -244,6 +255,6 @@ def verify_key_binding(provider: str, spec: dict[str, Any], store: Any) -> None:
         or str(bound.get("schema") or "") != SCHEMA_NAME
     ):
         raise AgenticError(
-            "L'hôte du fournisseur a changé. La clé du trousseau n'est pas réutilisée sans confirmation.",
+            f"L'hôte du fournisseur a changé. La clé du trousseau n'est pas réutilisée sans confirmation ({scheme}://{host}:{port}).",
             code="hote",
         )

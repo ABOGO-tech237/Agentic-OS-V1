@@ -239,6 +239,7 @@ class PackagingTests(unittest.TestCase):
             env["AGENTIC_APPARMOR_ROOT"] = str(root)
             env["AGENTIC_PARSER_LOG"] = str(log)
             env["AGENTIC_APPARMOR_PARSER"] = str(parser)
+            env["AGENTIC_APPARMOR_STATE"] = str(Path(tmp) / "apparmor.state")
             loaded = subprocess.run(["sh", str(loader)], env=env, text=True, capture_output=True)
             self.assertEqual(loaded.returncode, 0, loaded.stderr)
             recorded = log.read_text(encoding="utf-8")
@@ -395,7 +396,7 @@ class PackagingTests(unittest.TestCase):
 
     def test_port_8090_probe_can_fail(self) -> None:
         source = (REPO / "tests/test_agentic_core.py").read_text(encoding="utf-8")
-        self.assertIn('HTTPServer(("127.0.0.1", 8090), Handler)', source)
+        self.assertIn('HTTPServer(("127.0.0.1", 8090), TrapHandler)', source)
 
 
 if __name__ == "__main__":

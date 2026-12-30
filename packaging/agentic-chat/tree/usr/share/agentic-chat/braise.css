@@ -54,7 +54,7 @@ headerbar,
   color: #ECECF1;
   outline: none;
   box-shadow: none;
-  transition: background-color 120ms ease;
+  transition: none;
 }
 
 .sidebar list row:hover {
@@ -154,8 +154,8 @@ button.deny {
 }
 
 button.deny:disabled {
-  background-color: #1C1C22;
-  color: #6A6A73;
+  background-color: #2A2A33;
+  color: #9A9AA3;
   border-color: #2A2A33;
 }
 

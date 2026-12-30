@@ -1,5 +1,5 @@
 # Pièces jointes texte et captures. GNU GPL v3.
-"""Lit un fichier local et prépare l'objet envoyé au daemon."""
+"""Lit un fichier local et prépare l’objet envoyé au daemon."""
 
 from __future__ import annotations
 
@@ -71,7 +71,7 @@ def _office_text(path: Path) -> str:
             entries = archive.infolist()
             if len(entries) > MAX_OFFICE_ENTRIES:
                 raise ChatError(
-                    f"Le document {path.name} contient trop d'entrées.",
+                    f"Le document {path.name} contient trop d’entrées.",
                     code="piece",
                 )
             for info in entries:
@@ -110,7 +110,7 @@ def _office_text(path: Path) -> str:
         raise
     except (OSError, KeyError, zipfile.BadZipFile) as exc:
         raise ChatError(
-            f"Le document {path.name} n'est pas lisible en texte. "
+            f"Le document {path.name} n’est pas lisible en texte. "
             "Joignez un fichier texte, Markdown ou une capture.",
             code="piece",
         ) from exc
@@ -118,7 +118,7 @@ def _office_text(path: Path) -> str:
         root = ElementTree.fromstring(raw)
     except ElementTree.ParseError as exc:
         raise ChatError(
-            f"Le document {path.name} n'est pas lisible en texte.",
+            f"Le document {path.name} n’est pas lisible en texte.",
             code="piece",
         ) from exc
     parts = [node.text.strip() for node in root.iter() if node.text and node.text.strip()]
@@ -188,7 +188,7 @@ def load_attachment(path: Path) -> dict[str, Any]:
                 text = raw.decode("utf-8")
             except UnicodeDecodeError as exc:
                 raise ChatError(
-                    f"Le document {path.name} n'est pas lisible en texte. "
+                    f"Le document {path.name} n’est pas lisible en texte. "
                     "Joignez un fichier texte, Markdown ou une capture.",
                     code="piece",
                 ) from exc
@@ -197,7 +197,7 @@ def load_attachment(path: Path) -> dict[str, Any]:
                 text = path.read_text(encoding="utf-8")
             except UnicodeDecodeError as exc:
                 raise ChatError(
-                    f"Le fichier {path.name} n'est pas un texte UTF-8.",
+                    f"Le fichier {path.name} n’est pas un texte UTF-8.",
                     code="piece",
                 ) from exc
         if len(text) > MAX_TEXT:
@@ -210,6 +210,6 @@ def load_attachment(path: Path) -> dict[str, Any]:
         }
     raise ChatError(
         f"Type de fichier non pris en charge : {path.name}. "
-        "Joignez un texte, un document lisible ou une capture d'écran.",
+        "Joignez un texte, un document lisible ou une capture d’écran.",
         code="piece",
     )

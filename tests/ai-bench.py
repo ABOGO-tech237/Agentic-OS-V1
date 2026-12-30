@@ -17,6 +17,33 @@ import urllib.request
 from pathlib import Path
 
 LIMIT_KIB = 7 * 1024 * 1024
+# llama-server b8681, lignes réelles :
+# srv stop: cancel task, id_task = 0
+# slot release: id  0 | task 0 | stop processing: ...
+CANCEL_TASK_RE = re.compile(r"\bcancel task,\s*id_task\s*=\s*(\d+)")
+SLOT_RELEASE_RE = re.compile(r"\bslot\s+release:\s+id\s+(\d+)\s+\|\s+task\s+(\d+)\b")
+NEW_PROMPT_RE = re.compile(
+    r"\bslot\s+update_slots:\s+id\s+(\d+)\s+\|\s+task\s+(\d+)\s+\|\s+new prompt\b"
+)
+
+
+def cancelled_slot_released(text: str) -> tuple[str, str] | None:
+    """Le slot libéré doit être celui de la tâche annulée."""
+    cancel = CANCEL_TASK_RE.search(text)
+    if not cancel:
+        return None
+    task = cancel.group(1)
+    slot = ""
+    for match in NEW_PROMPT_RE.finditer(text):
+        if match.group(2) == task:
+            slot = match.group(1)
+            break
+    if not slot:
+        return None
+    for match in SLOT_RELEASE_RE.finditer(text):
+        if match.group(1) == slot and match.group(2) == task:
+            return slot, task
+    return None
 PROMPT = (
     "Décris en une phrase un assistant local qui reste sur la machine "
     "et qui confirme chaque action d'écriture avant de l'exécuter. "
@@ -195,30 +222,32 @@ def check_cancel_releases_slot(port: int, key: str, log_path: Path) -> float:
     started = time.perf_counter()
     while time.perf_counter() - started < 8:
         text = log_path.read_text(encoding="utf-8", errors="replace")[len(before) :]
-        slot = ""
-        for line in text.splitlines():
-            if "new prompt" in line and "id" in line:
-                parts = line.split()
-                if "id" in parts:
-                    slot = parts[parts.index("id") + 1]
-                    break
-        released = False
-        cancel = re.search(r"cancel task\s+(\d+)", text)
-        if cancel:
-            task = cancel.group(1)
-            for match in re.finditer(
-                r"\bslot\s+release:\s+id\s+(\d+)\s+\|\s+task\s+(\d+)\b",
-                text,
-            ):
-                if match.group(2) == task:
-                    released = True
-                    break
+        # Format réel de llama-server :
+        # slot update_slots: id  0 | task 0 | new prompt, ...
+        # srv stop: cancel task, id_task = 0
+        # slot release: id  0 | task 0 | stop processing: ...
+        released = cancelled_slot_released(text)
         if released:
+            slot, task = released
             elapsed = time.perf_counter() - started
-            print(f"cancel_release={elapsed:.3f}s")
+            print(f"cancel_release slot={slot} task={task} batch=64 delay={elapsed:.3f}s")
             return elapsed
         time.sleep(0.05)
-    raise SystemExit("slot non libéré moins de 8 s après l'annulation")
+    excerpt = [
+        line
+        for line in log_path.read_text(encoding="utf-8", errors="replace")[len(before) :].splitlines()
+        if "cancel" in line or "release" in line or "new prompt" in line
+    ]
+    waited = time.perf_counter() - started
+    task = ""
+    cancel = CANCEL_TASK_RE.search("\n".join(excerpt))
+    if cancel:
+        task = cancel.group(1)
+    raise SystemExit(
+        "slot non libéré moins de 8 s après l'annulation"
+        f" task={task or '?'} batch=64 delay={waited:.3f}s\n"
+        + "\n".join(excerpt[-12:])
+    )
 
 
 LONG_PROMPT = ("mot " * 2000).strip()
@@ -414,6 +443,24 @@ def run_model(
     sampler.start()
     try:
         wait_health(port, proc, log_path)
+        cmdline = Path(f"/proc/{proc.pid}/cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+        if "--batch-size 64" not in cmdline:
+            for entry in Path("/proc").iterdir():
+                if not entry.name.isdigit():
+                    continue
+                try:
+                    stat = (entry / "stat").read_text(encoding="utf-8", errors="replace")
+                    ppid = int(stat.split()[3])
+                except (OSError, IndexError, ValueError):
+                    continue
+                if ppid != proc.pid:
+                    continue
+                cmdline = (entry / "cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+                if "--batch-size 64" in cmdline:
+                    break
+        if "--batch-size 64" not in cmdline or "--ubatch-size 64" not in cmdline:
+            raise SystemExit(f"le serveur d'annulation n'est pas en b64 : {cmdline}")
+        print(f"{spec['id']} cancel_server batch=64")
         check_slots_disabled(port)
         check_api_key(port)
         metrics = stream_bench(port, api_key())

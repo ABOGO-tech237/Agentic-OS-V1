@@ -347,7 +347,7 @@ def run_command(
             show_message(
                 ctx,
                 "Agentic IA",
-                "Utilisez le menu Agentic IA, la barre d'outils ou le panneau latéral.",
+                "Utilisez le menu Agentic IA, la barre d’outils ou le panneau latéral.",
             )
             return None
         if name == "settings":
@@ -413,7 +413,7 @@ def run_command(
                         show_error(
                             ctx,
                             OfficeError(
-                                "Le résultat n'a pas pu être appliqué dans LibreOffice. Relancez la commande."
+                                "Le résultat n’a pas pu être appliqué dans LibreOffice. Relancez la commande."
                             ),
                         )
                     finally:
@@ -424,7 +424,7 @@ def run_command(
                     # Les deux AsyncCallback ont échoué. Le fil de travail
                     # n'ouvre pas de dialogue UNO et ne touche pas aux contrôles.
                     message = (
-                        "Le résultat n'a pas pu être appliqué dans LibreOffice. "
+                        "Le résultat n’a pas pu être appliqué dans LibreOffice. "
                         "Relancez la commande."
                     )
                     notified = _notify_failure(message)

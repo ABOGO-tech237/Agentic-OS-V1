@@ -157,6 +157,9 @@ class DaemonClient:
     def secret_status(self, provider: str) -> dict[str, Any]:
         return self.request("GET", f"/v1/secrets/{provider}/status")
 
+    def secret_recover(self, provider: str) -> dict[str, Any]:
+        return self.request("POST", f"/v1/secrets/{provider}/recover")
+
     def secret_set(self, provider: str, key: str) -> dict[str, Any]:
         return self.request("PUT", f"/v1/secrets/{provider}", {"key": key})
 

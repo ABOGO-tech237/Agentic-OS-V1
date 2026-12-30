@@ -25,7 +25,7 @@ def show_error(ctx: Any, error: Exception) -> None:
         "auth",
         "reseau",
     }:
-        if ask_yes_no(ctx, "Ouvrir les réglages d'Agentic Chat ?"):
+        if ask_yes_no(ctx, "Ouvrir les réglages d’Agentic Chat ?"):
             open_chat_settings()
 
 
@@ -62,7 +62,7 @@ def ask_yes_no(ctx: Any, message: str) -> bool:
 
 
 def ask_text(ctx: Any, title: str, prompt: str) -> str:
-    """Demande une consigne. Repli stdin si l'interface UNO est absente."""
+    """Demande une consigne. Repli stdin si l’interface UNO est absente."""
     try:
         return _uno_input(ctx, title, prompt)
     except Exception:

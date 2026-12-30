@@ -1,5 +1,5 @@
 # Application GTK unique, avec bascule Super+Espace. GNU GPL v3.
-"""Point d'entrée graphique d'Agentic Chat."""
+"""Point d’entrée graphique d’Agentic Chat."""
 
 from __future__ import annotations
 
@@ -58,7 +58,12 @@ class ChatApplication(Adw.Application):
         trace("present")
         from gi.repository import GLib
 
-        GLib.idle_add(self.window.refresh_all)
+        def after_build() -> bool:
+            self.window._finish_build()
+            self.window.refresh_all()
+            return False
+
+        GLib.idle_add(after_build)
 
     def do_command_line(self, command_line: Gio.ApplicationCommandLine) -> int:  # noqa: N802
         options = command_line.get_options_dict()

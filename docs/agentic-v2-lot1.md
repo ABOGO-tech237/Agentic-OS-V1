@@ -56,3 +56,9 @@ zram : `/etc/systemd/zram-generator.conf`, `zstd`, `ram / 2`.
 ## Paquet
 
 `agentic-core` 2.1.0, Architecture all, GPL-3. Dépendances : `emperor-ia`, `python3-secretstorage`, `libsecret-1-0`, `systemd-zram-generator`. GNOME Keyring est recommandé.
+
+## Limitations connues
+
+- L'arrêt d'un envoi et le changement de conversation restent synchrones et peuvent prendre environ une seconde.
+- La déduplication d'un même `request_id` est faite en mémoire, pas dans SQLite.
+- Le champ de clé de l'accueil n'a pas encore de texte d'indication.

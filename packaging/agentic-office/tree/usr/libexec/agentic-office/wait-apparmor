@@ -1,35 +1,49 @@
 #!/bin/sh
-# Attend au plus 120 s que le profil LibreOffice soit chargé. GNU GPL v3.
+# Attend au plus 120 s que le service AppArmor Office soit prêt. GNU GPL v3.
 # N'empêche pas le lancement si le profil n'est pas encore prêt.
+# Ne lit pas /sys/kernel/security/apparmor/profiles : ce fichier n'est
+# pas lisible sans CAP_MAC_ADMIN.
 limit=${AGENTIC_APPARMOR_WAIT_SEC:-120}
-profiles=${AGENTIC_APPARMOR_PROFILES:-/sys/kernel/security/apparmor/profiles}
-# Sans AppArmor actif, le lanceur n'attend pas le profil.
-if command -v aa-enabled >/dev/null 2>&1; then
-  if ! aa-enabled >/dev/null 2>&1; then
-    exit 0
+enabled=${AGENTIC_APPARMOR_ENABLED:-/sys/module/apparmor/parameters/enabled}
+state=${AGENTIC_APPARMOR_STATE:-/run/agentic-office/apparmor.state}
+
+trace_wait() {
+  if [ -n "${AGENTIC_TRACE:-}" ] || [ -n "${CI:-}" ]; then
+    printf '%s\n' "wait-apparmor $*" >&2
   fi
-else
-  enabled=${AGENTIC_APPARMOR_ENABLED:-/sys/module/apparmor/parameters/enabled}
-  if [ ! -r "$enabled" ]; then
-    exit 0
-  fi
-  case $(cat "$enabled" 2>/dev/null || true) in
-    Y|y) ;;
-    *) exit 0 ;;
-  esac
+}
+
+if [ ! -r "$enabled" ]; then
+  trace_wait "enabled_src=$enabled enabled=illisible"
+  exit 0
 fi
+enabled_val=$(cat "$enabled" 2>/dev/null || true)
+trace_wait "enabled_src=$enabled enabled=${enabled_val:-vide}"
+case $enabled_val in
+  Y|y) ;;
+  *) exit 0 ;;
+esac
 announced=0
 i=0
 while [ "$i" -lt "$limit" ]; do
-  if [ -r "$profiles" ] && grep -q 'libreoffice-soffice' "$profiles" 2>/dev/null; then
+  active=$(LC_ALL=C LANGUAGE='' systemctl is-active agentic-office-apparmor.service 2>/dev/null || true)
+  state_present=absent
+  owner=""
+  if [ -f "$state" ] && [ ! -L "$state" ]; then
+    state_present=fichier
+    owner=$(stat -c '%u' "$state" 2>/dev/null || echo "")
+  elif [ -L "$state" ]; then
+    state_present=lien
+  fi
+  trace_wait "i=$i service_src=systemctl service=${active:-vide} state_src=$state state=$state_present owner=${owner:-vide}"
+  if [ "$active" = "active" ]; then
     exit 0
   fi
-  sub=$(LC_ALL=C LANGUAGE='' systemctl show -p SubState --value agentic-office-apparmor.service 2>/dev/null || true)
-  if [ "$sub" = "exited" ]; then
+  if [ "$state_present" = "fichier" ] && [ "$owner" = "0" ]; then
     exit 0
   fi
   if [ "$announced" -eq 0 ]; then
-    echo "Préparation de la sécurité d'Office…" >&2
+    echo "Préparation de la sécurité d’Office…" >&2
     announced=1
   fi
   i=$((i + 1))

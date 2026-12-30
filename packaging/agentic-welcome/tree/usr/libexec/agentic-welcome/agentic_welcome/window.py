@@ -67,7 +67,7 @@ class _LogoFrame(Gtk.Widget):
         if self._child is not None:
             self._child.unparent()
             self._child = None
-        Gtk.Widget.do_dispose(self)
+        return
 
 
 def _logo() -> Gtk.Widget | None:
@@ -210,8 +210,8 @@ class WelcomeWindow(Adw.ApplicationWindow):
         box.append(_label("Bienvenue dans Agentic OS", "welcome-title"))
         box.append(
             _label(
-                "En quelques clics, choisissez comment l'assistant doit fonctionner. "
-                "Vous pourrez modifier ce choix plus tard dans les réglages d'Agentic Chat.",
+                "En quelques clics, choisissez comment l’assistant doit fonctionner. "
+                "Vous pourrez modifier ce choix plus tard dans les réglages d’Agentic Chat.",
                 "welcome-lead",
             )
         )
@@ -229,7 +229,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
         box.set_margin_top(20)
         box.set_margin_start(24)
         box.set_margin_end(24)
-        box.append(_label("Choisissez le profil d'exécution", "welcome-title"))
+        box.append(_label("Choisissez le profil d’exécution", "welcome-title"))
         for name in PROFILES:
             card = Gtk.Button()
             card.add_css_class("profile-card")
@@ -259,7 +259,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
         box.append(_label("Fournisseur et clé API", "welcome-title"))
         box.append(
             _label(
-                "La clé est rangée dans le coffre-fort libsecret. Elle n'est jamais affichée.",
+                "La clé est rangée dans le coffre-fort libsecret. Elle n’est jamais affichée.",
                 "muted",
             )
         )
@@ -283,7 +283,10 @@ class WelcomeWindow(Adw.ApplicationWindow):
 
         self.key_entry = Gtk.PasswordEntry()
         self.key_entry.set_show_peek_icon(True)
-        self.key_entry.set_property("placeholder-text", "Collez la clé API")
+        self.key_entry.set_property(
+            "placeholder-text",
+            "Clé déjà enregistrée" if self.controller.secret_present else "Collez la clé API",
+        )
         self.key_entry.set_focusable(True)
         key_click = Gtk.GestureClick()
         key_click.connect("pressed", self._on_key_pressed)
@@ -291,6 +294,9 @@ class WelcomeWindow(Adw.ApplicationWindow):
         key_group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         key_group.append(_label("Clé API"))
         key_group.append(self.key_entry)
+        self.recover_btn = Gtk.Button(label="Retrouver une clé déjà enregistrée")
+        self.recover_btn.connect("clicked", self._on_recover_key)
+        key_group.append(self.recover_btn)
         box.append(key_group)
 
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -318,7 +324,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
         box.append(self.summary)
         points = (
             ("Super+Espace", "Ouvre ou masque Agentic Chat."),
-            ("Ctrl+Alt+Échap", "Arrêt d'urgence du contrôle de l'écran."),
+            ("Ctrl+Alt+Échap", "Arrêt d’urgence du contrôle de l’écran."),
             ("Agentic Docs / Sheets / Slides", "Suite bureautique dans le menu Agentic OS."),
         )
         for title, detail in points:
@@ -341,13 +347,30 @@ class WelcomeWindow(Adw.ApplicationWindow):
         self.stack.set_visible_child_name(name)
         self._sync_steps()
         if name == "api":
-            self.controller.refresh_secret()
-            if self.controller.status:
-                self._set_status(self.controller.status, error="trousseau" in self.controller.status)
+            self._refresh_key_placeholder()
+            from .trace import trace
+
+            trace("avant lecture du statut de clé")
+
+            def worker() -> None:
+                trace("lecture du statut de clé hors interface")
+                self.controller.refresh_secret()
+                GLib.idle_add(self._after_secret_status)
+
+            threading.Thread(target=worker, daemon=True).start()
         if name == "fin":
             profile = PROFILE_LABELS.get(self.controller.profile, self.controller.profile)
             self.summary.set_text(f"Profil retenu : {profile}.")
         self._sync_nav()
+
+    def _after_secret_status(self) -> bool:
+        from .trace import trace
+
+        trace("statut de clé remis à l’interface")
+        self._refresh_key_placeholder()
+        if self.controller.status:
+            self._set_status(self.controller.status, error="trousseau" in self.controller.status)
+        return False
 
     def _sync_steps(self) -> None:
         pages = list(PAGES)
@@ -413,10 +436,15 @@ class WelcomeWindow(Adw.ApplicationWindow):
             self._set_status(exc.message, error=True)
             return
         self.endpoint_group.set_visible(provider == "openai_compat")
+        self._refresh_key_placeholder()
+
+    def _refresh_key_placeholder(self) -> None:
         if self.controller.secret_present:
             self.key_entry.set_property("placeholder-text", "Clé déjà enregistrée")
         else:
             self.key_entry.set_property("placeholder-text", "Collez la clé API")
+        if hasattr(self, "recover_btn"):
+            self.recover_btn.set_visible(not self.controller.secret_present)
 
     def _confirm_host(self, message: str, retry) -> None:
         dialog = Adw.MessageDialog(
@@ -439,6 +467,14 @@ class WelcomeWindow(Adw.ApplicationWindow):
 
         dialog.connect("response", chosen)
         dialog.present()
+
+    def _on_recover_key(self, _btn: Gtk.Button) -> None:
+        try:
+            self.controller.recover_key()
+            self._refresh_key_placeholder()
+            self._set_status(self.controller.status, error=not self.controller.secret_present)
+        except WelcomeError as exc:
+            self._set_status(exc.message, error=True)
 
     def _on_save_key(self, _btn: Gtk.Button) -> None:
         def save() -> None:
@@ -556,7 +592,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
                         key, value = line.split("=", 1)
                         placed[key] = value
                 if placed and (abs(int(placed.get("X", x)) - x) > 2 or abs(int(placed.get("Y", y)) - y) > 2):
-                    raise RuntimeError("la fenêtre n'est pas encore centrée")
+                    raise RuntimeError("la fenêtre n’est pas encore centrée")
                 self._center_tries = 0
                 self._center_done = True
         except Exception as exc:
@@ -594,8 +630,10 @@ class WelcomeWindow(Adw.ApplicationWindow):
         def deliver() -> bool:
             from .trace import trace
 
-            trace("réponse remise à l'interface")
+            trace("réponse remise à l’interface")
+            trace("avant mise à jour après test")
             self._after_test(status, error, token)
+            trace("après mise à jour après test")
             trace("interface mise à jour")
             return False
 
@@ -611,13 +649,15 @@ class WelcomeWindow(Adw.ApplicationWindow):
         except WelcomeError as exc:
             self._set_status(exc.message, error=True)
             return
-        self._set_testing(True)
-        self._test_token = getattr(self, "_test_token", 0) + 1
-        token = self._test_token
-        GLib.timeout_add(25000, self._test_watchdog, token)
         from .trace import trace
 
         trace("test demandé")
+        trace("avant mise à jour des boutons")
+        self._set_testing(True)
+        trace("après mise à jour des boutons")
+        self._test_token = getattr(self, "_test_token", 0) + 1
+        token = self._test_token
+        GLib.timeout_add(25000, self._test_watchdog, token)
 
         def worker() -> None:
             error = ""
@@ -667,7 +707,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
 
     def _test_watchdog(self, token: int) -> bool:
         if self._testing and token == getattr(self, "_test_token", 0):
-            self._after_test("", "Le test de connexion n'a pas répondu à temps.", token)
+            self._after_test("", "Le test de connexion n’a pas répondu à temps.", token)
         return False
 
     def _after_test(self, status: str, error: str, token: int = 0) -> bool:
@@ -748,6 +788,8 @@ class WelcomeWindow(Adw.ApplicationWindow):
                 self.controller.apply()
             except WelcomeError as exc:
                 error = exc.message
+            except Exception:
+                error = "Le profil n’a pas pu être appliqué. Réessayez."
             GLib.idle_add(self._after_apply, error)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -765,4 +807,4 @@ class WelcomeWindow(Adw.ApplicationWindow):
         try:
             subprocess.Popen([binary], start_new_session=True)  # noqa: S603
         except OSError:
-            self._set_status("Impossible d'ouvrir Agentic Chat.", error=True)
+            self._set_status("Impossible d’ouvrir Agentic Chat.", error=True)

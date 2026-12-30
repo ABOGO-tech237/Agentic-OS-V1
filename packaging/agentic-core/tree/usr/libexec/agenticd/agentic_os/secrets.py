@@ -19,6 +19,7 @@ class SecretStore(Protocol):
     def get_key(self, provider: str) -> str | None: ...
     def delete_key(self, provider: str) -> bool: ...
     def has_key(self, provider: str) -> bool: ...
+    def probe_presence(self, provider: str) -> bool: ...
 
 
 def normalize_provider(provider: str) -> str:
@@ -53,6 +54,9 @@ class MemorySecretStore:
     def has_key(self, provider: str) -> bool:
         return self.get_key(provider) is not None
 
+    def probe_presence(self, provider: str) -> bool:
+        return self.has_key(provider)
+
     def dump_for_test(self) -> dict[str, str]:
         return dict(self._data)
 
@@ -80,7 +84,29 @@ class LibsecretStore:
             ) from exc
         try:
             connection = secretstorage.dbus_init()
-            collections = list(secretstorage.get_all_collections(connection))
+            # ReadAlias ne crée rien. get_default_collection créerait
+            # un trousseau vide si l'alias default est absent.
+            alias = secretstorage.get_collection_by_alias(connection, "default")
+            alias_path = str(getattr(alias, "collection_path", "") or "")
+            session_path = "/org/freedesktop/secrets/collection/session"
+            if not alias_path or alias_path.rstrip("/") == session_path:
+                raise AgenticError(
+                    "Le trousseau de session est absent. "
+                    "Déverrouillez le trousseau de session, puis réessayez.",
+                    code="coffre",
+                    status=503,
+                )
+            collection = secretstorage.get_default_collection(connection)
+            path = str(getattr(collection, "collection_path", "") or "")
+            if path.rstrip("/") != alias_path.rstrip("/") or path.rstrip("/") == session_path:
+                raise AgenticError(
+                    "Le trousseau de session est absent. "
+                    "Déverrouillez le trousseau de session, puis réessayez.",
+                    code="coffre",
+                    status=503,
+                )
+        except AgenticError:
+            raise
         except Exception as exc:  # noqa: BLE001 — message français, sans secret
             raise AgenticError(
                 "Le trousseau de session est indisponible. "
@@ -88,15 +114,6 @@ class LibsecretStore:
                 code="coffre",
                 status=503,
             ) from exc
-        # Ne jamais créer un trousseau vide, ni demander son mot de passe.
-        if not collections:
-            raise AgenticError(
-                "Le trousseau de session est absent. "
-                "Déverrouillez le trousseau de session, puis réessayez.",
-                code="coffre",
-                status=503,
-            )
-        collection = collections[0]
         if collection.is_locked():
             raise AgenticError(
                 "Le trousseau est verrouillé. "
@@ -125,6 +142,12 @@ class LibsecretStore:
 
     def get_key(self, provider: str) -> str | None:
         name = normalize_provider(provider)
+        # Sans métadonnée de présence, le Secret Service n'est pas ouvert.
+        if self._backend is None:
+            from .key_bindings import key_recorded
+
+            if not key_recorded(name):
+                return None
         result: dict[str, Any] = {}
 
         def read() -> None:
@@ -175,6 +198,15 @@ class LibsecretStore:
 
     def has_key(self, provider: str) -> bool:
         return self.get_key(provider) is not None
+
+    def probe_presence(self, provider: str) -> bool:
+        """Cherche l'entrée sans lire la valeur. Réservé au clic explicite."""
+        name = normalize_provider(provider)
+        with self._lock:
+            _secretstorage, collection = self._ss()
+            for _item in collection.search_items(self._attrs(name)):
+                return True
+        return False
 
 
 def open_store(kind: str | None = None) -> SecretStore:

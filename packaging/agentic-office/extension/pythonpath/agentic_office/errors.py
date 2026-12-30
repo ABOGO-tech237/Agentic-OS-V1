@@ -1,5 +1,5 @@
 # Erreurs Agentic Office, en français. GNU GPL v3.
-"""Messages destinés à l'utilisateur, sans secret."""
+"""Messages destinés à l’utilisateur, sans secret."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ class OfficeError(Exception):
 
 def daemon_unreachable() -> OfficeError:
     return OfficeError(
-        "Le daemon agenticd n'est pas joignable. "
+        "Le daemon agenticd n’est pas joignable. "
         "Vérifiez que le service utilisateur agenticd est démarré. "
         + SETTINGS_HINT,
         code="daemon",
@@ -37,7 +37,7 @@ def network_error() -> OfficeError:
 
 def missing_key() -> OfficeError:
     return OfficeError(
-        "Aucune clé API n'est enregistrée pour le rôle office. " + SETTINGS_HINT,
+        "Aucune clé API n’est enregistrée pour le rôle office. " + SETTINGS_HINT,
         code="cle_absente",
     )
 
@@ -55,7 +55,7 @@ def from_daemon(payload: dict) -> OfficeError:
 
 def empty_selection(kind: str) -> OfficeError:
     return OfficeError(
-        f"Sélectionnez d'abord {kind} avant de lancer cette commande.",
+        f"Sélectionnez d’abord {kind} avant de lancer cette commande.",
         code="selection",
     )
 

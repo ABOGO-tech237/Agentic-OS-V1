@@ -19,7 +19,7 @@ PROFILE_LABELS = {
 PROFILE_HELP = {
     "api": "Pour la fluidité et les modèles de pointe. Le modèle local est arrêté.",
     "local": "Garde Qwen3 intégré, sans compte ni connexion Internet.",
-    "hybrid": "L'API traite les tâches exigeantes et la vision. Le modèle local prend le relais hors ligne.",
+    "hybrid": "L’API traite les tâches exigeantes et la vision. Le modèle local prend le relais hors ligne.",
 }
 PROVIDERS = (
     ("openai", "OpenAI"),
@@ -86,7 +86,7 @@ class WelcomeController:
         except Exception:  # noqa: BLE001
             self.secret_present = self.provider in self._saved_providers
             return
-        self.secret_present = bool(status.get("present")) or self.provider in self._saved_providers
+        self.secret_present = bool(status.get("present"))
 
     def provider_label(self) -> str:
         """Nom affiché du fournisseur (jamais son identifiant interne)."""
@@ -151,9 +151,12 @@ class WelcomeController:
         if self.provider != "openai_compat" or not self.endpoint:
             return
         if self.host_change_needs_confirm(self.endpoint) and not confirm_host_change:
-            host = urlparse(self.endpoint).hostname or self.endpoint
+            parsed = urlparse(self.endpoint)
+            scheme = parsed.scheme or "https"
+            host = parsed.hostname or self.endpoint
+            port = parsed.port or (443 if scheme == "https" else 80)
             raise WelcomeError(
-                f"La clé sera envoyée à {host}. Continuer ?",
+                f"La clé sera envoyée à {scheme}://{host}:{port}. Continuer ?",
                 code="hote",
             )
         self.client.set_provider(
@@ -169,11 +172,22 @@ class WelcomeController:
         text = (url or "").strip()
         if text and not text.startswith("http://") and not text.startswith("https://"):
             raise WelcomeError(
-                "L'adresse du service compatible OpenAI doit commencer par http:// ou https://.",
+                "L’adresse du service compatible OpenAI doit commencer par http:// ou https://.",
                 code="config",
             )
         self.endpoint = text.rstrip("/")
         return self.endpoint
+
+    def recover_key(self) -> dict[str, Any]:
+        result = self.client.secret_recover(self.provider)
+        if "key" in result:
+            raise WelcomeError("Le coffre-fort a renvoyé une donnée sensible.", code="coffre")
+        self.secret_present = bool(result.get("present"))
+        if self.secret_present:
+            self.status = f"Clé retrouvée pour {self.provider_label()}."
+        else:
+            self.status = "Aucune clé déjà enregistrée pour ce fournisseur."
+        return result
 
     def save_key(self, key: str) -> dict[str, Any]:
         secret = (key or "").strip()
@@ -194,7 +208,7 @@ class WelcomeController:
             self.apply_endpoint()
         typed = (key or "").strip()
         # Un clic explicite sur Tester avec le champ vide interroge le démon.
-        # Pour une ancienne clé sans métadonnée, le démon peut alors lire le trousseau.
+        # Le démon ne lit le trousseau que si key-presence indique une clé.
         if not typed and not self.secret_present:
             self.refresh_secret()
         # La clé saisie sert au test sans passer par le trousseau.
@@ -234,7 +248,7 @@ class WelcomeController:
             if self.provider == "openai_compat":
                 if not self.endpoint:
                     raise WelcomeError(
-                        "Indiquez l'adresse du service compatible OpenAI.",
+                        "Indiquez l’adresse du service compatible OpenAI.",
                         code="config",
                     )
                 self.apply_endpoint()
@@ -242,7 +256,7 @@ class WelcomeController:
             present = self.secret_present
             if not present:
                 raise WelcomeError(
-                    "Enregistrez une clé API avant d'activer ce profil.",
+                    "Enregistrez une clé API avant d’activer ce profil.",
                     code="cle_absente",
                 )
             for role in ROLES:

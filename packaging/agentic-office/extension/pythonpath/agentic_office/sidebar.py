@@ -33,10 +33,10 @@ SUBTITLES = {
 
 BUTTONS = {
     "writer": (
-        ("docs.write", "Rédiger avec l'IA", True),
+        ("docs.write", "Rédiger avec l’IA", True),
         ("docs.rewrite", "Reformuler la sélection", False),
         ("docs.summarize", "Résumer le texte", False),
-        ("docs.proofread", "Corriger l'orthographe", False),
+        ("docs.proofread", "Corriger l’orthographe", False),
         ("docs.structure", "Structurer en sections", False),
     ),
     "calc": (

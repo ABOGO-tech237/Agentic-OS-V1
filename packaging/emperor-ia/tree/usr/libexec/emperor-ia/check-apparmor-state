@@ -4,12 +4,14 @@
 # les autres. Le propriétaire est root, ou l'overflowuid seulement
 # lorsque uid 0 n'est pas mappé dans l'espace de noms courant.
 # Un fichier appartenant à l'utilisateur courant est refusé.
+PATH=/usr/bin:/bin
+export PATH
 state=${1:-${AGENTIC_APPARMOR_STATE:-/run/emperor-ia/apparmor.state}}
 
 owner_accepted() {
   owner=$1
   parent_owner=$2
-  me=$(id -u)
+  me=$(/usr/bin/id -u)
   if [ -z "$owner" ]; then
     return 1
   fi
@@ -19,6 +21,15 @@ owner_accepted() {
     return 1
   fi
   if [ "$owner" = "0" ]; then
+    # uid 0 n'est accepté que dans l'espace de noms initial,
+    # où la carte commence par « 0 0 ». unshare -Ur donne uid 0
+    # sans cette carte, et un marqueur forgé y serait refusé.
+    if [ ! -r /proc/self/uid_map ]; then
+      return 1
+    fi
+    if ! /usr/bin/awk 'NR == 1 && $1 == 0 && $2 == 0 { found = 1 } END { exit found ? 0 : 1 }' /proc/self/uid_map; then
+      return 1
+    fi
     return 0
   fi
   overflow=$(cat /proc/sys/kernel/overflowuid 2>/dev/null || echo "")
@@ -33,7 +44,8 @@ owner_accepted() {
   if [ ! -r /proc/self/uid_map ]; then
     return 1
   fi
-  if awk '$1 == 0 { found = 1 } END { exit found ? 0 : 1 }' /proc/self/uid_map; then
+  # awk doit répondre. Un échec de lecture refuse le marqueur.
+  if ! /usr/bin/awk '$1 == 0 { found = 1 } END { exit found ? 1 : 0 }' /proc/self/uid_map; then
     return 1
   fi
   return 0
@@ -54,16 +66,16 @@ dir=$(dirname "$state")
 if [ -L "$dir" ] || [ ! -d "$dir" ]; then
   exit 1
 fi
-dir_owner=$(stat -c '%u' "$dir" 2>/dev/null || echo "")
-dir_mode=$(stat -c '%a' "$dir" 2>/dev/null || echo "")
+dir_owner=$(/usr/bin/stat -c '%u' "$dir" 2>/dev/null || echo "")
+dir_mode=$(/usr/bin/stat -c '%a' "$dir" 2>/dev/null || echo "")
 if [ "$dir_mode" != "755" ] || ! owner_accepted "$dir_owner" "$dir_owner"; then
   exit 1
 fi
 if [ -L "$state" ] || [ ! -f "$state" ]; then
   exit 1
 fi
-owner=$(stat -c '%u' "$state" 2>/dev/null || echo "")
-mode=$(stat -c '%a' "$state" 2>/dev/null || echo "000")
+owner=$(/usr/bin/stat -c '%u' "$state" 2>/dev/null || echo "")
+mode=$(/usr/bin/stat -c '%a' "$state" 2>/dev/null || echo "000")
 if ! mode_not_shared_write "$mode" || ! owner_accepted "$owner" "$dir_owner" || [ ! -r "$state" ]; then
   exit 1
 fi

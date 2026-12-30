@@ -5,7 +5,7 @@ from __future__ import annotations
 
 
 class WelcomeError(Exception):
-    """Erreur montrée dans l'interface, sans secret."""
+    """Erreur montrée dans l’interface, sans secret."""
 
     def __init__(self, message: str, code: str = "erreur") -> None:
         super().__init__(message)
@@ -15,7 +15,7 @@ class WelcomeError(Exception):
 
 def daemon_unreachable() -> WelcomeError:
     return WelcomeError(
-        "Le daemon agenticd n'est pas joignable. "
+        "Le daemon agenticd n’est pas joignable. "
         "Vérifiez que le service utilisateur agenticd est démarré.",
         code="daemon",
     )

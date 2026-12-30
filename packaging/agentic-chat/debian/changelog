@@ -1,5 +1,18 @@
-agentic-chat (2.4.17) resolute; urgency=medium
+agentic-chat (2.4.18) resolute; urgency=medium
 
+  * Après Arrêter, « Arrêt en cours » reste affiché jusqu'à
+    la libération du slot local. Le journal d'actions défile
+    sous le fil, sans le recouvrir. La fenêtre s'affiche
+    d'abord légère, puis le reste est construit.
+  * Un message en file s'affiche dans le fil avec l'état
+    « En file ». Si une actualisation est demandée pendant
+    une autre, elle est relancée à la fin. Les réglages
+    proposent de retrouver une clé déjà enregistrée.
+  * Les envois pendant une génération vont dans une file par
+    conversation. La fin d'une génération n'efface pas le
+    brouillon. Un envoi en file ne touche pas au champ.
+    En cas d'erreur, le texte échoué et le brouillon restent.
+    L'annonce de la file ne remplace pas le message d'arrêt.
   * refresh_all redessine la barre latérale, le fil, le journal
     et l'état Computer Use. Le repli sans flux et l'observation
     d'écran ont leur propre délai, distinct des 20 s.

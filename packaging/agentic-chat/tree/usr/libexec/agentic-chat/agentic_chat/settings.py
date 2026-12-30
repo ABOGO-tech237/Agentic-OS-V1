@@ -32,7 +32,7 @@ class SettingsWindow(Adw.PreferencesWindow):
         self._build()
 
     def _build(self) -> None:
-        profile_group = Adw.PreferencesGroup(title="Profil d'exécution")
+        profile_group = Adw.PreferencesGroup(title="Profil d’exécution")
         profile_group.set_description(
             "API libère la mémoire du modèle local. Local reste hors ligne. Hybride combine les deux."
         )
@@ -77,7 +77,7 @@ class SettingsWindow(Adw.PreferencesWindow):
 
         providers_group = Adw.PreferencesGroup(title="Fournisseurs")
         providers_group.set_description(
-            "Confirmez l'adresse d'un service compatible OpenAI avant d'y envoyer une clé déjà enregistrée."
+            "Confirmez l’adresse d’un service compatible OpenAI avant d’y envoyer une clé déjà enregistrée."
         )
         self.provider_url = Adw.EntryRow(title="Adresse openai_compat")
         current_url = ""
@@ -85,7 +85,7 @@ class SettingsWindow(Adw.PreferencesWindow):
             if item.get("id") == "openai_compat":
                 current_url = str(item.get("base_url") or "")
         self.provider_url.set_text(current_url)
-        confirm = Gtk.Button(label="Confirmer l'adresse")
+        confirm = Gtk.Button(label="Confirmer l’adresse")
         confirm.connect("clicked", self._on_confirm_provider)
         providers_group.add(self.provider_url)
         providers_group.add(confirm)
@@ -111,13 +111,17 @@ class SettingsWindow(Adw.PreferencesWindow):
         save = Gtk.Button(label="Enregistrer")
         test = Gtk.Button(label="Tester")
         delete = Gtk.Button(label="Supprimer")
+        recover = Gtk.Button(label="Retrouver une clé déjà enregistrée")
         save.connect("clicked", self._on_save_secret, provider, entry, row)
         test.connect("clicked", self._on_test_secret, provider)
         delete.connect("clicked", self._on_delete_secret, provider, row)
+        recover.connect("clicked", self._on_recover_secret, provider, row)
+        recover.set_visible(not present)
         row.add_row(entry)
         actions = Adw.ActionRow(title="Actions")
         actions.add_suffix(save)
         actions.add_suffix(test)
+        actions.add_suffix(recover)
         actions.add_suffix(delete)
         row.add_row(actions)
         return row
@@ -128,7 +132,7 @@ class SettingsWindow(Adw.PreferencesWindow):
             subprocess.Popen([binary], start_new_session=True)  # noqa: S603
             self.status.set_text("Assistant de premier démarrage ouvert.")
         except OSError:
-            self.status.set_text("Impossible d'ouvrir l'assistant de premier démarrage.")
+            self.status.set_text("Impossible d’ouvrir l’assistant de premier démarrage.")
 
     def _on_profile(self, row: Adw.ComboRow, _pspec: object) -> None:
         index = int(row.get_selected())
@@ -152,13 +156,21 @@ class SettingsWindow(Adw.PreferencesWindow):
             self.status.set_text(exc.message)
 
     def _on_confirm_provider(self, _btn: Gtk.Button) -> None:
+        from urllib.parse import urlparse
+
+        raw = self.provider_url.get_text().strip()
+        parsed = urlparse(raw)
+        scheme = parsed.scheme or "https"
+        host = parsed.hostname or raw
+        port = parsed.port or (443 if scheme == "https" else 80)
+        shown = f"{scheme}://{host}:{port}"
         try:
             self.controller.set_provider(
                 "openai_compat",
-                self.provider_url.get_text().strip(),
+                raw,
                 confirm_host_change=True,
             )
-            self.status.set_text("Adresse du service confirmée.")
+            self.status.set_text(f"Adresse du service confirmée : {shown}.")
         except ChatError as exc:
             self.status.set_text(exc.message)
 
@@ -175,6 +187,18 @@ class SettingsWindow(Adw.PreferencesWindow):
         try:
             self.controller.test_secret(provider)
             self.status.set_text(f"Clé présente et vérifiée pour {provider}.")
+        except ChatError as exc:
+            self.status.set_text(exc.message)
+
+    def _on_recover_secret(self, _btn: Gtk.Button, provider: str, row: Adw.ExpanderRow) -> None:
+        try:
+            result = self.controller.recover_secret(provider)
+            if result.get("present"):
+                row.set_subtitle("Clé enregistrée")
+                self.status.set_text(f"Clé retrouvée pour {provider}.")
+            else:
+                row.set_subtitle("Aucune clé")
+                self.status.set_text(f"Aucune clé déjà enregistrée pour {provider}.")
         except ChatError as exc:
             self.status.set_text(exc.message)
 

@@ -714,6 +714,8 @@ class DaemonTests(unittest.TestCase):
         status, info = unix_request(self.sock, "GET", "/v1/status")
         self.assertEqual(status, 200)
         self.assertEqual(info["profile"], "local")
+        self.assertIn("local_slot_busy", info)
+        self.assertFalse(info["local_slot_busy"])
 
         status, switched = unix_request(self.sock, "PUT", "/v1/profile", {"profile": "api"})
         self.assertEqual(status, 200)
@@ -956,18 +958,24 @@ class BlockingReviewTests(unittest.TestCase):
         from http.server import BaseHTTPRequestHandler, HTTPServer
 
         seen: list[str] = []
+        trap_seen: list[str] = []
 
         class Handler(BaseHTTPRequestHandler):
+            bucket = seen
+
             def log_message(self, *_args: object) -> None:
                 return
 
             def do_POST(self) -> None:  # noqa: N802
-                seen.append(self.headers.get("Authorization") or "")
+                self.bucket.append(self.headers.get("Authorization") or "")
                 self.send_response(200)
                 self.end_headers()
 
             do_GET = do_POST
             do_PUT = do_POST
+
+        class TrapHandler(Handler):
+            bucket = trap_seen
 
         tmp = tempfile.TemporaryDirectory()
         root = Path(tmp.name)
@@ -987,7 +995,7 @@ class BlockingReviewTests(unittest.TestCase):
         )
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
-        trap = HTTPServer(("127.0.0.1", 8090), Handler)
+        trap = HTTPServer(("127.0.0.1", 8090), TrapHandler)
         trap_thread = threading.Thread(target=trap.serve_forever, daemon=True)
         trap_thread.start()
         try:
@@ -1006,12 +1014,15 @@ class BlockingReviewTests(unittest.TestCase):
             for call in (
                 lambda: Chat().secret_set("openai", "FAUSSE-CLE"),
                 lambda: Welcome().secret_set("openai", "FAUSSE-CLE"),
-                lambda: DaemonBridge().complete("texte"),
                 lambda: api("POST", "/v1/computer/stop", {"reason": "x"}),
             ):
                 with self.assertRaises((ChatError, WelcomeError, OfficeError, AgenticError)):
                     call()
-            self.assertEqual(seen, [])
+            # Sans socket Unix, Office peut joindre le port écrit par agenticd,
+            # jamais le port 8090 d'un autre processus.
+            DaemonBridge().health()
+            self.assertEqual(trap_seen, [])
+            self.assertTrue(seen)
         finally:
             trap.shutdown()
             server.shutdown()
@@ -1561,6 +1572,7 @@ class AppArmorOwnerTests(unittest.TestCase):
         directory = Path(tempfile.mkdtemp())
         state = directory / "apparmor.state"
         state.write_text("/usr/bin/llama-server (enforce)\nemperor-ia (enforce)\n", encoding="utf-8")
+        os.chmod(state, 0o644)
         subprocess = __import__("subprocess")
         subprocess.run(["sudo", "-n", "chown", "0:0", str(state), str(directory)], check=True)
         subprocess.run(["sudo", "-n", "chmod", "0755", str(directory)], check=True)
@@ -1568,6 +1580,188 @@ class AppArmorOwnerTests(unittest.TestCase):
         done = subprocess.run([str(check), str(state)], check=False)
         subprocess.run(["sudo", "-n", "rm", "-rf", str(directory)], check=False)
         self.assertEqual(done.returncode, 0)
+
+
+class RecoverAndBindingTests(unittest.TestCase):
+    def test_recover_writes_marker_without_returning_key(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        env = EnvGuard(
+            AGENTICD_KEY_BINDINGS=str(root / "key-bindings.json"),
+            AGENTICD_CONFIG=str(CONFIG),
+            AGENTICD_DATA_DIR=str(root / "data"),
+            AGENTICD_RUNTIME_DIR=str(root / "run"),
+            XDG_CONFIG_HOME=str(root / "config"),
+        )
+        env.__enter__()
+        try:
+            (root / "data").mkdir()
+            (root / "run").mkdir()
+            (root / "config").mkdir()
+            class Item:
+                pass
+
+            class Collection:
+                def search_items(self, _attrs: dict) -> list:
+                    return [Item()]
+
+            secrets = LibsecretStore(backend=(object(), Collection()))
+            app = App(
+                config=load_config(CONFIG),
+                store=Store(root / "data" / "agenticd.sqlite"),
+                secrets_store=secrets,
+                profiles=ProfileManager(Store(root / "data" / "agenticd.sqlite"), MemoryServiceController(True), "api"),
+            )
+            from agentic_os.key_bindings import forget_presence, key_recorded
+
+            forget_presence("openai")
+            status = app._secrets("GET", "/v1/secrets/openai/status", {})[1]
+            self.assertFalse(status["present"])
+            recovered = app._secrets("POST", "/v1/secrets/openai/recover", {})[1]
+            self.assertTrue(recovered["present"])
+            self.assertNotIn(SECRET, str(recovered))
+            self.assertTrue(key_recorded("openai"))
+        finally:
+            env.__exit__(None, None, None)
+            tmp.cleanup()
+
+    def test_recover_is_the_only_click_that_opens_the_keyring(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        env = EnvGuard(
+            AGENTICD_KEY_BINDINGS=str(root / "key-bindings.json"),
+            AGENTICD_CONFIG=str(CONFIG),
+            AGENTICD_DATA_DIR=str(root / "data"),
+            AGENTICD_RUNTIME_DIR=str(root / "run"),
+            XDG_CONFIG_HOME=str(root / "config"),
+        )
+        env.__enter__()
+        try:
+            (root / "data").mkdir()
+            (root / "run").mkdir()
+            (root / "config").mkdir()
+            calls = {"n": 0}
+
+            class Collection:
+                def search_items(self, _attrs: dict) -> list:
+                    return [object()]
+
+            store = LibsecretStore()
+
+            def counted() -> tuple[object, object]:
+                calls["n"] += 1
+                return object(), Collection()
+
+            store._ss = counted  # type: ignore[method-assign]
+            app = App(
+                config=load_config(CONFIG),
+                store=Store(root / "data" / "agenticd.sqlite"),
+                secrets_store=store,
+                profiles=ProfileManager(Store(root / "data" / "agenticd.sqlite"), MemoryServiceController(True), "api"),
+            )
+            from agentic_os.key_bindings import forget_presence
+
+            forget_presence("openai")
+            status = app._secrets("GET", "/v1/secrets/openai/status", {})[1]
+            self.assertFalse(status["present"])
+            self.assertEqual(calls["n"], 0)
+            recovered = app._secrets("POST", "/v1/secrets/openai/recover", {})[1]
+            self.assertTrue(recovered["present"])
+            self.assertGreaterEqual(calls["n"], 1)
+            self.assertNotIn("key", recovered)
+        finally:
+            env.__exit__(None, None, None)
+            tmp.cleanup()
+
+    def test_new_key_without_url_restores_official_binding(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        env = EnvGuard(
+            AGENTICD_KEY_BINDINGS=str(root / "key-bindings.json"),
+            AGENTICD_CONFIG=str(CONFIG),
+            AGENTICD_DATA_DIR=str(root / "data"),
+            AGENTICD_RUNTIME_DIR=str(root / "run"),
+            XDG_CONFIG_HOME=str(root / "config"),
+        )
+        env.__enter__()
+        try:
+            (root / "data").mkdir()
+            (root / "run").mkdir()
+            (root / "config").mkdir()
+            secrets = MemorySecretStore()
+            app = App(
+                config=load_config(CONFIG),
+                store=Store(root / "data" / "agenticd.sqlite"),
+                secrets_store=secrets,
+                profiles=ProfileManager(Store(root / "data" / "agenticd.sqlite"), MemoryServiceController(True), "api"),
+            )
+            from agentic_os.key_bindings import load_bindings, remember_binding
+
+            remember_binding("openai_compat", "https://old.example/v1")
+            app._secrets("PUT", "/v1/secrets/openai", {"key": SECRET})
+            bound = load_bindings().get("openai") or {}
+            self.assertEqual(bound.get("host"), "api.openai.com")
+            self.assertEqual(int(bound.get("port") or 0), 443)
+            self.assertEqual(bound.get("scheme"), "https")
+        finally:
+            env.__exit__(None, None, None)
+            tmp.cleanup()
+
+
+class KeyringAccessTests(unittest.TestCase):
+    def test_absent_key_does_not_open_secret_service(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        env = {
+            "AGENTICD_KEY_BINDINGS": str(root / "key-bindings.json"),
+            "AGENTICD_CONFIG": str(CONFIG),
+            "AGENTICD_DATA_DIR": str(root / "data"),
+            "AGENTICD_RUNTIME_DIR": str(root / "run"),
+            "XDG_CONFIG_HOME": str(root / "config"),
+        }
+        (root / "data").mkdir()
+        (root / "run").mkdir()
+        previous = {key: os.environ.get(key) for key in env}
+        os.environ.update(env)
+        (root / "config").mkdir()
+        calls = {"n": 0}
+        store = LibsecretStore()
+
+        def counted() -> tuple[object, object]:
+            calls["n"] += 1
+            raise AssertionError("le trousseau ne doit pas être ouvert")
+
+        store._ss = counted  # type: ignore[method-assign]
+        try:
+            app = App(
+                config=load_config(CONFIG),
+                store=Store(root / "agenticd.sqlite"),
+                secrets_store=store,
+                profiles=ProfileManager(Store(root / "agenticd.sqlite"), MemoryServiceController(True), "api"),
+            )
+            with self.assertRaises(AgenticError) as probe:
+                app.probe_provider("openai")
+            self.assertEqual(probe.exception.code, "cle_absente")
+            app.set_provider("openai", {"base_url": "https://api.openai.com/v1"})
+            with self.assertRaises(AgenticError) as verify:
+                app._secrets("POST", "/v1/secrets/openai/verify", {})
+            self.assertEqual(verify.exception.code, "cle_absente")
+            from agentic_os.adapters import _api_key
+
+            spec = dict(app.config["providers"]["openai"])
+            with self.assertRaises(AgenticError):
+                _api_key("openai", spec, store)
+            self.assertEqual(calls["n"], 0)
+            status = app._secrets("GET", "/v1/secrets/openai/status", {})[1]
+            self.assertFalse(status["present"])
+            self.assertEqual(calls["n"], 0)
+        finally:
+            for key, value in previous.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+            tmp.cleanup()
 
 
 if __name__ == "__main__":

@@ -157,7 +157,7 @@ class ConversationController:
     def set_autonomy(self, level: str) -> dict[str, Any]:
         if level not in AUTONOMY_LEVELS:
             raise ChatError(
-                "Niveau d'autonomie inconnu. Choisissez observation, assiste ou autonome_borne.",
+                "Niveau d’autonomie inconnu. Choisissez observation, assiste ou autonome_borne.",
                 code="autonomie",
             )
         data = self.client.computer_autonomy(level)
@@ -167,7 +167,7 @@ class ConversationController:
     def start_computer(self, prompt: str, target: str = "screen") -> dict[str, Any]:
         text = (prompt or "").strip()
         if not text:
-            raise ChatError("Décrivez la tâche à accomplir sur l'écran.", code="requete")
+            raise ChatError("Décrivez la tâche à accomplir sur l’écran.", code="requete")
         if not self.current_id:
             self.create(text[:48] or "Computer Use")
         data = self.client.computer_start(text, self.current_id, self.autonomy, target)
@@ -297,7 +297,7 @@ class ConversationController:
                 finished = True
             if not finished:
                 raise ChatError(
-                    "L'envoi s'est interrompu avant la réponse. Réessayez.",
+                    "L’envoi s’est interrompu avant la réponse. Réessayez.",
                     code="reponse",
                 )
             content = str(reply.get("content") or "".join(collected))
@@ -359,6 +359,15 @@ class SettingsController:
     def secret_present(self, provider: str) -> bool:
         info = self.client.secret_status(provider)
         return bool(info.get("present"))
+
+    def recover_secret(self, provider: str) -> dict[str, Any]:
+        recover = getattr(self.client, "secret_recover", None)
+        if not callable(recover):
+            raise ChatError("La recherche de clé est indisponible.", code="coffre")
+        result = recover(provider)
+        if "key" in result:
+            raise ChatError("Le coffre-fort a renvoyé une donnée sensible.", code="coffre")
+        return result
 
     def save_secret(self, provider: str, key: str) -> dict[str, Any]:
         if not key or not key.strip():

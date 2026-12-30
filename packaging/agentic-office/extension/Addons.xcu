@@ -16,7 +16,7 @@
         </prop>
         <node oor:name="Submenu">
           <node oor:name="D1" oor:op="replace">
-            <prop oor:name="Title"><value xml:lang="fr">Rédiger avec l'IA</value></prop>
+            <prop oor:name="Title"><value xml:lang="fr">Rédiger avec l’IA</value></prop>
             <prop oor:name="URL"><value>org.agentic.office:docs.write</value></prop>
             <prop oor:name="Target"><value>_self</value></prop>
             <prop oor:name="Context"><value>com.sun.star.text.TextDocument</value></prop>
@@ -34,7 +34,7 @@
             <prop oor:name="Context"><value>com.sun.star.text.TextDocument</value></prop>
           </node>
           <node oor:name="D4" oor:op="replace">
-            <prop oor:name="Title"><value xml:lang="fr">Corriger l'orthographe</value></prop>
+            <prop oor:name="Title"><value xml:lang="fr">Corriger l’orthographe</value></prop>
             <prop oor:name="URL"><value>org.agentic.office:docs.proofread</value></prop>
             <prop oor:name="Target"><value>_self</value></prop>
             <prop oor:name="Context"><value>com.sun.star.text.TextDocument</value></prop>
@@ -90,7 +90,7 @@
     <node oor:name="OfficeNotebookBar">
       <node oor:name="org.agentic.office.nb" oor:op="replace">
         <node oor:name="D1" oor:op="replace">
-          <prop oor:name="Title"><value xml:lang="fr">Rédiger avec l'IA</value><value xml:lang="en-US">Rédiger avec l'IA</value></prop>
+          <prop oor:name="Title"><value xml:lang="fr">Rédiger avec l’IA</value><value xml:lang="en-US">Rédiger avec l’IA</value></prop>
           <prop oor:name="URL"><value>org.agentic.office:docs.write</value></prop>
           <prop oor:name="Target"><value>_self</value></prop>
           <prop oor:name="Context"><value>com.sun.star.text.TextDocument</value></prop>
@@ -111,7 +111,7 @@
           <prop oor:name="Style"><value>Text</value></prop>
         </node>
         <node oor:name="D4" oor:op="replace">
-          <prop oor:name="Title"><value xml:lang="fr">Corriger l'orthographe</value><value xml:lang="en-US">Corriger l'orthographe</value></prop>
+          <prop oor:name="Title"><value xml:lang="fr">Corriger l’orthographe</value><value xml:lang="en-US">Corriger l’orthographe</value></prop>
           <prop oor:name="URL"><value>org.agentic.office:docs.proofread</value></prop>
           <prop oor:name="Target"><value>_self</value></prop>
           <prop oor:name="Context"><value>com.sun.star.text.TextDocument</value></prop>
