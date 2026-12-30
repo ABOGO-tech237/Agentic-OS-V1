@@ -1,3 +1,13 @@
+agentic-chat (2.4.20) resolute; urgency=medium
+
+  * La fenêtre reprend la mise en page de conversation, en GTK4
+    pur et palette Braise. Le journal d’actions passe dans un
+    panneau à droite. En 1024×576, la barre latérale se replie
+    et le fil garde au moins 480 px. Le modèle affiché est celui
+    du profil actif.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 08:40:00 +0000
+
 agentic-chat (2.4.19) resolute; urgency=medium
 
   * Un message mis en file s'affiche tout de suite avec

@@ -8,8 +8,7 @@ import sys
 import gi
 
 gi.require_version("Gtk", "4.0")
-gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio  # noqa: E402
+from gi.repository import Gio, Gtk  # noqa: E402
 
 from .trace import trace
 
@@ -23,32 +22,18 @@ from .ui_idle import limit_continuous_animation, ui_invoke
 from .window import ChatWindow
 
 
-class ChatApplication(Adw.Application):
+class ChatApplication(Gtk.Application):
     def __init__(self) -> None:
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         self.window: ChatWindow | None = None
         self.client = DaemonClient()
         self.conversations = ConversationController(self.client)
         self.settings = SettingsController(self.client)
-        self.add_main_option(
-            "toggle",
-            ord("t"),
-            0,
-            0,
-            "Affiche ou masque la fenêtre",
-            None,
-        )
-        self.add_main_option(
-            "version",
-            ord("v"),
-            0,
-            0,
-            "Affiche la version",
-            None,
-        )
+        self.add_main_option("toggle", ord("t"), 0, 0, "Affiche ou masque la fenêtre", None)
+        self.add_main_option("version", ord("v"), 0, 0, "Affiche la version", None)
 
     def do_startup(self) -> None:  # noqa: N802
-        Adw.Application.do_startup(self)
+        Gtk.Application.do_startup(self)
         apply_braise()
         limit_continuous_animation()
 
@@ -58,7 +43,6 @@ class ChatApplication(Adw.Application):
             trace("construction")
         self.window.present()
         trace("present")
-        from gi.repository import GLib
 
         def after_build() -> bool:
             self.window._finish_build()

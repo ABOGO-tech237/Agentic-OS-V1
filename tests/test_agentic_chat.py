@@ -588,17 +588,15 @@ class HeadlessUiTests(unittest.TestCase):
             import gi
 
             gi.require_version("Gtk", "4.0")
-            gi.require_version("Adw", "1")
             gi.require_version("Gdk", "4.0")
-            from gi.repository import Adw, Gdk, Gtk
+            from gi.repository import Gdk, Gtk
         except (ImportError, ValueError):
-            self.skipTest("GTK4 / Libadwaita indisponibles")
+            self.skipTest("GTK4 indisponible")
         if not Gtk.init_check() or Gdk.Display.get_default() is None:
             self.skipTest("affichage GTK indisponible")
-        Adw.init()
         from agentic_chat.window import ChatWindow
 
-        app = Adw.Application(application_id="org.agentic.Chat.CenterTest")
+        app = Gtk.Application(application_id="org.agentic.Chat.CenterTest")
         app.register(None)
         from agentic_chat.window import ChatWindow
 
@@ -618,19 +616,17 @@ class HeadlessUiTests(unittest.TestCase):
             import gi
 
             gi.require_version("Gtk", "4.0")
-            gi.require_version("Adw", "1")
             gi.require_version("Gdk", "4.0")
-            from gi.repository import Adw, Gdk, Gtk
+            from gi.repository import Gdk, Gtk
         except (ImportError, ValueError):
-            self.skipTest("GTK4 / Libadwaita indisponibles")
+            self.skipTest("GTK4 indisponible")
         if not Gtk.init_check() or Gdk.Display.get_default() is None:
             self.skipTest("affichage GTK indisponible")
-        Adw.init()
         from agentic_chat.theme import apply_braise
         from agentic_chat.window import ChatWindow
 
         apply_braise()
-        app = Adw.Application(application_id="org.agentic.Chat.Test")
+        app = Gtk.Application(application_id="org.agentic.Chat.Test")
         app.register(None)
         client = FakeClient()
         win = ChatWindow(app, ConversationController(client), SettingsController(client))
@@ -672,14 +668,12 @@ class HeadlessUiTests(unittest.TestCase):
             import gi
 
             gi.require_version("Gtk", "4.0")
-            gi.require_version("Adw", "1")
             gi.require_version("Gdk", "4.0")
-            from gi.repository import Adw, Gdk, Gtk
+            from gi.repository import Gdk, Gtk
         except (ImportError, ValueError):
-            self.skipTest("GTK4 / Libadwaita indisponibles")
+            self.skipTest("GTK4 indisponible")
         if not Gtk.init_check() or Gdk.Display.get_default() is None:
             self.skipTest("affichage GTK indisponible")
-        Adw.init()
         from agentic_chat.window import ChatWindow
 
         class FailingClient(FakeClient):
@@ -688,7 +682,7 @@ class HeadlessUiTests(unittest.TestCase):
                 raise ChatError("Le modèle local est indisponible.", code="local")
                 yield  # pragma: no cover
 
-        app = Adw.Application(application_id="org.agentic.Chat.SendTest")
+        app = Gtk.Application(application_id="org.agentic.Chat.SendTest")
         app.register(None)
         client = FailingClient()
         win = ChatWindow(app, ConversationController(client), SettingsController(client))
@@ -717,14 +711,12 @@ class HeadlessUiTests(unittest.TestCase):
             import gi
 
             gi.require_version("Gtk", "4.0")
-            gi.require_version("Adw", "1")
             gi.require_version("Gdk", "4.0")
-            from gi.repository import Adw, Gdk, Gtk
+            from gi.repository import Gdk, Gtk
         except (ImportError, ValueError):
-            self.skipTest("GTK4 / Libadwaita indisponibles")
+            self.skipTest("GTK4 indisponible")
         if not Gtk.init_check() or Gdk.Display.get_default() is None:
             self.skipTest("affichage GTK indisponible")
-        Adw.init()
         from agentic_chat.window import ChatWindow
 
         class RecordingClient(FakeClient):
@@ -732,7 +724,7 @@ class HeadlessUiTests(unittest.TestCase):
                 self.last_body = body
                 yield from super().stream_chat(body)
 
-        app = Adw.Application(application_id="org.agentic.Chat.SendOk")
+        app = Gtk.Application(application_id="org.agentic.Chat.SendOk")
         app.register(None)
         client = RecordingClient()
         win = ChatWindow(app, ConversationController(client), SettingsController(client))
@@ -845,18 +837,16 @@ class CaptureAndSendTests(unittest.TestCase):
             import gi
 
             gi.require_version("Gtk", "4.0")
-            gi.require_version("Adw", "1")
             gi.require_version("Gdk", "4.0")
-            from gi.repository import Adw, Gdk, Gtk
+            from gi.repository import Gdk, Gtk
         except (ImportError, ValueError):
             if os.environ.get("CI"):
                 self.fail("GTK4 / Libadwaita indisponibles")
-            self.skipTest("GTK4 / Libadwaita indisponibles")
+            self.skipTest("GTK4 indisponible")
         if not Gtk.init_check() or Gdk.Display.get_default() is None:
             if os.environ.get("CI"):
                 self.fail("affichage GTK indisponible")
             self.skipTest("affichage GTK indisponible")
-        Adw.init()
         from agentic_chat.window import ChatWindow
 
         seen: list[dict] = []
@@ -866,7 +856,7 @@ class CaptureAndSendTests(unittest.TestCase):
                 seen.append(body)
                 yield from super().stream_chat(body)
 
-        app = Adw.Application(application_id="org.agentic.Chat.OnceTest")
+        app = Gtk.Application(application_id="org.agentic.Chat.OnceTest")
         app.register(None)
         client = Recording()
         win = ChatWindow(app, ConversationController(client), SettingsController(client))
@@ -888,17 +878,15 @@ class CaptureAndSendTests(unittest.TestCase):
             import gi
 
             gi.require_version("Gtk", "4.0")
-            gi.require_version("Adw", "1")
             gi.require_version("Gdk", "4.0")
-            from gi.repository import Adw, Gdk, Gtk
+            from gi.repository import Gdk, Gtk
         except (ImportError, ValueError):
-            self.skipTest("GTK4 / Libadwaita indisponibles")
+            self.skipTest("GTK4 indisponible")
         if not Gtk.init_check() or Gdk.Display.get_default() is None:
             self.skipTest("affichage GTK indisponible")
-        Adw.init()
         from agentic_chat.window import ChatWindow
 
-        app = Adw.Application(application_id="org.agentic.Chat.StopRace")
+        app = Gtk.Application(application_id="org.agentic.Chat.StopRace")
         app.register(None)
         client = FakeClient()
         win = ChatWindow(app, ConversationController(client), SettingsController(client))
@@ -928,17 +916,15 @@ class CaptureAndSendTests(unittest.TestCase):
             import gi
 
             gi.require_version("Gtk", "4.0")
-            gi.require_version("Adw", "1")
             gi.require_version("Gdk", "4.0")
-            from gi.repository import Adw, Gdk, Gtk
+            from gi.repository import Gdk, Gtk
         except (ImportError, ValueError):
-            self.skipTest("GTK4 / Libadwaita indisponibles")
+            self.skipTest("GTK4 indisponible")
         if not Gtk.init_check() or Gdk.Display.get_default() is None:
             self.skipTest("affichage GTK indisponible")
-        Adw.init()
         from agentic_chat.window import ChatWindow
 
-        app = Adw.Application(application_id="org.agentic.Chat.StopQueue")
+        app = Gtk.Application(application_id="org.agentic.Chat.StopQueue")
         app.register(None)
         win = ChatWindow(app, ConversationController(FakeClient()), SettingsController(FakeClient()))
         win._finish_build()
@@ -969,13 +955,11 @@ class CaptureAndSendTests(unittest.TestCase):
             import gi
 
             gi.require_version("Gtk", "4.0")
-            gi.require_version("Adw", "1")
-            from gi.repository import Adw, GLib, Gtk
+            from gi.repository import GLib, Gtk
         except (ImportError, ValueError):
-            self.skipTest("GTK4 / Libadwaita indisponibles")
+            self.skipTest("GTK4 indisponible")
         if not Gtk.init_check():
             self.skipTest("affichage GTK indisponible")
-        Adw.init()
         from agentic_chat.window import ChatWindow
 
         class BusyClient(FakeClient):
@@ -989,7 +973,7 @@ class CaptureAndSendTests(unittest.TestCase):
                     raise ChatError("statut indisponible")
                 return {"ok": True, "local_slot_busy": True, "local_slot_unknown": True}
 
-        app = Adw.Application(application_id="org.agentic.Chat.StopTimeout")
+        app = Gtk.Application(application_id="org.agentic.Chat.StopTimeout")
         app.register(None)
         client = BusyClient()
         win = ChatWindow(app, ConversationController(client), SettingsController(client))
@@ -1024,17 +1008,15 @@ class CaptureAndSendTests(unittest.TestCase):
             import gi
 
             gi.require_version("Gtk", "4.0")
-            gi.require_version("Adw", "1")
             gi.require_version("Gdk", "4.0")
-            from gi.repository import Adw, Gdk, Gtk
+            from gi.repository import Gdk, Gtk
         except (ImportError, ValueError):
-            self.skipTest("GTK4 / Libadwaita indisponibles")
+            self.skipTest("GTK4 indisponible")
         if not Gtk.init_check() or Gdk.Display.get_default() is None:
             self.skipTest("affichage GTK indisponible")
-        Adw.init()
         from agentic_chat.window import ChatWindow
 
-        app = Adw.Application(application_id="org.agentic.Chat.QueueSwitch")
+        app = Gtk.Application(application_id="org.agentic.Chat.QueueSwitch")
         app.register(None)
         client = FakeClient()
         win = ChatWindow(app, ConversationController(client), SettingsController(client))
@@ -1073,17 +1055,15 @@ class CaptureAndSendTests(unittest.TestCase):
             import gi
 
             gi.require_version("Gtk", "4.0")
-            gi.require_version("Adw", "1")
             gi.require_version("Gdk", "4.0")
-            from gi.repository import Adw, Gdk, Gtk
+            from gi.repository import Gdk, Gtk
         except (ImportError, ValueError):
-            self.skipTest("GTK4 / Libadwaita indisponibles")
+            self.skipTest("GTK4 indisponible")
         if not Gtk.init_check() or Gdk.Display.get_default() is None:
             self.skipTest("affichage GTK indisponible")
-        Adw.init()
         from agentic_chat.window import ChatWindow
 
-        app = Adw.Application(application_id="org.agentic.Chat.QueueBanner")
+        app = Gtk.Application(application_id="org.agentic.Chat.QueueBanner")
         app.register(None)
         win = ChatWindow(app, ConversationController(FakeClient()), SettingsController(FakeClient()))
         win._finish_build()
@@ -1101,6 +1081,129 @@ class CaptureAndSendTests(unittest.TestCase):
             self.assertIn("file d’attente", win.error_banner.get_text())
         self._pump(win, lambda: not win._busy and not win._queued_waiting())
         self.assertNotIn("file d’attente", win.error_banner.get_text() or "")
+        win.destroy()
+
+    def _chat_window(self, app_id: str):
+        from gi.repository import Gtk
+        from agentic_chat.window import ChatWindow
+
+        app = Gtk.Application(application_id=app_id)
+        app.register(None)
+        win = ChatWindow(app, ConversationController(FakeClient()), SettingsController(FakeClient()))
+        win._finish_build()
+        return win
+
+    def test_redesign_four_views(self) -> None:
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            from gi.repository import Gtk
+        except (ImportError, ValueError):
+            self.skipTest("GTK4 indisponible")
+        if not Gtk.init_check():
+            self.skipTest("affichage GTK indisponible")
+        win = self._chat_window("org.agentic.Chat.Views")
+        self.assertEqual(win.thread_stack.get_visible_child_name(), "empty")
+        self.assertEqual(win.model_label.get_text(), "Qwen3 4B (local)")
+        win.conversations.messages = [
+            {"role": "user", "content": "bonjour"},
+            {"role": "assistant", "content": "réponse"},
+        ]
+        win._render_thread()
+        self.assertEqual(win.thread_stack.get_visible_child_name(), "thread")
+        win._busy = True
+        win._sync_composer_actions()
+        self.assertTrue(win.send_stop.get_visible())
+        self.assertFalse(win.send_btn.get_visible())
+        win.conversations.computer = {"running": True, "indicator": True}
+        win._render_computer()
+        self.assertTrue(win.cu_banner.get_visible())
+        self.assertTrue(win.stop_btn.get_visible())
+        win.destroy()
+
+    def test_stop_stays_visible_while_generating(self) -> None:
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            from gi.repository import Gtk
+        except (ImportError, ValueError):
+            self.skipTest("GTK4 indisponible")
+        if not Gtk.init_check():
+            self.skipTest("affichage GTK indisponible")
+        win = self._chat_window("org.agentic.Chat.StopVisible")
+        win._busy = True
+        win._sync_composer_actions()
+        self.assertTrue(win.send_stop.get_visible())
+        win._stopping = True
+        win._sync_composer_actions()
+        self.assertTrue(win.send_stop.get_visible())
+        win.destroy()
+
+    def test_plus_popover_opens_above_composer(self) -> None:
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            from gi.repository import Gtk
+        except (ImportError, ValueError):
+            self.skipTest("GTK4 indisponible")
+        if not Gtk.init_check():
+            self.skipTest("affichage GTK indisponible")
+        win = self._chat_window("org.agentic.Chat.Popover")
+        win.present()
+        self.assertEqual(win.plus_popover.get_position(), Gtk.PositionType.TOP)
+        self.assertTrue(win.plus_popover.get_has_arrow())
+        win.plus_btn.popup()
+        self.assertTrue(win.composer_card.get_visible())
+        self.assertTrue(win.send_btn.get_visible() or win.send_stop.get_visible())
+        win.plus_popover.popdown()
+        win.destroy()
+
+    def test_layout_geometry_for_three_sizes(self) -> None:
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            from gi.repository import Gtk
+        except (ImportError, ValueError):
+            self.skipTest("GTK4 indisponible")
+        if not Gtk.init_check():
+            self.skipTest("affichage GTK indisponible")
+        from agentic_chat.layout import JOURNAL_NARROW, JOURNAL_WIDE, SIDEBAR_OPEN, SIDEBAR_RAIL, THREAD_MIN
+
+        win = self._chat_window("org.agentic.Chat.Geometry")
+        win.conversations.computer = {"running": True, "indicator": True}
+        win.conversations.actions = [{"label": "Capture", "status": "done"}]
+        win._render_journal()
+        cases = (
+            (1024, 576, True, JOURNAL_NARROW, SIDEBAR_RAIL),
+            (1280, 800, False, JOURNAL_WIDE, SIDEBAR_OPEN),
+            (1920, 1080, False, JOURNAL_WIDE, SIDEBAR_OPEN),
+        )
+        for width, height, compact, journal_w, sidebar_w in cases:
+            win.set_default_size(width, height)
+            win._compact = None
+            win._apply_breakpoint(compact)
+            win._journal_hidden = False
+            win._sync_journal_layout(width)
+            child = win.sidebar_slot.get_first_child()
+            self.assertIsNotNone(child)
+            if compact:
+                self.assertTrue(child.has_css_class("chat-sidebar-rail"))
+            else:
+                self.assertTrue(child.has_css_class("chat-sidebar"))
+            self.assertEqual(win.journal_pane.get_size_request()[0], journal_w)
+            thread_w = width - sidebar_w - journal_w
+            self.assertGreaterEqual(thread_w, THREAD_MIN)
+            self.assertTrue(win.journal_revealer.get_reveal_child())
+            self.assertFalse(win.journal_badge.get_visible())
+            self.assertTrue(win.stop_btn.get_visible())
+        win._sync_journal_layout(700)
+        self.assertFalse(win.journal_revealer.get_reveal_child())
+        self.assertTrue(win.journal_badge.get_visible())
+        self.assertIn("Journal (", win.journal_badge_label.get_text())
         win.destroy()
 
 

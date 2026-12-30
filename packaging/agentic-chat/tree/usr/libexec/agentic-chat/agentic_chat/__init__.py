@@ -1,5 +1,5 @@
 # Agentic Chat — application de bureau. GNU GPL v3.
 """Client GTK4 d’Agentic OS."""
 
-VERSION = "2.4.19"
+VERSION = "2.4.20"
 APP_ID = "org.agentic.Chat"

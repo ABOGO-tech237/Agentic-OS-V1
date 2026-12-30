@@ -1,5 +1,5 @@
 # Application du thème Braise. GNU GPL v3.
-"""Force le thème sombre et charge la feuille CSS du paquet."""
+"""Charge la feuille CSS du paquet, sans Libadwaita."""
 
 from __future__ import annotations
 
@@ -35,10 +35,11 @@ def apply_braise(display=None) -> None:
     import gi
 
     gi.require_version("Gtk", "4.0")
-    gi.require_version("Adw", "1")
-    from gi.repository import Adw, Gdk, Gtk
+    from gi.repository import Gdk, Gtk
 
-    Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+    settings = Gtk.Settings.get_default()
+    if settings is not None:
+        settings.set_property("gtk-application-prefer-dark-theme", True)
     path = css_path()
     if path is None:
         return
@@ -46,12 +47,11 @@ def apply_braise(display=None) -> None:
     if _CSS_PROVIDER is None:
         _CSS_PROVIDER = Gtk.CssProvider()
         _CSS_PROVIDER.load_from_path(str(path))
-    provider = _CSS_PROVIDER
     target = display or Gdk.Display.get_default()
     if target is None:
         return
     Gtk.StyleContext.add_provider_for_display(
         target,
-        provider,
+        _CSS_PROVIDER,
         Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
     )
