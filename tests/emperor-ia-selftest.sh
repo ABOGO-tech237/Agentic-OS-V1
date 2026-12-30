@@ -299,7 +299,9 @@ if ! "${root_map_check[@]}"; then
 fi
 # unshare -Ur donne uid 0, mais la carte ne commence pas par « 0 0 ».
 # Un marqueur forgé dans cet espace doit être refusé.
-if command -v unshare >/dev/null 2>&1; then
+# Le runner CI refuse unshare non privilégié. systemd-run --user crée
+# alors l'espace de noms, et un marqueur root doit y être refusé.
+if command -v unshare >/dev/null 2>&1 && unshare -Ur true >/dev/null 2>&1; then
   forged=$(mktemp -d)
   chmod 0755 "$forged"
   printf '%s\n' '/usr/bin/llama-server (enforce)' 'emperor-ia (enforce)' >"$forged/apparmor.state"
@@ -322,6 +324,34 @@ if command -v unshare >/dev/null 2>&1; then
     exit 1
   fi
   rm -rf "$forged"
+elif command -v systemd-run >/dev/null 2>&1 \
+  && systemd-run --user --wait --collect --pipe -p PrivateTmp=yes cat /proc/self/uid_map >/dev/null 2>&1; then
+  forged=$(mktemp -d /var/tmp/agentic-forged.XXXXXX)
+  chmod 0755 "$forged"
+  printf '%s\n' '/usr/bin/llama-server (enforce)' 'emperor-ia (enforce)' >"$forged/apparmor.state"
+  chmod 0644 "$forged/apparmor.state"
+  if [[ "$(id -u)" -eq 0 ]]; then
+    chown 0:0 "$forged" "$forged/apparmor.state"
+  else
+    sudo -n chown 0:0 "$forged" "$forged/apparmor.state"
+    sudo -n chmod 0755 "$forged"
+    sudo -n chmod 0644 "$forged/apparmor.state"
+  fi
+  forged_map=$(systemd-run --user --wait --collect --pipe -p PrivateTmp=yes cat /proc/self/uid_map)
+  if printf '%s\n' "$forged_map" | awk 'NR == 1 && $1 == 0 && $2 == 0 { found = 1 } END { exit found ? 0 : 1 }'; then
+    echo "systemd-run a produit une carte 0 0 : $forged_map" >&2
+    sudo -n rm -rf "$forged"
+    exit 1
+  fi
+  if systemd-run --user --wait --collect --pipe -p PrivateTmp=yes \
+    /bin/sh "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/check-apparmor-state" "$forged/apparmor.state"; then
+    echo "check-apparmor-state a accepté un marqueur root dans l'espace de noms systemd" >&2
+    sudo -n rm -rf "$forged"
+    exit 1
+  fi
+  sudo -n rm -rf "$forged"
+else
+  echo "SKIP unshare -Ur indisponible"
 fi
 # uid_map illisible, ou awk en échec : le contrôle refuse.
 hard_dir=$(mktemp -d)
