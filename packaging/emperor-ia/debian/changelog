@@ -1,9 +1,24 @@
+emperor-ia (0.3.10) resolute; urgency=medium
+
+  * Le lanceur attend le marqueur AppArmor ou l'état du
+    service. Il ne lit plus
+    /sys/kernel/security/apparmor/profiles. Le test userns
+    s'ignore si le runner refuse l'espace de noms utilisateur.
+    llama-server est lancé avec --metrics, en gardant --no-slots.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 06:20:00 +0000
+
 emperor-ia (0.3.9) resolute; urgency=medium
 
   * check-apparmor-state n'accepte un marqueur uid 0 que si
     /proc/self/uid_map commence par « 0 0 ». awk, stat et id
     sont appelés par chemin absolu. Un uid_map illisible
     refuse le marqueur.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 03:20:00 +0000
+
+emperor-ia (0.3.8) resolute; urgency=medium
+
   * check-apparmor-state accepte un marqueur root même
     lorsqu'il tourne en root. L'overflowuid n'est accepté
     que si /run/emperor-ia est vu avec le même uid.

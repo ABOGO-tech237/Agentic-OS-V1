@@ -1,0 +1,45 @@
+# Contrôle partagé du propriétaire, du mode et de uid_map. GNU GPL v3.
+# Un marqueur uid 0 n'est accepté que si /proc/self/uid_map commence par « 0 0 ».
+# Le mode attendu est 0644 : lisible, non inscriptible par le groupe ni par les autres.
+
+marker_mode_ok() {
+  mode=$1
+  [ "$mode" = "644" ]
+}
+
+marker_uid_map_root() {
+  if [ ! -r /proc/self/uid_map ]; then
+    return 1
+  fi
+  /usr/bin/awk 'NR == 1 && $1 == 0 && $2 == 0 { found = 1 } END { exit found ? 0 : 1 }' /proc/self/uid_map
+}
+
+marker_owner_ok() {
+  owner=$1
+  parent_owner=$2
+  me=$(/usr/bin/id -u)
+  if [ -z "$owner" ]; then
+    return 1
+  fi
+  if [ "$owner" = "$me" ] && [ "$me" != "0" ]; then
+    return 1
+  fi
+  if [ "$owner" = "0" ]; then
+    marker_uid_map_root
+    return $?
+  fi
+  overflow=$(cat /proc/sys/kernel/overflowuid 2>/dev/null || echo "")
+  if [ -z "$overflow" ] || [ "$owner" != "$overflow" ]; then
+    return 1
+  fi
+  if [ -z "$parent_owner" ] || [ "$parent_owner" != "$overflow" ]; then
+    return 1
+  fi
+  if [ ! -r /proc/self/uid_map ]; then
+    return 1
+  fi
+  if ! /usr/bin/awk '$1 == 0 { found = 1 } END { exit found ? 1 : 0 }' /proc/self/uid_map; then
+    return 1
+  fi
+  return 0
+}

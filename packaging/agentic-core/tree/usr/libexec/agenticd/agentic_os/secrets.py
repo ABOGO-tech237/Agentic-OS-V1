@@ -84,24 +84,16 @@ class LibsecretStore:
             ) from exc
         try:
             connection = secretstorage.dbus_init()
-            # ReadAlias ne crée rien. get_default_collection créerait
-            # un trousseau vide si l'alias default est absent.
-            alias = secretstorage.get_collection_by_alias(connection, "default")
-            alias_path = str(getattr(alias, "collection_path", "") or "")
+            # ReadAlias résout default vers /collection/login.
+            # get_default_collection renvoie aliases/default : ces chemins
+            # ne se comparent pas. On n'utilise jamais collections[0].
+            collection = secretstorage.get_collection_by_alias(connection, "default")
+            path = str(getattr(collection, "collection_path", "") or "").rstrip("/")
             session_path = "/org/freedesktop/secrets/collection/session"
-            if not alias_path or alias_path.rstrip("/") == session_path:
+            if collection is None or not path or path == session_path:
                 raise AgenticError(
-                    "Le trousseau de session est absent. "
-                    "Déverrouillez le trousseau de session, puis réessayez.",
-                    code="coffre",
-                    status=503,
-                )
-            collection = secretstorage.get_default_collection(connection)
-            path = str(getattr(collection, "collection_path", "") or "")
-            if path.rstrip("/") != alias_path.rstrip("/") or path.rstrip("/") == session_path:
-                raise AgenticError(
-                    "Le trousseau de session est absent. "
-                    "Déverrouillez le trousseau de session, puis réessayez.",
+                    "Le trousseau par défaut est absent ou temporaire. "
+                    "Déverrouillez votre trousseau permanent, puis réessayez.",
                     code="coffre",
                     status=503,
                 )
@@ -109,15 +101,15 @@ class LibsecretStore:
             raise
         except Exception as exc:  # noqa: BLE001 — message français, sans secret
             raise AgenticError(
-                "Le trousseau de session est indisponible. "
-                "Déverrouillez le trousseau de session, puis réessayez.",
+                "Le trousseau par défaut est indisponible. "
+                "Déverrouillez votre trousseau permanent, puis réessayez.",
                 code="coffre",
                 status=503,
             ) from exc
         if collection.is_locked():
             raise AgenticError(
                 "Le trousseau est verrouillé. "
-                "Déverrouillez le trousseau de session, puis réessayez.",
+                "Déverrouillez le trousseau, puis réessayez.",
                 code="coffre",
                 status=503,
             )
@@ -142,11 +134,11 @@ class LibsecretStore:
 
     def get_key(self, provider: str) -> str | None:
         name = normalize_provider(provider)
-        # Sans métadonnée de présence, le Secret Service n'est pas ouvert.
+        # Sans métadonnée de présence fiable, le Secret Service n'est pas ouvert.
         if self._backend is None:
-            from .key_bindings import key_recorded
+            from .key_bindings import allow_keyring_read
 
-            if not key_recorded(name):
+            if not allow_keyring_read(name):
                 return None
         result: dict[str, Any] = {}
 
@@ -179,7 +171,7 @@ class LibsecretStore:
             raise error
         if error is not None:
             raise AgenticError(
-                "Le trousseau de session est indisponible.",
+                "Le trousseau par défaut est indisponible.",
                 code="coffre",
                 status=503,
             ) from error

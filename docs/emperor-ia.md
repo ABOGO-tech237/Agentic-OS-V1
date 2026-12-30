@@ -18,7 +18,7 @@ Le service choisit Qwen3-4B-Instruct-2507 Q4_K_M. Si `MemTotal` est sous 7 Gio, 
 
 Le menu XFCE « Assistant Emperor » ouvre `emperor-ia chat` dans xfce4-terminal.
 
-Le serveur est le service utilisateur `emperor-ia-server.service`. Il écoute uniquement sur `127.0.0.1:8088`, sans interface web et sans endpoint `/slots`. `setup` crée `~/.local/share/emperor-ia/api-key` en mode 0600. Le client envoie cette clé en `Authorization: Bearer`. Une complétion sans la clé reçoit 401. Au démarrage, le service recalcule le SHA256 du modèle et s'arrête si ce n'est pas un condensat de `models.pin`. On arrête le service avec `systemctl --user disable --now emperor-ia-server.service`.
+Le serveur est le service utilisateur `emperor-ia-server.service`. Il écoute uniquement sur `127.0.0.1:8088`, sans interface web et sans endpoint `/slots`. `--metrics` est activé : `/metrics` exige la clé et expose `llamacpp:requests_processing` et `llamacpp:requests_deferred`. `setup` crée `~/.local/share/emperor-ia/api-key` en mode 0600. Le client envoie cette clé en `Authorization: Bearer`. Une complétion sans la clé reçoit 401. Au démarrage, le service recalcule le SHA256 du modèle et s'arrête si ce n'est pas un condensat de `models.pin`. On arrête le service avec `systemctl --user disable --now emperor-ia-server.service`.
 
 ## Mémoire
 

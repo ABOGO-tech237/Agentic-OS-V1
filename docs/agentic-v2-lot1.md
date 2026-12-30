@@ -57,8 +57,12 @@ zram : `/etc/systemd/zram-generator.conf`, `zstd`, `ram / 2`.
 
 `agentic-core` 2.1.0, Architecture all, GPL-3. Dépendances : `emperor-ia`, `python3-secretstorage`, `libsecret-1-0`, `systemd-zram-generator`. GNOME Keyring est recommandé.
 
+Le daemon n'ouvre le trousseau en lecture que si `key-presence.json` vaut vrai et que l'inode et l'horodatage correspondent à ceux notés au démarrage ou lors de la dernière écriture du daemon, ou qu'une saisie ou un recover a eu lieu depuis ce démarrage.
+
 ## Limitations connues
 
 - L'arrêt d'un envoi et le changement de conversation restent synchrones et peuvent prendre environ une seconde.
 - La déduplication d'un même `request_id` est faite en mémoire, pas dans SQLite.
 - Le champ de clé de l'accueil n'a pas encore de texte d'indication.
+- `recover` est accessible à tout client du socket appartenant au même utilisateur.
+- `agentic-secret` écrit `key-presence.json` hors du daemon. Tant que le daemon n'a pas revu ce fichier par une saisie ou un recover, il n'ouvre pas le trousseau en lecture.

@@ -16,6 +16,8 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
+from .ui_idle import animations_allowed, ui_invoke
+
 from .controller import (
     PROFILE_HELP,
     PROFILE_LABELS,
@@ -297,6 +299,9 @@ class WelcomeWindow(Adw.ApplicationWindow):
         self.recover_btn = Gtk.Button(label="Retrouver une clé déjà enregistrée")
         self.recover_btn.connect("clicked", self._on_recover_key)
         key_group.append(self.recover_btn)
+        self.recover_spinner = Gtk.Spinner()
+        self.recover_spinner.set_visible(False)
+        key_group.append(self.recover_spinner)
         box.append(key_group)
 
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -355,7 +360,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
             def worker() -> None:
                 trace("lecture du statut de clé hors interface")
                 self.controller.refresh_secret()
-                GLib.idle_add(self._after_secret_status)
+                ui_invoke(self._after_secret_status)
 
             threading.Thread(target=worker, daemon=True).start()
         if name == "fin":
@@ -469,12 +474,48 @@ class WelcomeWindow(Adw.ApplicationWindow):
         dialog.present()
 
     def _on_recover_key(self, _btn: Gtk.Button) -> None:
-        try:
-            self.controller.recover_key()
-            self._refresh_key_placeholder()
-            self._set_status(self.controller.status, error=not self.controller.secret_present)
-        except WelcomeError as exc:
-            self._set_status(exc.message, error=True)
+        if getattr(self, "_recovering", False):
+            return
+        self._recovering = True
+        self.recover_btn.set_sensitive(False)
+        self.recover_spinner.set_visible(True)
+        if animations_allowed():
+            self.recover_spinner.start()
+        self._set_status("Recherche d’une clé déjà enregistrée…")
+        self._recover_token = getattr(self, "_recover_token", 0) + 1
+        token = self._recover_token
+
+        def worker() -> None:
+            error = ""
+            try:
+                self.controller.recover_key()
+            except WelcomeError as exc:
+                error = exc.message
+            except Exception:
+                error = "La recherche de clé n’a pas abouti. Réessayez."
+            ui_invoke(self._after_recover_key, error, token)
+
+        threading.Thread(target=worker, daemon=True).start()
+        GLib.timeout_add(8000, self._recover_watchdog, token)
+
+    def _recover_watchdog(self, token: int) -> bool:
+        if getattr(self, "_recovering", False) and token == getattr(self, "_recover_token", 0):
+            self._after_recover_key("La recherche de clé n’a pas répondu à temps.", token)
+        return False
+
+    def _after_recover_key(self, error: str, token: int) -> bool:
+        if token != getattr(self, "_recover_token", 0):
+            return False
+        self._recovering = False
+        self.recover_btn.set_sensitive(True)
+        self.recover_spinner.stop()
+        self.recover_spinner.set_visible(False)
+        if error:
+            self._set_status(error, error=True)
+            return False
+        self._refresh_key_placeholder()
+        self._set_status(self.controller.status, error=not self.controller.secret_present)
+        return False
 
     def _on_save_key(self, _btn: Gtk.Button) -> None:
         def save() -> None:
@@ -529,81 +570,114 @@ class WelcomeWindow(Adw.ApplicationWindow):
             from gi.repository import GdkX11
 
             if isinstance(surface, GdkX11.X11Surface):
+                if getattr(self, "_center_busy", False):
+                    return
                 xid = int(surface.get_xid())
-                geo_out = subprocess.run(  # noqa: S603
-                    ["xdotool", "getwindowgeometry", "--shell", str(xid)],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    check=False,
-                    timeout=2,
-                    env={**os.environ, "LC_ALL": "C", "LANGUAGE": ""},
-                )
-                placed = {}
-                for line in (geo_out.stdout or "").splitlines():
-                    if "=" in line:
-                        key, value = line.split("=", 1)
-                        placed[key] = value
-                width = int(placed.get("WIDTH") or self.get_width() or 0)
-                height = int(placed.get("HEIGHT") or self.get_height() or 0)
-                if width < 2 or height < 2:
-                    raise RuntimeError("taille réelle de la fenêtre indisponible")
-                frame = subprocess.run(  # noqa: S603
-                    ["xprop", "-id", str(xid), "_NET_FRAME_EXTENTS"],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL,
-                    text=True,
-                    check=False,
-                    timeout=2,
-                    env={**os.environ, "LC_ALL": "C", "LANGUAGE": ""},
-                )
-                left = right = top = bottom = 0
-                if "=" in (frame.stdout or ""):
-                    nums = [int(part) for part in frame.stdout.split("=", 1)[1].replace(",", " ").split() if part.strip().lstrip("-").isdigit()]
-                    if len(nums) == 4:
-                        left, right, top, bottom = nums
-                outer_w = width + left + right
-                outer_h = height + top + bottom
-                x = int(geo.x + max(0, (geo.width - outer_w) // 2))
-                y = int(geo.y + max(0, (geo.height - outer_h) // 2))
-                moved = subprocess.run(  # noqa: S603
-                    ["xdotool", "windowmove", str(xid), str(x), str(y)],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    check=False,
-                    timeout=2,
-                    env={**os.environ, "LC_ALL": "C", "LANGUAGE": ""},
-                )
-                if moved.returncode != 0:
-                    raise RuntimeError(moved.stderr.strip() or "windowmove a échoué")
-                geo_out = subprocess.run(  # noqa: S603
-                    ["xdotool", "getwindowgeometry", "--shell", str(xid)],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    check=False,
-                    timeout=2,
-                    env={**os.environ, "LC_ALL": "C", "LANGUAGE": ""},
-                )
-                placed = {}
-                for line in (geo_out.stdout or "").splitlines():
-                    if "=" in line:
-                        key, value = line.split("=", 1)
-                        placed[key] = value
-                if placed and (abs(int(placed.get("X", x)) - x) > 2 or abs(int(placed.get("Y", y)) - y) > 2):
-                    raise RuntimeError("la fenêtre n’est pas encore centrée")
-                self._center_tries = 0
-                self._center_done = True
+                width_hint = self.get_width() or 0
+                height_hint = self.get_height() or 0
+                geo_x, geo_y, geo_w, geo_h = int(geo.x), int(geo.y), int(geo.width), int(geo.height)
+                env = {**os.environ, "LC_ALL": "C", "LANGUAGE": ""}
+                self._center_busy = True
+
+                def worker() -> None:
+                    error = ""
+                    try:
+                        geo_out = subprocess.run(  # noqa: S603
+                            ["xdotool", "getwindowgeometry", "--shell", str(xid)],
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE,
+                            text=True,
+                            check=False,
+                            timeout=2,
+                            env=env,
+                        )
+                        placed = {}
+                        for line in (geo_out.stdout or "").splitlines():
+                            if "=" in line:
+                                key, value = line.split("=", 1)
+                                placed[key] = value
+                        width = int(placed.get("WIDTH") or width_hint or 0)
+                        height = int(placed.get("HEIGHT") or height_hint or 0)
+                        if width < 2 or height < 2:
+                            raise RuntimeError("taille réelle de la fenêtre indisponible")
+                        frame = subprocess.run(  # noqa: S603
+                            ["xprop", "-id", str(xid), "_NET_FRAME_EXTENTS"],
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL,
+                            text=True,
+                            check=False,
+                            timeout=2,
+                            env=env,
+                        )
+                        left = right = top = bottom = 0
+                        if "=" in (frame.stdout or ""):
+                            nums = [
+                                int(part)
+                                for part in frame.stdout.split("=", 1)[1].replace(",", " ").split()
+                                if part.strip().lstrip("-").isdigit()
+                            ]
+                            if len(nums) == 4:
+                                left, right, top, bottom = nums
+                        outer_w = width + left + right
+                        outer_h = height + top + bottom
+                        x = int(geo_x + max(0, (geo_w - outer_w) // 2))
+                        y = int(geo_y + max(0, (geo_h - outer_h) // 2))
+                        moved = subprocess.run(  # noqa: S603
+                            ["xdotool", "windowmove", str(xid), str(x), str(y)],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.PIPE,
+                            text=True,
+                            check=False,
+                            timeout=2,
+                            env=env,
+                        )
+                        if moved.returncode != 0:
+                            raise RuntimeError(moved.stderr.strip() or "windowmove a échoué")
+                        geo_out = subprocess.run(  # noqa: S603
+                            ["xdotool", "getwindowgeometry", "--shell", str(xid)],
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE,
+                            text=True,
+                            check=False,
+                            timeout=2,
+                            env=env,
+                        )
+                        placed = {}
+                        for line in (geo_out.stdout or "").splitlines():
+                            if "=" in line:
+                                key, value = line.split("=", 1)
+                                placed[key] = value
+                        if placed and (
+                            abs(int(placed.get("X", x)) - x) > 2 or abs(int(placed.get("Y", y)) - y) > 2
+                        ):
+                            raise RuntimeError("la fenêtre n’est pas encore centrée")
+                    except Exception as exc:  # noqa: BLE001
+                        error = str(exc)
+                    ui_invoke(self._center_finished, error)
+
+                threading.Thread(target=worker, daemon=True).start()
+                return
         except Exception as exc:
-            self._center_tries += 1
-            print(f"agentic-welcome: centrage impossible ({exc})", file=sys.stderr)
-            if self._center_tries < 5 and not self._center_retry_pending:
-                self._center_retry_pending = True
-                GLib.timeout_add(150, self._center_retry)
-            else:
-                self._center_done = True
+            self._center_failed(str(exc))
             return
+
+    def _center_finished(self, error: str) -> bool:
+        self._center_busy = False
+        if error:
+            self._center_failed(error)
+            return False
+        self._center_tries = 0
+        self._center_done = True
+        return False
+
+    def _center_failed(self, message: str) -> None:
+        self._center_tries += 1
+        print(f"agentic-welcome: centrage impossible ({message})", file=sys.stderr)
+        if self._center_tries < 5 and not self._center_retry_pending:
+            self._center_retry_pending = True
+            GLib.timeout_add(150, self._center_retry)
+        else:
+            self._center_done = True
 
     def _center_retry(self) -> bool:
         self._center_retry_pending = False
@@ -618,7 +692,10 @@ class WelcomeWindow(Adw.ApplicationWindow):
         self.next_btn.set_sensitive(not active)
         self.test_spinner.set_visible(active)
         if active:
-            self.test_spinner.start()
+            # Le spinner GTK redessine en continu. En rendu logiciel, cela
+            # affame la remise des résultats du thread de sonde.
+            if animations_allowed():
+                self.test_spinner.start()
             self._set_status("Test de connexion en cours…")
         else:
             self.test_spinner.stop()
@@ -637,7 +714,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
             trace("interface mise à jour")
             return False
 
-        GLib.idle_add(deliver)
+        ui_invoke(deliver)
 
     def _on_test(self, _btn: Gtk.Button) -> None:
         if self._testing:
@@ -671,7 +748,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
                 trace("réponse de la sonde")
                 error = exc.message
                 if exc.code == "hote":
-                    GLib.idle_add(self._confirm_host_then_test, exc.message, pending_key)
+                    ui_invoke(self._confirm_host_then_test, exc.message, pending_key)
                     return
             except Exception as exc:  # noqa: BLE001
                 error = str(exc) or "Le test de connexion a échoué."
@@ -752,32 +829,55 @@ class WelcomeWindow(Adw.ApplicationWindow):
                     self.show_page("fin")
                     self._set_status("")
 
-                try:
-                    typed = self.key_entry.get_text().strip()
-                    if not typed:
-                        self.controller.refresh_secret()
-                    if not typed and not self.controller.secret_present:
-                        raise WelcomeError("Saisissez une clé API", code="cle_absente")
-                    if self.controller.provider == "openai_compat":
-                        self.controller.set_endpoint(self.endpoint_entry.get_text())
-                        self.controller.apply_endpoint()
-                    if typed:
+                typed = self.key_entry.get_text().strip()
+                if typed:
+                    try:
+                        if self.controller.provider == "openai_compat":
+                            self.controller.set_endpoint(self.endpoint_entry.get_text())
+                            self.controller.apply_endpoint()
                         self.controller.save_key(typed)
                         self.key_entry.set_text("")
-                    self.controller.apply()
-                    self.show_page("fin")
-                    self._set_status("")
-                except WelcomeError as exc:
-                    if exc.code == "hote":
-                        self._confirm_host(exc.message, finish_api)
-                        return
-                    raise
+                        self.controller.apply()
+                        self.show_page("fin")
+                        self._set_status("")
+                    except WelcomeError as exc:
+                        if exc.code == "hote":
+                            self._confirm_host(exc.message, finish_api)
+                            return
+                        raise
+                    return
+
+                def worker() -> None:
+                    self.controller.refresh_secret()
+                    ui_invoke(self._after_continue_secret, finish_api)
+
+                threading.Thread(target=worker, daemon=True).start()
                 return
             if self.page == "fin":
                 self.controller.finish()
                 self.close()
         except WelcomeError as exc:
             self._set_status(exc.message, error=True)
+
+    def _after_continue_secret(self, finish_api) -> bool:
+        if self.controller.secret_present:
+            try:
+                finish_api()
+            except WelcomeError as exc:
+                if exc.code == "hote":
+                    self._confirm_host(exc.message, finish_api)
+                    return False
+                self._set_status(exc.message, error=True)
+            return False
+        self._set_status(
+            "Aucune clé connue pour ce fournisseur. Collez votre clé ou cliquez sur « Retrouver une clé déjà enregistrée ».",
+            error=True,
+        )
+        self.recover_btn.set_visible(True)
+        if self.controller.profile in {"api", "hybrid"}:
+            self.recover_btn.add_css_class("suggested-action")
+        self.recover_btn.grab_focus()
+        return False
 
     def _apply_in_background(self) -> None:
         self._set_status("Application du profil…")
@@ -790,7 +890,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
                 error = exc.message
             except Exception:
                 error = "Le profil n’a pas pu être appliqué. Réessayez."
-            GLib.idle_add(self._after_apply, error)
+            ui_invoke(self._after_apply, error)
 
         threading.Thread(target=worker, daemon=True).start()
 

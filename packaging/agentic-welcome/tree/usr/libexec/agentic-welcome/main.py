@@ -13,9 +13,14 @@ import os
 
 from agentic_welcome import VERSION
 
-# GTK parle à AT-SPI par D-Bus sur le thread principal. Si ce bus ne
-# répond pas, l'attente par défaut est 25 s et retient idle_add.
+# Les résultats de threads reviennent par ui_invoke, en PRIORITY_DEFAULT.
+# Un spinner animé en rendu logiciel peut sinon retarder cette remise.
 os.environ.setdefault("NO_AT_BRIDGE", "1")
+if os.environ.get("AGENTIC_FAULTHANDLER") == "1":
+    import faulthandler
+
+    faulthandler.enable()
+    faulthandler.dump_traceback_later(5, repeat=True)
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -45,22 +45,30 @@ kernel_mode() {
 observe_child() {
   secret=$1
   shift
+  cmd=$1
+  base=${cmd##*/}
   out=$(mktemp)
   "$@" >"$out" 2>/dev/null &
   cpid=$!
   observed=0
   n=0
   while [ "$n" -lt 5000 ]; do
+    if [ ! -d "/proc/$cpid" ]; then
+      break
+    fi
     if [ -r "/proc/$cpid/cmdline" ]; then
       blob=$(tr '\0' '\n' <"/proc/$cpid/cmdline" 2>/dev/null || true)
       # Un cmdline vide veut dire que le processus n'a pas encore
       # remplacé son image, ou qu'il vient de se terminer. On ne conclut pas.
+      # Le premier cmdline non vide peut encore être celui du shell, avant exec.
       if [ -n "$blob" ]; then
-        observed=1
         if printf '%s\n' "$blob" | grep -F -q -- "$secret"; then
           argv_state=leak
         fi
-        break
+        if printf '%s\n' "$blob" | grep -F -q -- "$base"; then
+          observed=1
+          break
+        fi
       fi
     fi
     n=$((n + 1))

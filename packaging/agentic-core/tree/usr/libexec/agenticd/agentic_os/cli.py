@@ -16,7 +16,14 @@ from . import VERSION
 from .daemon import serve
 from .errors import AgenticError
 from .paths import loopback_port, socket_path, token_path
-from .key_bindings import forget_presence, record_presence
+from .config import load_config
+from .key_bindings import (
+    forget_binding,
+    forget_presence,
+    record_presence,
+    remember_binding,
+    remember_official_binding,
+)
 from .secrets import open_store, status_payload
 
 
@@ -69,6 +76,15 @@ def cmd_secret(args: argparse.Namespace) -> int:
             secret = getpass.getpass("Clé API : ")
         store.set_key(args.provider, secret)
         record_presence(args.provider, True)
+        try:
+            spec = (load_config().get("providers") or {}).get(args.provider) or {}
+            base = str(spec.get("base_url") or "")
+        except AgenticError:
+            base = ""
+        if base:
+            remember_binding(args.provider, base)
+        else:
+            remember_official_binding(args.provider)
         print(f"Clé enregistrée pour {args.provider}.")
         return 0
     if args.secret_cmd == "status":
@@ -78,6 +94,7 @@ def cmd_secret(args: argparse.Namespace) -> int:
     if args.secret_cmd == "delete":
         deleted = store.delete_key(args.provider)
         forget_presence(args.provider)
+        forget_binding(args.provider)
         print("supprimée" if deleted else "absente")
         return 0
     if args.secret_cmd == "verify":

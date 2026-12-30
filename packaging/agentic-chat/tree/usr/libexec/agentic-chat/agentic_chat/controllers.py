@@ -204,18 +204,22 @@ class ConversationController:
         text: str,
         role: str = "chat",
         allow_external_fallback: bool = False,
+        conversation_id: str | None = None,
     ) -> dict[str, Any]:
         prompt = (text or "").strip()
-        if not prompt and not self.attachments:
+        target = conversation_id or self.current_id
+        foreign = bool(conversation_id) and conversation_id != self.current_id
+        if not prompt and (foreign or not self.attachments):
             raise ChatError("Écrivez un message ou joignez un fichier.", code="requete")
         if self.streaming:
             raise ChatError("Un envoi est déjà en cours.", code="occupe")
         self.cancelled = False
         self.send_token += 1
         token = self.send_token
-        if not self.current_id:
+        if not target:
             title = prompt[:48] or "Nouvelle conversation"
             self.create(title)
+            target = self.current_id
             if self.cancelled or token != self.send_token:
                 raise ChatError("Envoi arrêté.", code="annule")
         self.streaming = True
@@ -225,9 +229,12 @@ class ConversationController:
         self.error = ""
         # L'affichage temporaire reste hors de cette liste : l'historique
         # envoyé ne reprend que les messages déjà enregistrés.
+        source = self.messages
+        if foreign and target:
+            source = list(self.client.get_conversation(target).get("messages") or [])
         history = [
             {"role": str(item.get("role") or "user"), "content": item.get("content") or ""}
-            for item in self.messages
+            for item in source
             if str(item.get("role") or "") in {"user", "assistant", "system"}
             and not item.get("pending")
         ]
@@ -235,25 +242,28 @@ class ConversationController:
         if (
             self._pending_request_id
             and self._pending_prompt == prompt
-            and getattr(self, "_pending_conversation", None) == self.current_id
+            and getattr(self, "_pending_conversation", None) == target
         ):
             request_id = self._pending_request_id
         else:
             request_id = f"chat-{token}-{id(self)}"
         self._pending_request_id = request_id
         self._pending_prompt = prompt
-        self._pending_conversation = self.current_id
+        self._pending_conversation = target
         self._request_id = request_id
+        attachments = []
+        if not foreign:
+            attachments = [
+                {k: v for k, v in item.items() if k != "kind"} for item in self.attachments
+            ]
         body: dict[str, Any] = {
             "role": role,
             "prompt": prompt,
-            "conversation_id": self.current_id,
+            "conversation_id": target,
             "messages": history,
             "request_id": request_id,
             "allow_external_fallback": bool(allow_external_fallback),
-            "attachments": [
-                {k: v for k, v in item.items() if k != "kind"} for item in self.attachments
-            ],
+            "attachments": attachments,
         }
         collected: list[str] = []
         reply: dict[str, Any] = {}
@@ -303,7 +313,8 @@ class ConversationController:
             content = str(reply.get("content") or "".join(collected))
             reply["content"] = content
             reply["blocks"] = split_blocks(content)
-            self.clear_attachments()
+            if not foreign:
+                self.clear_attachments()
             self._pending_request_id = ""
             self._pending_prompt = ""
             if self.current_id:

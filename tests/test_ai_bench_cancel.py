@@ -52,6 +52,8 @@ class CancelLogTests(unittest.TestCase):
         self.assertIsNone(BENCH.cancelled_slot_released(wrong_slot))
         wrong_task = "\n".join((REAL_PROMPT_15, REAL_CANCEL_15, REAL_RELEASE))
         self.assertIsNone(BENCH.cancelled_slot_released(wrong_task))
+        before_cancel = "\n".join((REAL_PROMPT_15, REAL_RELEASE_15, REAL_CANCEL_15))
+        self.assertIsNone(BENCH.cancelled_slot_released(before_cancel))
 
 
 if __name__ == "__main__":

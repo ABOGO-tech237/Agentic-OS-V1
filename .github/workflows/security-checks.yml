@@ -123,7 +123,8 @@ jobs:
             libreoffice-writer libreoffice-calc libreoffice-impress \
             libreoffice-l10n-fr python3-uno fonts-crosextra-carlito \
             fonts-crosextra-caladea fonts-liberation unzip zip libxml2-utils \
-            xorriso xfce4-terminal locales language-pack-gnome-fr-base
+            xorriso xfce4-terminal locales language-pack-gnome-fr-base \
+            gnome-keyring python3-secretstorage dbus
       - name: Locale française pour les autotests
         run: |
           set -euo pipefail

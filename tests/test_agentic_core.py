@@ -715,7 +715,9 @@ class DaemonTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(info["profile"], "local")
         self.assertIn("local_slot_busy", info)
-        self.assertFalse(info["local_slot_busy"])
+        # Sans serveur local, l'état est inconnu : ce n'est pas un slot libre.
+        self.assertTrue(info["local_slot_busy"])
+        self.assertTrue(info["local_slot_unknown"])
 
         status, switched = unix_request(self.sock, "PUT", "/v1/profile", {"profile": "api"})
         self.assertEqual(status, 200)
@@ -1521,6 +1523,118 @@ class ProviderHostGuardTests(unittest.TestCase):
         self.assertEqual(stored["messages"], [])
         db.close()
         tmp.cleanup()
+
+    def test_nonstream_cancel_after_complete_does_not_persist(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        db = Store(root / "db.sqlite")
+        app = App(
+            config=load_config(CONFIG),
+            store=db,
+            secrets_store=MemorySecretStore(),
+            profiles=ProfileManager(db, MemoryServiceController(True), "api"),
+        )
+        conv = db.create_conversation("vide")
+
+        def complete(*_args, **_kwargs):
+            app._remember_cancel("late-1")
+            return {"content": "ne doit pas être enregistré", "provider": "openai"}
+
+        app.router.complete = complete  # type: ignore[method-assign]
+        with self.assertRaises(AgenticError) as caught:
+            app._chat({"prompt": "bonjour", "conversation_id": conv["id"], "request_id": "late-1"})
+        self.assertEqual(caught.exception.code, "annule")
+        stored = db.get_conversation(conv["id"])
+        roles = [item.get("role") for item in stored["messages"]]
+        self.assertNotIn("assistant", roles)
+        db.close()
+        tmp.cleanup()
+
+    def test_metrics_errors_and_busy_gauge(self) -> None:
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        from agentic_os.adapters import local_slot_busy
+
+        keyfile = Path(tempfile.mkdtemp()) / "api-key"
+        keyfile.write_text("metric-key\n", encoding="utf-8")
+        previous = os.environ.get("EMPEROR_IA_KEY_FILE")
+        os.environ["EMPEROR_IA_KEY_FILE"] = str(keyfile)
+        state = {"code": 200, "processing": 1, "auth": ""}
+
+        class MetricsHandler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                state["auth"] = self.headers.get("Authorization") or ""
+                if self.path != "/metrics":
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                if state["code"] != 200:
+                    self.send_response(int(state["code"]))
+                    self.end_headers()
+                    return
+                if state["auth"] != "Bearer metric-key":
+                    self.send_response(401)
+                    self.end_headers()
+                    return
+                body = (
+                    "# TYPE llamacpp:requests_processing gauge\n"
+                    f"llamacpp:requests_processing {state['processing']}\n"
+                    "# TYPE llamacpp:requests_deferred gauge\n"
+                    "llamacpp:requests_deferred 0\n"
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, _fmt: str, *_args: object) -> None:
+                return
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), MetricsHandler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{server.server_address[1]}/v1"
+        try:
+            state["code"] = 501
+            self.assertIsNone(local_slot_busy(base))
+            state["code"] = 401
+            self.assertIsNone(local_slot_busy(base))
+            state["code"] = 200
+            state["processing"] = 1
+            self.assertTrue(local_slot_busy(base))
+            self.assertEqual(state["auth"], "Bearer metric-key")
+            state["processing"] = 0
+            self.assertFalse(local_slot_busy(base))
+
+            tmp = tempfile.TemporaryDirectory()
+            root = Path(tmp.name)
+            db = Store(root / "db.sqlite")
+            config = load_config(CONFIG)
+            config["providers"]["local"]["base_url"] = base
+            app = App(
+                config=config,
+                store=db,
+                secrets_store=MemorySecretStore(),
+                profiles=ProfileManager(db, MemoryServiceController(True), "local"),
+            )
+            state["code"] = 501
+            status = app.status()
+            self.assertTrue(status["local_slot_busy"])
+            self.assertTrue(status["local_slot_unknown"])
+            state["code"] = 200
+            state["processing"] = 0
+            status = app.status()
+            self.assertFalse(status["local_slot_busy"])
+            self.assertFalse(status["local_slot_unknown"])
+            db.close()
+            tmp.cleanup()
+        finally:
+            server.shutdown()
+            server.server_close()
+            if previous is None:
+                os.environ.pop("EMPEROR_IA_KEY_FILE", None)
+            else:
+                os.environ["EMPEROR_IA_KEY_FILE"] = previous
 
     def test_normal_stream_close_is_not_a_cancel(self) -> None:
         from agentic_os.http_client import close_stream, stream_cancelled

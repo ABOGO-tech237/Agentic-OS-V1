@@ -47,3 +47,8 @@ Si le daemon est indisponible ou si une clé API manque, le message est en fran�
 `agentic-office` 2.5.6, Architecture all, GPL-3. Dépendances : `libreoffice-gtk3`, `libreoffice-style-colibre`, `libreoffice-writer`, `libreoffice-calc`, `libreoffice-impress`, `libreoffice-l10n-fr`, `python3-uno`, `fonts-crosextra-carlito`, `fonts-crosextra-caladea`, `fonts-liberation`. Ni Snap ni Flatpak.
 
 Les tests `tests/agentic-office-selftest.sh` tournent dans `security-checks.yml`.
+
+## Limitations connues
+
+- `load-apparmor` applique `attach_disconnected` à tout le profil soffice. Avant tout passage en enforce, il faudra passer à `attach_disconnected.path` avec une règle limitée au socket.
+- Avant enforce, `wait-apparmor` devra déléguer le contrôle du marqueur à `check-apparmor-state`.

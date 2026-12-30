@@ -8,6 +8,7 @@ chat_log=$(mktemp)
 chat_rc=0
 if command -v xvfb-run >/dev/null 2>&1; then
   xvfb-run -a python3 "$ROOT/tests/test_agentic_chat.py" >"$chat_log" 2>&1 || chat_rc=$?
+  xvfb-run -a python3 "$ROOT/tests/test_ui_invoke.py"
 elif [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]]; then
   python3 "$ROOT/tests/test_agentic_chat.py" >"$chat_log" 2>&1 || chat_rc=$?
 else
@@ -25,8 +26,8 @@ if grep -q 'test_window_sends_user_prompt_once .*skipped' "$chat_log"; then
 fi
 rm -f "$chat_log"
 bash "$ROOT/build/package-agentic-chat.sh" "$ROOT/out/debs-v22-selftest"
-test -f "$ROOT/out/debs-v22-selftest/agentic-chat_2.4.18_all.deb"
-chat_listing=$(dpkg-deb -c "$ROOT/out/debs-v22-selftest/agentic-chat_2.4.18_all.deb")
+test -f "$ROOT/out/debs-v22-selftest/agentic-chat_2.4.19_all.deb"
+chat_listing=$(dpkg-deb -c "$ROOT/out/debs-v22-selftest/agentic-chat_2.4.19_all.deb")
 if grep -q 'icons/hicolor/.*/agentic-chat\.\(svg\|png\)$' <<<"$chat_listing"; then
   echo "l'ancienne icône agentic-chat sur tuile est encore dans le paquet" >&2
   exit 1

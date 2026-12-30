@@ -28,20 +28,21 @@ NEW_PROMPT_RE = re.compile(
 
 
 def cancelled_slot_released(text: str) -> tuple[str, str] | None:
-    """Le slot libéré doit être celui de la tâche annulée."""
+    """Le slot libéré doit être celui de la tâche annulée, après ce cancel."""
     cancel = CANCEL_TASK_RE.search(text)
     if not cancel:
         return None
     task = cancel.group(1)
+    cancel_at = cancel.start()
     slot = ""
     for match in NEW_PROMPT_RE.finditer(text):
-        if match.group(2) == task:
+        if match.group(2) == task and match.start() < cancel_at:
             slot = match.group(1)
             break
     if not slot:
         return None
     for match in SLOT_RELEASE_RE.finditer(text):
-        if match.group(1) == slot and match.group(2) == task:
+        if match.start() > cancel_at and match.group(1) == slot and match.group(2) == task:
             return slot, task
     return None
 PROMPT = (

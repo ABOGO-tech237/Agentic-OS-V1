@@ -28,6 +28,7 @@ from .paths import data_dir, db_path, port_path, socket_path, token_path
 from .profiles import ProfileManager, open_controller
 from .http_client import cancel_stream, clear_cancel, request_json
 from .key_bindings import (
+    arm_presence_baseline,
     binding_for,
     endpoint_of,
     forget_binding,
@@ -37,6 +38,7 @@ from .key_bindings import (
     record_presence,
     remember_binding,
     remember_official_binding,
+    unlock_keyring_session,
     verify_key_binding,
 )
 from .redact import redact_obj, redact_text
@@ -105,6 +107,7 @@ class App:
         data_dir().mkdir(parents=True, exist_ok=True)
         self.db = store or Store(db_path())
         self.secrets = secrets_store or open_store()
+        arm_presence_baseline()
         default_profile = str(self.config["daemon"]["profile"])
         self.profiles = profiles or ProfileManager(self.db, open_controller(), default_profile)
         self.router = Router(self.config, self.secrets)
@@ -118,6 +121,8 @@ class App:
             default_autonomy=str(computer_cfg.get("default_autonomy") or DEFAULT_AUTONOMY),
         )
         self._cancelled: set[str] = set()
+        self._local_inflight = 0
+        self._local_lock = threading.Lock()
         self._profile_lock = threading.Lock()
         self._persisted_requests: set[str] = set()
         self._key_hosts: dict[str, str] = {}
@@ -162,17 +167,42 @@ class App:
             "tasks": len(self.db.list_tasks()),
             "computer": self.computer.status(),
             "local_slot_busy": self._local_slot_busy(),
+            "local_slot_unknown": self._local_slot_unknown(),
         }
 
-    def _local_slot_busy(self) -> bool:
+    def _local_begin(self) -> bool:
+        if self.profiles.profile not in {"local", "hybrid"}:
+            return False
+        with self._local_lock:
+            self._local_inflight += 1
+        return True
+
+    def _local_end(self) -> None:
+        with self._local_lock:
+            if self._local_inflight > 0:
+                self._local_inflight -= 1
+
+    def _local_slot_probe(self) -> bool | None:
         from .adapters import local_slot_busy
 
+        with self._local_lock:
+            inflight = self._local_inflight
+        if inflight > 0:
+            return True
         spec = (self.config.get("providers") or {}).get("local") or {}
         base = str(spec.get("base_url") or "http://127.0.0.1:8088/v1")
         try:
-            return bool(local_slot_busy(base))
+            return local_slot_busy(base)
         except Exception:
-            return False
+            return None
+
+    def _local_slot_busy(self) -> bool:
+        probed = self._local_slot_probe()
+        # Inconnu : ne jamais annoncer le slot libre.
+        return probed is not False
+
+    def _local_slot_unknown(self) -> bool:
+        return self._local_slot_probe() is None
 
     def handle(self, method: str, path: str, body: dict[str, Any] | None) -> tuple[int, dict[str, Any]]:
         try:
@@ -318,6 +348,7 @@ class App:
             return
         if not presence_known(provider) or key_recorded(provider) != present:
             record_presence(provider, present)
+            arm_presence_baseline()
 
     def catalog(self) -> dict[str, Any]:
         profile = self.profiles.profile
@@ -613,18 +644,27 @@ class App:
             "running",
             cid,
         )
+        tracked = self._local_begin()
         try:
-            reply = self.router.complete(role, self.profiles.profile, payload)
+            try:
+                reply = self.router.complete(role, self.profiles.profile, payload)
+            except AgenticError as exc:
+                self.db.finish_action(action["id"], "error", exc.message)
+                # L'identifiant persisté reste, pour qu'un nouvel essai
+                # n'enregistre pas le message utilisateur une seconde fois.
+                raise
+            if self._cancel_pending(request_id):
+                self.db.finish_action(action["id"], "cancelled", "Envoi arrêté.")
+                self._consume_cancel(request_id)
+                raise AgenticError("Envoi arrêté.", code="annule", status=409)
             self.db.finish_action(action["id"], "done", str(reply.get("provider") or ""))
-        except AgenticError as exc:
-            self.db.finish_action(action["id"], "error", exc.message)
-            # L'identifiant persisté reste, pour qu'un nouvel essai
-            # n'enregistre pas le message utilisateur une seconde fois.
-            raise
-        if str(reply.get("content") or ""):
-            self._persist_assistant(cid, reply)
-        self._forget_request(str(body.get("request_id") or ""))
-        return redact_obj(reply)
+            if str(reply.get("content") or ""):
+                self._persist_assistant(cid, reply)
+            self._forget_request(str(body.get("request_id") or ""))
+            return redact_obj(reply)
+        finally:
+            if tracked:
+                self._local_end()
 
     def stream_chat(self, body: dict[str, Any]):
         role, payload, cid, user_text = self.prepare_chat(body)
@@ -659,6 +699,7 @@ class App:
         finished = False
         request_id = str(payload.get("request_id") or "")
         payload["_should_stop"] = lambda: bool(request_id and request_id in self._cancelled)
+        tracked = self._local_begin()
         try:
             for kind, item in self.router.stream(role, self.profiles.profile, payload):
                 if request_id and request_id in self._cancelled:
@@ -698,6 +739,8 @@ class App:
             finished = True
             yield {"type": "error", "error": exc.message, "code": exc.code}
         finally:
+            if tracked:
+                self._local_end()
             if not finished:
                 self.db.finish_action(action["id"], "cancelled", "Envoi interrompu.")
             self._forget_request(request_id)
@@ -741,6 +784,8 @@ class App:
             key = str(body.get("key") or "")
             self.secrets.set_key(provider, key)
             record_presence(provider)
+            arm_presence_baseline()
+            unlock_keyring_session(provider)
             spec = self.config["providers"].get(provider) or {}
             base = str(spec.get("base_url") or "")
             if base:
@@ -754,6 +799,7 @@ class App:
             self._key_hosts.pop(provider, None)
             forget_binding(provider)
             forget_presence(provider)
+            arm_presence_baseline()
             return 200, {"ok": True, "provider": provider, "deleted": deleted}
         if method == "GET" and action in {"", "status"}:
             # Le statut ne lit pas le trousseau : l'accueil peut le relire
@@ -772,6 +818,8 @@ class App:
             # Clic explicite seulement. La valeur de la clé n'est pas lue.
             present = bool(self.secrets.probe_presence(provider))
             record_presence(provider, present)
+            arm_presence_baseline()
+            unlock_keyring_session(provider)
             return 200, {"ok": True, "provider": provider, "present": present}
         if method == "POST" and action == "verify":
             present = self.secrets.has_key(provider)

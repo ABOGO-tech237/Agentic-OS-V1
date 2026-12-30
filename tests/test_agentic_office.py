@@ -392,7 +392,7 @@ class MockHttpOfficeTests(unittest.TestCase):
 
 class PackageTests(unittest.TestCase):
     def test_built_oxt_if_present(self) -> None:
-        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.5.19_all.deb"
+        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.5.20_all.deb"
         if not oxt.is_file():
             self.skipTest("paquet non construit")
         # Contrôle effectué par le selftest shell ; ici on relit l'oxt du stage si besoin.
@@ -560,7 +560,8 @@ class SidebarAndBridgeTests(unittest.TestCase):
         self.assertIn("ExecStart=-/usr/libexec/agentic-office/load-apparmor", unit)
         self.assertNotIn("display-manager.service", unit)
         postinst = (REPO / "packaging/agentic-office/debian/postinst").read_text(encoding="utf-8")
-        self.assertIn("/sys/kernel/security/apparmor/profiles", postinst)
+        self.assertIn("/usr/libexec/agentic-office/load-apparmor", postinst)
+        self.assertNotIn('"$parser" -r "$profile"', postinst)
 
     def test_office_socket_rule_compiles_with_apparmor_parser(self) -> None:
         parser = "/usr/sbin/apparmor_parser"
@@ -568,7 +569,7 @@ class SidebarAndBridgeTests(unittest.TestCase):
             self.skipTest("apparmor_parser absent")
         local = REPO / "packaging/agentic-office/tree/usr/share/agentic-office/apparmor-local-soffice"
         text = local.read_text(encoding="utf-8")
-        self.assertIn("/run/user/[0-9]*/agenticd.sock rw,", text)
+        self.assertIn("owner /run/user/[0-9]*/agenticd.sock rw,", text)
         self.assertNotIn("/run/user/[0-9]*/**", text)
         with tempfile.TemporaryDirectory() as tmp:
             profile = Path(tmp) / "libreoffice-soffice"

@@ -7,59 +7,20 @@
 PATH=/usr/bin:/bin
 export PATH
 state=${1:-${AGENTIC_APPARMOR_STATE:-/run/emperor-ia/apparmor.state}}
+owner_lib=${AGENTIC_APPARMOR_OWNER_LIB:-/usr/libexec/emperor-ia/marker-owner}
+if [ ! -r "$owner_lib" ]; then
+  owner_lib=$(dirname "$0")/marker-owner
+fi
+# Même contrôle de propriétaire, de mode 0644 et de uid_map que wait-apparmor.
+# shellcheck source=marker-owner
+. "$owner_lib"
 
 owner_accepted() {
-  owner=$1
-  parent_owner=$2
-  me=$(/usr/bin/id -u)
-  if [ -z "$owner" ]; then
-    return 1
-  fi
-  # root peut contrôler un marqueur root. Un autre utilisateur ne doit
-  # pas faire accepter un fichier qu'il possède lui-même.
-  if [ "$owner" = "$me" ] && [ "$me" != "0" ]; then
-    return 1
-  fi
-  if [ "$owner" = "0" ]; then
-    # uid 0 n'est accepté que dans l'espace de noms initial,
-    # où la carte commence par « 0 0 ». unshare -Ur donne uid 0
-    # sans cette carte, et un marqueur forgé y serait refusé.
-    if [ ! -r /proc/self/uid_map ]; then
-      return 1
-    fi
-    if ! /usr/bin/awk 'NR == 1 && $1 == 0 && $2 == 0 { found = 1 } END { exit found ? 0 : 1 }' /proc/self/uid_map; then
-      return 1
-    fi
-    return 0
-  fi
-  overflow=$(cat /proc/sys/kernel/overflowuid 2>/dev/null || echo "")
-  if [ -z "$overflow" ] || [ "$owner" != "$overflow" ]; then
-    return 1
-  fi
-  # 65534 n'est accepté que si le dossier parent est vu de la même façon,
-  # donc seulement dans un espace de noms utilisateur.
-  if [ -z "$parent_owner" ] || [ "$parent_owner" != "$overflow" ]; then
-    return 1
-  fi
-  if [ ! -r /proc/self/uid_map ]; then
-    return 1
-  fi
-  # awk doit répondre. Un échec de lecture refuse le marqueur.
-  if ! /usr/bin/awk '$1 == 0 { found = 1 } END { exit found ? 1 : 0 }' /proc/self/uid_map; then
-    return 1
-  fi
-  return 0
+  marker_owner_ok "$1" "$2"
 }
 
 mode_not_shared_write() {
-  mode=$1
-  tail=${mode#${mode%??}}
-  group=${tail%?}
-  other=${tail#?}
-  case "$group$other" in
-    *2*|*3*|*6*|*7*) return 1 ;;
-  esac
-  return 0
+  marker_mode_ok "$1"
 }
 
 dir=$(dirname "$state")

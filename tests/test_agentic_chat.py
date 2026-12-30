@@ -661,6 +661,7 @@ class HeadlessUiTests(unittest.TestCase):
         deadline = time.time() + timeout
         context = GLib.MainContext.default()
         while time.time() < deadline and not predicate():
+            context.iteration(False)
             while context.pending():
                 context.iteration(False)
             time.sleep(0.01)
@@ -833,6 +834,7 @@ class CaptureAndSendTests(unittest.TestCase):
         deadline = time.time() + timeout
         context = GLib.MainContext.default()
         while time.time() < deadline and not predicate():
+            context.iteration(False)
             while context.pending():
                 context.iteration(False)
             time.sleep(0.01)
@@ -960,6 +962,145 @@ class CaptureAndSendTests(unittest.TestCase):
         win._on_input_key(None, Gdk.KEY_a, 0, Gdk.ModifierType.CONTROL_MASK)
         bounds = buf.get_selection_bounds()
         self.assertTrue(bounds)
+        win.destroy()
+
+    def test_stop_wait_timeout_keeps_queue_and_ignores_errors(self) -> None:
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            gi.require_version("Adw", "1")
+            from gi.repository import Adw, GLib, Gtk
+        except (ImportError, ValueError):
+            self.skipTest("GTK4 / Libadwaita indisponibles")
+        if not Gtk.init_check():
+            self.skipTest("affichage GTK indisponible")
+        Adw.init()
+        from agentic_chat.window import ChatWindow
+
+        class BusyClient(FakeClient):
+            def __init__(self) -> None:
+                super().__init__()
+                self.calls = 0
+
+            def status(self) -> dict:
+                self.calls += 1
+                if self.calls < 3:
+                    raise ChatError("statut indisponible")
+                return {"ok": True, "local_slot_busy": True, "local_slot_unknown": True}
+
+        app = Adw.Application(application_id="org.agentic.Chat.StopTimeout")
+        app.register(None)
+        client = BusyClient()
+        win = ChatWindow(app, ConversationController(client), SettingsController(client))
+        win._finish_build()
+        win._send_token = 1
+        win._stopping = True
+        # Le délai réel est 120 s. Le test avance l'horloge.
+        real_monotonic = time.monotonic
+        clock = {"now": 0.0}
+
+        def fake_monotonic() -> float:
+            clock["now"] += 60.0
+            return clock["now"]
+
+        time.monotonic = fake_monotonic  # type: ignore[method-assign]
+        try:
+            win._wait_for_slot(1)
+            deadline = real_monotonic() + 3
+            while real_monotonic() < deadline and "plus de temps" not in win.error_banner.get_text():
+                while GLib.MainContext.default().iteration(False):
+                    pass
+                time.sleep(0.05)
+            self.assertIn("plus de temps que prévu", win.error_banner.get_text())
+            self.assertTrue(win._stopping)
+            self.assertGreaterEqual(client.calls, 2)
+        finally:
+            time.monotonic = real_monotonic  # type: ignore[method-assign]
+            win.destroy()
+
+    def test_queued_message_sends_after_conversation_switch(self) -> None:
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            gi.require_version("Adw", "1")
+            gi.require_version("Gdk", "4.0")
+            from gi.repository import Adw, Gdk, Gtk
+        except (ImportError, ValueError):
+            self.skipTest("GTK4 / Libadwaita indisponibles")
+        if not Gtk.init_check() or Gdk.Display.get_default() is None:
+            self.skipTest("affichage GTK indisponible")
+        Adw.init()
+        from agentic_chat.window import ChatWindow
+
+        app = Adw.Application(application_id="org.agentic.Chat.QueueSwitch")
+        app.register(None)
+        client = FakeClient()
+        win = ChatWindow(app, ConversationController(client), SettingsController(client))
+        win._finish_build()
+        first = win.conversations.create("Première")
+        second = win.conversations.create("Seconde")
+        win.conversations.open(str(first["id"]))
+        win._send_cid = str(first["id"])
+        win._busy = False
+        win._stopping = True
+        win._send_token = 1
+        win.input.get_buffer().set_text("message en file")
+        win._on_send()
+        self.assertIn("file d’attente", win.error_banner.get_text())
+        win.conversations.open(str(second["id"]))
+        win._after_open("")
+        self.assertTrue(win.error_banner.get_visible())
+        self.assertIn("file d’attente", win.error_banner.get_text())
+        win._finish_stop(1)
+        self._pump(
+            win,
+            lambda: any(
+                item.get("content") == "message en file"
+                for item in client.conversations[str(first["id"])]["messages"]
+            ),
+        )
+        self.assertFalse(win._queue_for(str(first["id"])))
+        second_texts = [
+            item.get("content") for item in client.conversations[str(second["id"])]["messages"]
+        ]
+        self.assertNotIn("message en file", second_texts)
+        win.destroy()
+
+    def test_queue_banner_stays_until_queued_send_starts(self) -> None:
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            gi.require_version("Adw", "1")
+            gi.require_version("Gdk", "4.0")
+            from gi.repository import Adw, Gdk, Gtk
+        except (ImportError, ValueError):
+            self.skipTest("GTK4 / Libadwaita indisponibles")
+        if not Gtk.init_check() or Gdk.Display.get_default() is None:
+            self.skipTest("affichage GTK indisponible")
+        Adw.init()
+        from agentic_chat.window import ChatWindow
+
+        app = Adw.Application(application_id="org.agentic.Chat.QueueBanner")
+        app.register(None)
+        win = ChatWindow(app, ConversationController(FakeClient()), SettingsController(FakeClient()))
+        win._finish_build()
+        win.conversations.create("File")
+        win._busy = True
+        win._send_done = False
+        win._send_token = 3
+        win._send_cid = win.conversations.current_id or ""
+        win.input.get_buffer().set_text("plus tard")
+        win._on_send()
+        self.assertIn("file d’attente", win.error_banner.get_text())
+        win._after_send("", 3)
+        self.assertTrue(win._queue_for(win._send_cid) or win._busy)
+        if win._queue_for(win._send_cid):
+            self.assertIn("file d’attente", win.error_banner.get_text())
+        self._pump(win, lambda: not win._busy and not win._queued_waiting())
+        self.assertNotIn("file d’attente", win.error_banner.get_text() or "")
         win.destroy()
 
 

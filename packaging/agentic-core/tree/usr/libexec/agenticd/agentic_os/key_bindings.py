@@ -89,6 +89,40 @@ def key_recorded(provider: str) -> bool:
     return bool(load_presence().get(provider))
 
 
+# Inode et horodatage du fichier de présence, notés en mémoire par le daemon.
+_presence_stamp: tuple[int, int] | None = None
+_session_unlock: set[str] = set()
+
+
+def presence_stamp() -> tuple[int, int] | None:
+    path = presence_path()
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    return (int(info.st_ino), int(info.st_mtime_ns))
+
+
+def arm_presence_baseline() -> None:
+    """Note l'inode et l'horodatage du fichier écrit, ou déjà présent au démarrage."""
+    global _presence_stamp
+    _presence_stamp = presence_stamp()
+
+
+def unlock_keyring_session(provider: str) -> None:
+    _session_unlock.add(provider)
+
+
+def allow_keyring_read(provider: str) -> bool:
+    """Lecture du trousseau seulement si la présence est fiable pour ce daemon."""
+    if not key_recorded(provider):
+        return False
+    if provider in _session_unlock:
+        return True
+    stamp = presence_stamp()
+    return stamp is not None and stamp == _presence_stamp
+
+
 def bindings_path() -> Path:
     env = os.environ.get("AGENTICD_KEY_BINDINGS")
     if env:

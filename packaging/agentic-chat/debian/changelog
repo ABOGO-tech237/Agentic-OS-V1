@@ -1,3 +1,25 @@
+agentic-chat (2.4.19) resolute; urgency=medium
+
+  * Un message mis en file s'affiche tout de suite avec
+    « Vous — En file d’attente ». Le journal d'actions est
+    dans un volet repliable, avec défilement, sous le fil.
+    La fenêtre tient dans 640×480. Les statuts du journal
+    sont en français. L'ouverture d'une conversation et le
+    centrage ne bloquent plus l'interface. NO_AT_BRIDGE=1
+    évite l'attente du bus d'accessibilité.
+    AGENTIC_FAULTHANDLER=1 écrit la pile si l'interface reste
+    bloquée. Après 120 s d'arrêt, le chat continue d'attendre
+    le slot et ne le déclare pas libre sur une erreur.
+    Les résultats de threads reviennent en PRIORITY_DEFAULT.
+    En rendu logiciel, les animations continues sont coupées.
+    Après un changement d'écran, la fenêtre est ramenée dans
+    la zone visible. Un message en file part dans sa
+    conversation même si une autre est affichée. La bannière
+    de file reste visible jusqu'au départ du message.
+    Le paquet dépend d'agentic-core (>= 2.3.19).
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 06:20:00 +0000
+
 agentic-chat (2.4.18) resolute; urgency=medium
 
   * Après Arrêter, « Arrêt en cours » reste affiché jusqu'à
@@ -13,6 +35,11 @@ agentic-chat (2.4.18) resolute; urgency=medium
     brouillon. Un envoi en file ne touche pas au champ.
     En cas d'erreur, le texte échoué et le brouillon restent.
     L'annonce de la file ne remplace pas le message d'arrêt.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 03:20:00 +0000
+
+agentic-chat (2.4.17) resolute; urgency=medium
+
   * refresh_all redessine la barre latérale, le fil, le journal
     et l'état Computer Use. Le repli sans flux et l'observation
     d'écran ont leur propre délai, distinct des 20 s.

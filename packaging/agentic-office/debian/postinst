@@ -29,12 +29,6 @@ if [ "$1" = "configure" ]; then
     # L'ancien nom reste en place pour les images qui l'auraient déjà reçu.
     install -m 644 /usr/share/agentic-office/apparmor-local-soffice \
       /etc/apparmor.d/local/libreoffice-soffice
-    parser=""
-    if [ -x /usr/sbin/apparmor_parser ]; then
-      parser=/usr/sbin/apparmor_parser
-    elif [ -x /sbin/apparmor_parser ]; then
-      parser=/sbin/apparmor_parser
-    fi
     profile=""
     for name in \
       libreoffice-soffice.bin \
@@ -51,36 +45,10 @@ if [ "$1" = "configure" ]; then
     elif [ -e "/etc/apparmor.d/disable/$(basename "$profile")" ] \
       || [ -L "/etc/apparmor.d/disable/$(basename "$profile")" ]; then
       echo "agentic-office: profil $(basename "$profile") désactivé, chargement ignoré" >&2
-    elif [ -n "$parser" ]; then
-      # Compile et met le profil en cache. Le mode complain Ubuntu est conservé.
-      # Le chargement noyau est rejoué au boot par agentic-office-apparmor.service.
-      if ! "$parser" -Q "$profile" >/dev/null 2>&1; then
-        echo "agentic-office: le profil $(basename "$profile") ne compile pas" >&2
-      fi
-      # Le rechargement réel, avec attach_disconnected, est fait par load-apparmor.
-      features=""
-      for candidate in /etc/apparmor.d/abi/4.0 /etc/apparmor/features /etc/apparmor.d/features /var/lib/apparmor/features; do
-        if [ -f "$candidate" ]; then
-          features=$candidate
-          break
-        fi
-      done
-      if [ -z "$features" ]; then
-        echo "agentic-office: fichier de fonctionnalités AppArmor du noyau cible absent, cache non précompilé" >&2
-      else
-        mkdir -p /var/cache/apparmor
-        if ! "$parser" -Q -W -M "$features" --cache-loc /var/cache/apparmor "$profile"; then
-          echo "agentic-office: précompilation du cache AppArmor refusée" >&2
-        elif ! find /var/cache/apparmor -type f -print -quit | grep -q .; then
-          echo "agentic-office: le cache AppArmor n'a pas été écrit" >&2
-        fi
-      fi
-      # Hors chroot, securityfs est monté : recharger le profil tout de suite.
-      if [ -r /sys/kernel/security/apparmor/profiles ]; then
-        if ! "$parser" -r "$profile"; then
-          echo "agentic-office: le profil $(basename "$profile") n'a pas pu être rechargé" >&2
-        fi
-      fi
+    elif [ -x /usr/libexec/agentic-office/load-apparmor ]; then
+      # Une seule source de profil, avec attach_disconnected, pour le cache
+      # et pour le chargement. Le service rejoue le même script au boot.
+      /usr/libexec/agentic-office/load-apparmor || true
     fi
   fi
   if [ -d /etc/systemd/system/multi-user.target.wants ] \

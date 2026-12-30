@@ -16,6 +16,7 @@ from .client import DaemonClient
 from .controller import WelcomeController
 from .onboarding import modal_dialog_open, should_autostart
 from .theme import apply_braise
+from .ui_idle import limit_continuous_animation
 from .window import WelcomeWindow
 
 
@@ -38,6 +39,7 @@ class WelcomeApplication(Adw.Application):
     def do_startup(self) -> None:  # noqa: N802
         Adw.Application.do_startup(self)
         apply_braise()
+        limit_continuous_animation()
 
     def do_activate(self) -> None:  # noqa: N802
         if self._autostart and not should_autostart():

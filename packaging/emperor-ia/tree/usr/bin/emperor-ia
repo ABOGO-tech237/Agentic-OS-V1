@@ -12,17 +12,19 @@ if [[ ! -f "$APP" ]]; then
   exit 1
 fi
 
-# Attendre au plus 20 s le profil, puis lancer quand même.
+# Attendre au plus 20 s le marqueur ou l'état du service, puis lancer quand même.
+# /sys/kernel/security/apparmor/profiles n'est pas lisible sans CAP_MAC_ADMIN.
 wait_emperor_apparmor() {
   local limit=${AGENTIC_APPARMOR_WAIT_SEC:-20}
-  local profiles=${AGENTIC_APPARMOR_PROFILES:-/sys/kernel/security/apparmor/profiles}
-  local i=0 sub
+  local state=${AGENTIC_APPARMOR_STATE:-/run/emperor-ia/apparmor.state}
+  local check=${AGENTIC_APPARMOR_CHECK:-/usr/libexec/emperor-ia/check-apparmor-state}
+  local i=0 active
   while [[ "$i" -lt "$limit" ]]; do
-    if [[ -r "$profiles" ]] && grep -q 'emperor-ia' "$profiles" 2>/dev/null; then
+    if [[ -x "$check" ]] && "$check" "$state"; then
       return 0
     fi
-    sub=$(LC_ALL=C LANGUAGE='' systemctl show -p SubState --value emperor-ia-apparmor.service 2>/dev/null || true)
-    if [[ "$sub" == "exited" ]]; then
+    active=$(LC_ALL=C LANGUAGE='' systemctl is-active emperor-ia-apparmor.service 2>/dev/null || true)
+    if [[ "$active" == "active" ]]; then
       return 0
     fi
     i=$((i + 1))

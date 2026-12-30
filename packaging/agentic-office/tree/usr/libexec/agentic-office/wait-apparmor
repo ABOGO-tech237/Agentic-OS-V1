@@ -6,11 +6,33 @@
 limit=${AGENTIC_APPARMOR_WAIT_SEC:-120}
 enabled=${AGENTIC_APPARMOR_ENABLED:-/sys/module/apparmor/parameters/enabled}
 state=${AGENTIC_APPARMOR_STATE:-/run/agentic-office/apparmor.state}
+owner_lib=${AGENTIC_APPARMOR_OWNER_LIB:-/usr/libexec/agentic-office/marker-owner}
+if [ ! -r "$owner_lib" ]; then
+  owner_lib=$(dirname "$0")/marker-owner
+fi
+# Même contrôle de propriétaire, de mode 0644 et de uid_map que check-apparmor-state.
+# shellcheck source=marker-owner
+. "$owner_lib"
 
 trace_wait() {
   if [ -n "${AGENTIC_TRACE:-}" ] || [ -n "${CI:-}" ]; then
     printf '%s\n' "wait-apparmor $*" >&2
   fi
+}
+
+marker_ready() {
+  dir=$(dirname "$state")
+  if [ -L "$dir" ] || [ ! -d "$dir" ]; then
+    return 1
+  fi
+  if [ -L "$state" ] || [ ! -f "$state" ]; then
+    return 1
+  fi
+  dir_owner=$(/usr/bin/stat -c '%u' "$dir" 2>/dev/null || echo "")
+  owner=$(/usr/bin/stat -c '%u' "$state" 2>/dev/null || echo "")
+  mode=$(/usr/bin/stat -c '%a' "$state" 2>/dev/null || echo "")
+  marker_mode_ok "$mode" || return 1
+  marker_owner_ok "$owner" "$dir_owner"
 }
 
 if [ ! -r "$enabled" ]; then
@@ -39,7 +61,7 @@ while [ "$i" -lt "$limit" ]; do
   if [ "$active" = "active" ]; then
     exit 0
   fi
-  if [ "$state_present" = "fichier" ] && [ "$owner" = "0" ]; then
+  if marker_ready; then
     exit 0
   fi
   if [ "$announced" -eq 0 ]; then

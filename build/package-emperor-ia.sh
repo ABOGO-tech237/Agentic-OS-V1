@@ -17,7 +17,7 @@ require_cmd dpkg-deb find md5sum awk
 src="$REPO_ROOT/packaging/emperor-ia"
 name=emperor-ia
 version=$(awk -F': ' '/^Version: / {print $2; exit}' "$src/debian/control")
-if [[ "$version" != "0.3.9" ]]; then
+if [[ "$version" != "0.3.10" ]]; then
   log "version inattendue pour emperor-ia : $version"
   exit 1
 fi

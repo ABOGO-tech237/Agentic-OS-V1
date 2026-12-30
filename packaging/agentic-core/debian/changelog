@@ -1,3 +1,18 @@
+agentic-core (2.3.19) resolute; urgency=medium
+
+  * Le coffre résout l'alias default et refuse un chemin vide
+    ou la collection session. Il n'utilise plus aliases/default
+    ni la première collection. Une annulation hors flux après
+    la génération n'enregistre pas la réponse. agentic-secret
+    met aussi à jour la liaison de la clé. Le statut du slot
+    local lit /metrics avec la clé interne. Une erreur ou une
+    métrique absente laisse le slot occupé. Le daemon n'ouvre le
+    trousseau en lecture que si la présence de clé est celle
+    qu'il a notée, ou après une saisie ou un recover. Le paquet
+    dépend de emperor-ia (>= 0.3.10).
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 06:20:00 +0000
+
 agentic-core (2.3.18) resolute; urgency=medium
 
   * Le coffre lit la collection par défaut, jamais la collection
@@ -12,6 +27,11 @@ agentic-core (2.3.18) resolute; urgency=medium
     reprend la liaison officielle. Le statut indique si le
     slot du modèle local est encore occupé. Le paquet dépend de
     emperor-ia (>= 0.3.9).
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 03:20:00 +0000
+
+agentic-core (2.3.17) resolute; urgency=medium
+
   * Une annulation reçue avant le début du flux empêche
     l'appel au fournisseur et l'enregistrement. Le statut
     d'une clé se lit sans ouvrir le trousseau. Un trousseau

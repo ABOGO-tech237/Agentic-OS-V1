@@ -5,12 +5,15 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import threading
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gtk  # noqa: E402
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
+
+from .ui_idle import ui_invoke
 
 from .controllers import PROFILE_LABELS, PROFILES, ROLE_LABELS, ROLES, SettingsController
 from .errors import ChatError
@@ -190,17 +193,41 @@ class SettingsWindow(Adw.PreferencesWindow):
         except ChatError as exc:
             self.status.set_text(exc.message)
 
-    def _on_recover_secret(self, _btn: Gtk.Button, provider: str, row: Adw.ExpanderRow) -> None:
-        try:
-            result = self.controller.recover_secret(provider)
-            if result.get("present"):
-                row.set_subtitle("Clé enregistrée")
-                self.status.set_text(f"Clé retrouvée pour {provider}.")
-            else:
-                row.set_subtitle("Aucune clé")
-                self.status.set_text(f"Aucune clé déjà enregistrée pour {provider}.")
-        except ChatError as exc:
-            self.status.set_text(exc.message)
+    def _on_recover_secret(self, btn: Gtk.Button, provider: str, row: Adw.ExpanderRow) -> None:
+        btn.set_sensitive(False)
+        self.status.set_text("Recherche d’une clé déjà enregistrée…")
+
+        def worker() -> None:
+            error = ""
+            present = False
+            try:
+                result = self.controller.recover_secret(provider)
+                present = bool(result.get("present"))
+            except ChatError as exc:
+                error = exc.message
+            ui_invoke(self._after_recover_secret, btn, provider, row, present, error)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _after_recover_secret(
+        self,
+        btn: Gtk.Button,
+        provider: str,
+        row: Adw.ExpanderRow,
+        present: bool,
+        error: str,
+    ) -> bool:
+        btn.set_sensitive(True)
+        if error:
+            self.status.set_text(error)
+            return False
+        if present:
+            row.set_subtitle("Clé enregistrée")
+            self.status.set_text(f"Clé retrouvée pour {provider}.")
+        else:
+            row.set_subtitle("Aucune clé")
+            self.status.set_text(f"Aucune clé déjà enregistrée pour {provider}.")
+        return False
 
     def _on_delete_secret(self, _btn: Gtk.Button, provider: str, row: Adw.ExpanderRow) -> None:
         try:

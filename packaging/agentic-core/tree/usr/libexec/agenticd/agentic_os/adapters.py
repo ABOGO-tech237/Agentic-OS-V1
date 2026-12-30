@@ -336,8 +336,14 @@ def local_server_started(base_url: str) -> bool:
         return False
 
 
-def local_slot_busy(base_url: str = "http://127.0.0.1:8088/v1") -> bool:
-    """Vrai tant que llama-server traite encore une requête, même après l'annulation."""
+def local_slot_busy(base_url: str = "http://127.0.0.1:8088/v1") -> bool | None:
+    """Vrai si une requête est encore traitée. None si l'état est inconnu.
+
+    /slots reste désactivé (--no-slots) : il exposerait le contenu des prompts.
+    b8681 publie llamacpp:requests_processing et llamacpp:requests_deferred
+    sur /metrics, seulement avec --metrics et la clé API. 401, 501 ou une
+    réponse inattendue ne veulent pas dire que le slot est libre.
+    """
     import urllib.error
     import urllib.request
     from urllib.parse import urlparse
@@ -345,25 +351,42 @@ def local_slot_busy(base_url: str = "http://127.0.0.1:8088/v1") -> bool:
     parsed = urlparse(base_url)
     host = parsed.hostname or "127.0.0.1"
     port = parsed.port or 8088
-    url = f"http://{host}:{port}/slots"
+    url = f"http://{host}:{port}/metrics"
+    headers = {}
+    keyfile = local_key_path()
     try:
-        with urllib.request.urlopen(url, timeout=1.5) as response:
+        key = keyfile.read_text(encoding="utf-8").strip()
+    except OSError:
+        key = ""
+    if not key:
+        return None
+    headers["Authorization"] = f"Bearer {key}"
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=1.5) as response:
             raw = response.read().decode("utf-8", errors="replace")
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
-        return False
-    try:
-        payload = json.loads(raw)
-    except json.JSONDecodeError:
-        return False
-    slots = payload if isinstance(payload, list) else payload.get("slots") if isinstance(payload, dict) else None
-    if not isinstance(slots, list):
-        return False
-    for slot in slots:
-        if not isinstance(slot, dict):
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return None
+    processing = None
+    deferred = None
+    for line in raw.splitlines():
+        if line.startswith("#") or not line.strip():
             continue
-        if slot.get("is_processing") is True or slot.get("processing") is True:
-            return True
-    return False
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        name = parts[0]
+        try:
+            value = float(parts[1])
+        except ValueError:
+            return None
+        if name == "llamacpp:requests_processing":
+            processing = value
+        elif name == "llamacpp:requests_deferred":
+            deferred = value
+    if processing is None or deferred is None:
+        return None
+    return processing > 0 or deferred > 0
 
 
 def require_local_server(base_url: str) -> None:

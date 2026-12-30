@@ -319,7 +319,7 @@ if [[ -z "$lotc" ]]; then
 else
   expect_lotc AGENTIC_OS_LLAMA_SERVER present
   expect_lotc AGENTIC_OS_EMPEROR_IA installed
-  expect_lotc AGENTIC_OS_EMPEROR_IA_VERSION 0.3.9
+  expect_lotc AGENTIC_OS_EMPEROR_IA_VERSION 0.3.10
   expect_lotc AGENTIC_OS_EMPEROR_IA_UNIT installed
   expect_lotc AGENTIC_OS_EMPEROR_IA_ENABLED yes
   expect_lotc AGENTIC_OS_EMPEROR_IA_ACTIVE active

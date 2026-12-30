@@ -19,6 +19,7 @@ from . import APP_ID, VERSION
 from .client import DaemonClient
 from .controllers import ConversationController, SettingsController
 from .theme import apply_braise
+from .ui_idle import limit_continuous_animation, ui_invoke
 from .window import ChatWindow
 
 
@@ -49,6 +50,7 @@ class ChatApplication(Adw.Application):
     def do_startup(self) -> None:  # noqa: N802
         Adw.Application.do_startup(self)
         apply_braise()
+        limit_continuous_animation()
 
     def do_activate(self) -> None:  # noqa: N802
         if self.window is None:
@@ -63,7 +65,7 @@ class ChatApplication(Adw.Application):
             self.window.refresh_all()
             return False
 
-        GLib.idle_add(after_build)
+        ui_invoke(after_build)
 
     def do_command_line(self, command_line: Gio.ApplicationCommandLine) -> int:  # noqa: N802
         options = command_line.get_options_dict()

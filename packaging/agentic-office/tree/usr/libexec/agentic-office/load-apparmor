@@ -67,12 +67,32 @@ if ! "$parser" -Q "$load_profile" >/dev/null 2>&1; then
   [ -n "$tmp_profile" ] && rm -rf "$(dirname "$tmp_profile")"
   exit 0
 fi
-if ! "$parser" -r "$load_profile" >/dev/null 2>&1; then
-  echo "agentic-office: le profil $base n'a pas pu être chargé" >&2
-  [ -n "$tmp_profile" ] && rm -rf "$(dirname "$tmp_profile")"
-  exit 0
+features=""
+for candidate in /etc/apparmor.d/abi/4.0 /etc/apparmor/features /etc/apparmor.d/features /var/lib/apparmor/features; do
+  if [ -f "$candidate" ]; then
+    features=$candidate
+    break
+  fi
+done
+if [ -n "$features" ]; then
+  mkdir -p /var/cache/apparmor
+  if ! "$parser" -Q -W -M "$features" --cache-loc /var/cache/apparmor "$load_profile" >/dev/null 2>&1; then
+    echo "agentic-office: précompilation du cache AppArmor refusée" >&2
+  fi
+fi
+loaded=0
+if [ -r /sys/kernel/security/apparmor/profiles ]; then
+  if ! "$parser" -r "$load_profile" >/dev/null 2>&1; then
+    echo "agentic-office: le profil $base n'a pas pu être chargé" >&2
+    [ -n "$tmp_profile" ] && rm -rf "$(dirname "$tmp_profile")"
+    exit 0
+  fi
+  loaded=1
 fi
 [ -n "$tmp_profile" ] && rm -rf "$(dirname "$tmp_profile")"
+if [ "$loaded" -ne 1 ]; then
+  exit 0
+fi
 state=${AGENTIC_APPARMOR_STATE:-/run/agentic-office/apparmor.state}
 dir=$(dirname "$state")
 mkdir -p "$dir"
