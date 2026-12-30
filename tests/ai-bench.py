@@ -151,6 +151,25 @@ def check_api_key(port: int) -> list[str]:
     return lines
 
 
+def cancel_released(text: str) -> bool:
+    """Vrai si le journal montre la libération du slot de la tâche annulée.
+
+    llama-server b8681 écrit « cancel task, id_task = N », puis
+    « slot release: id S | task N ».
+    """
+    cancel = re.search(r"cancel task,\s+id_task\s*=\s*(\d+)", text)
+    if not cancel:
+        return False
+    task = cancel.group(1)
+    for match in re.finditer(
+        r"\bslot\s+release:\s+id\s+(\d+)\s+\|\s+task\s+(\d+)\b",
+        text,
+    ):
+        if match.group(2) == task:
+            return True
+    return False
+
+
 def check_cancel_releases_slot(port: int, key: str, log_path: Path) -> float:
     """Annule un prompt long encore en cours et exige slot release en moins de 8 s."""
     import socket
@@ -202,17 +221,7 @@ def check_cancel_releases_slot(port: int, key: str, log_path: Path) -> float:
                 if "id" in parts:
                     slot = parts[parts.index("id") + 1]
                     break
-        released = False
-        cancel = re.search(r"cancel task\s+(\d+)", text)
-        if cancel:
-            task = cancel.group(1)
-            for match in re.finditer(
-                r"\bslot\s+release:\s+id\s+(\d+)\s+\|\s+task\s+(\d+)\b",
-                text,
-            ):
-                if match.group(2) == task:
-                    released = True
-                    break
+        released = cancel_released(text)
         if released:
             elapsed = time.perf_counter() - started
             print(f"cancel_release={elapsed:.3f}s")
@@ -460,7 +469,29 @@ def tool_attempt(question: str) -> str:
     return observed
 
 
+def self_test() -> None:
+    sample = (
+        "slot update_slots: id  0 | task 7 | new prompt, n_ctx_slot = 4096\n"
+        "srv          stop: cancel task, id_task = 7\n"
+        "slot      release: id  0 | task 7 | stop processing: n_tokens = 1800, truncated = 0\n"
+    )
+    if not cancel_released(sample):
+        raise SystemExit("le journal d'annulation b8681 n'est pas reconnu")
+    if cancel_released("srv stop: cancel task, id_task = 7\n"):
+        raise SystemExit("une annulation sans libération de slot a été acceptée")
+    if cancel_released(
+        "srv stop: cancel task, id_task = 7\n"
+        "slot release: id 0 | task 8 | stop processing: n_tokens = 1, truncated = 0\n"
+    ):
+        raise SystemExit("la libération d'une autre tâche a été acceptée")
+
+
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "--self-test":
+        self_test()
+        print("ai-bench self-test ok")
+        return 0
+    self_test()
     model_dir = Path(sys.argv[1] if len(sys.argv) > 1 else "cache/models")
     results = Path(sys.argv[2] if len(sys.argv) > 2 else "results/ai-bench")
     results.mkdir(parents=True, exist_ok=True)
