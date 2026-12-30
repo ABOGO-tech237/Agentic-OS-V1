@@ -215,8 +215,8 @@ if command -v systemd-run >/dev/null 2>&1 && systemd-run --user --wait --collect
     userns_ok=1
   fi
 elif command -v unshare >/dev/null 2>&1; then
-  userns_map=$(unshare -U --map-user="$(id -u)" --map-group="$(id -g)" cat /proc/self/uid_map)
-  if unshare -U --map-user="$(id -u)" --map-group="$(id -g)" \
+  userns_map=$(unshare -U --map-user="$(id -u)" --map-group="$(id -g)" cat /proc/self/uid_map 2>/dev/null || true)
+  if [[ -n "${userns_map:-}" ]] && unshare -U --map-user="$(id -u)" --map-group="$(id -g)" \
     env AGENTIC_APPARMOR_STATE="$state" \
     AGENTIC_APPARMOR_CHECK="$userns_dir/check-apparmor-state" \
     AGENTIC_APPARMOR_WAIT_SEC=2 \
@@ -299,12 +299,12 @@ if ! "${root_map_check[@]}"; then
 fi
 # unshare -Ur donne uid 0, mais la carte ne commence pas par « 0 0 ».
 # Un marqueur forgé dans cet espace doit être refusé.
-if command -v unshare >/dev/null 2>&1; then
+# Si le runner refuse l'espace de noms, le contrôle est ignoré.
+if command -v unshare >/dev/null 2>&1 && forged_map=$(unshare -Ur cat /proc/self/uid_map 2>/dev/null); then
   forged=$(mktemp -d)
   chmod 0755 "$forged"
   printf '%s\n' '/usr/bin/llama-server (enforce)' 'emperor-ia (enforce)' >"$forged/apparmor.state"
   chmod 0644 "$forged/apparmor.state"
-  forged_map=$(unshare -Ur cat /proc/self/uid_map)
   forged_head=$(printf '%s\n' "$forged_map" | awk 'NR == 1 { print $1, $2 }')
   if [[ "$forged_head" == "0 0" ]]; then
     echo "unshare -Ur a produit une carte 0 0 : $forged_map" >&2
