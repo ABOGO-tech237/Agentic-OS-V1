@@ -171,14 +171,15 @@ cp "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/check-apparmor-state"
 chmod 0755 "$userns_dir/require-apparmor" "$userns_dir/check-apparmor-state"
 userns_ok=0
 userns_map=""
+# --wait seul envoie la sortie dans le journal. --pipe la rend au test.
 if command -v systemd-run >/dev/null 2>&1 \
-  && systemd-run --user --quiet --wait --collect -p PrivateTmp=yes \
+  && systemd-run --user --quiet --wait --collect --pipe -p PrivateTmp=yes \
     --setenv=AGENTIC_APPARMOR_STATE="$state" \
     --setenv=AGENTIC_APPARMOR_CHECK="$userns_dir/check-apparmor-state" \
     --setenv=AGENTIC_APPARMOR_WAIT_SEC=2 \
     /bin/sh "$userns_dir/require-apparmor"; then
   userns_ok=1
-  userns_map=$(systemd-run --user --quiet --wait --collect -p PrivateTmp=yes cat /proc/self/uid_map)
+  userns_map=$(systemd-run --user --quiet --wait --collect --pipe -p PrivateTmp=yes cat /proc/self/uid_map)
 elif command -v unshare >/dev/null 2>&1; then
   userns_map=$(unshare -U --map-user="$(id -u)" --map-group="$(id -g)" cat /proc/self/uid_map)
   if unshare -U --map-user="$(id -u)" --map-group="$(id -g)" \
