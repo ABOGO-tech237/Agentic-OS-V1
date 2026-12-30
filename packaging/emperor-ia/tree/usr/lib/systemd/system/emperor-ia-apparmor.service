@@ -4,7 +4,9 @@ After=apparmor.service
 
 [Service]
 Type=oneshot
-TimeoutStartSec=120
+TimeoutStartSec=300
+RuntimeDirectory=emperor-ia
+RuntimeDirectoryMode=0755
 ExecStart=/usr/libexec/emperor-ia/load-apparmor
 ExecStop=/bin/rm -f /run/emperor-ia/apparmor.state
 RemainAfterExit=yes

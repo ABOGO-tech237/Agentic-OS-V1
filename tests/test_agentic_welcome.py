@@ -128,6 +128,8 @@ class FakeClient:
             "present": provider in self.secrets,
             "key_host": host,
             "key_host_known": bool(host),
+            "key_port": int(getattr(self, "key_ports", {}).get(provider) or 443),
+            "key_scheme": str(getattr(self, "key_schemes", {}).get(provider) or "https"),
         }
 
     def secret_set(self, provider: str, key: str) -> dict:
@@ -289,6 +291,69 @@ class ControllerTests(unittest.TestCase):
             self.ctl.apply_endpoint()
         self.assertEqual(caught.exception.code, "hote")
         self.assertFalse(getattr(self.client, "last_confirm", False))
+
+    def test_provider_change_does_not_open_keyring(self) -> None:
+        self.ctl.choose_profile("api")
+        self.client.secrets["openai"] = SECRET
+        calls = {"n": 0}
+        original = self.client.secret_status
+
+        def counted(provider: str) -> dict:
+            calls["n"] += 1
+            return original(provider)
+
+        self.client.secret_status = counted  # type: ignore[method-assign]
+        self.ctl.choose_provider("openai")
+        self.assertFalse(self.ctl.secret_present)
+        self.assertEqual(calls["n"], 0)
+        self.ctl.save_key(SECRET)
+        self.assertTrue(self.ctl.secret_present)
+        self.ctl.choose_provider("anthropic")
+        self.assertFalse(self.ctl.secret_present)
+        self.ctl.choose_provider("openai")
+        self.assertTrue(self.ctl.secret_present)
+
+    def test_port_or_scheme_change_needs_confirm(self) -> None:
+        self.ctl.choose_profile("api")
+        self.ctl.choose_provider("openai_compat")
+        self.client.secrets["openai_compat"] = SECRET
+        self.client.key_hosts = {"openai_compat": "llm.example"}
+        self.client.key_ports = {"openai_compat": 443}
+        self.client.key_schemes = {"openai_compat": "https"}
+        self.assertTrue(self.ctl.host_change_needs_confirm("https://llm.example:8443/v1"))
+        self.assertTrue(self.ctl.host_change_needs_confirm("http://llm.example/v1"))
+        self.assertFalse(self.ctl.host_change_needs_confirm("https://llm.example/v1"))
+        self.client.key_hosts = {"openai_compat": "a.example"}
+        self.client.key_ports = {"openai_compat": 443}
+        self.client.key_schemes = {"openai_compat": "https"}
+        self.assertTrue(self.ctl.host_change_needs_confirm("http://a.example:8080/v1"))
+
+    def test_cancel_host_change_does_not_apply_endpoint(self) -> None:
+        self.ctl.choose_profile("api")
+        self.ctl.choose_provider("openai_compat")
+        self.client.secrets["openai_compat"] = SECRET
+        self.client.key_hosts = {"openai_compat": "hote-a.example"}
+        self.client.key_ports = {"openai_compat": 443}
+        self.client.key_schemes = {"openai_compat": "https"}
+        self.client.providers["openai_compat"] = {
+            "base_url": "https://hote-a.example/v1",
+            "model": "gpt",
+        }
+        self.ctl.set_endpoint("https://hote-b.example/v1")
+        with self.assertRaises(WelcomeError):
+            self.ctl.apply_endpoint()
+        self.assertFalse(self.client.last_confirm)
+        self.assertEqual(
+            self.client.providers["openai_compat"]["base_url"],
+            "https://hote-a.example/v1",
+        )
+
+    def test_saved_key_without_base_url_needs_confirm(self) -> None:
+        self.ctl.choose_profile("api")
+        self.ctl.choose_provider("openai_compat")
+        self.client.secrets["openai_compat"] = SECRET
+        self.client.key_hosts = {}
+        self.assertTrue(self.ctl.host_change_needs_confirm("https://llm.example/v1"))
 
 
 class DaemonIntegrationTests(unittest.TestCase):

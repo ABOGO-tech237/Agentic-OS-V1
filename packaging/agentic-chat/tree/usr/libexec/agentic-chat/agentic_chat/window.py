@@ -71,7 +71,6 @@ class ChatWindow(Adw.ApplicationWindow):
         split.set_max_sidebar_width(320)
         toolbar.set_content(split)
         self.set_content(toolbar)
-        self.refresh_all()
 
     def _build_sidebar(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -108,6 +107,10 @@ class ChatWindow(Adw.ApplicationWindow):
         self.error_banner.set_wrap(True)
         self.error_banner.set_visible(False)
         box.append(self.error_banner)
+        self.settings_from_error = Gtk.Button(label="Ouvrir les réglages")
+        self.settings_from_error.set_visible(False)
+        self.settings_from_error.connect("clicked", self._on_settings)
+        box.append(self.settings_from_error)
 
         self.cu_banner = Gtk.Label(
             label="Agent en contrôle de l'écran — Ctrl+Alt+Échap pour arrêter",
@@ -221,11 +224,12 @@ class ChatWindow(Adw.ApplicationWindow):
         GLib.timeout_add(500, self._poll_computer)
         return box
 
-    def show_error(self, message: str) -> None:
+    def show_error(self, message: str, code: str = "") -> None:
         self.error_banner.set_text(message)
         self.error_banner.set_visible(bool(message))
+        self.settings_from_error.set_visible(code == "hote")
 
-    def refresh_all(self) -> None:
+    def refresh_all(self) -> bool:
         try:
             self.conversations.refresh()
             if self.conversations.current_id:
@@ -235,6 +239,7 @@ class ChatWindow(Adw.ApplicationWindow):
         except ChatError as exc:
             self.show_error(exc.message)
         self._render_sidebar()
+        return False
         self._render_thread()
         self._render_journal()
         self._render_computer()
@@ -562,6 +567,7 @@ class ChatWindow(Adw.ApplicationWindow):
                     GLib.idle_add(self._confirm_external, exc.message, text, token)
                     return
                 error = exc.message
+                self._send_error_code = exc.code
             except Exception as exc:  # noqa: BLE001
                 print(f"agentic-chat: envoi impossible ({exc})", file=sys.stderr)
                 error = "L'envoi a échoué. Réessayez."
@@ -634,7 +640,8 @@ class ChatWindow(Adw.ApplicationWindow):
             self._drop_capture()
         self.refresh_all()
         if error:
-            self.show_error(error)
+            self.show_error(error, getattr(self, "_send_error_code", ""))
+            self._send_error_code = ""
         elif not self.conversations.messages:
             self.show_error("Le message n'a pas été enregistré. Réessayez.")
         return False
@@ -662,8 +669,9 @@ class ChatWindow(Adw.ApplicationWindow):
     def _screen_area(self) -> tuple[int, int, int, int] | None:
         try:
             display = self.get_display()
-            monitor = display.get_primary_monitor() if display is not None else None
-            if monitor is None and display is not None and display.get_monitors().get_n_items() > 0:
+            # GTK4 n'a pas get_primary_monitor. Le premier moniteur sert de secours.
+            monitor = None
+            if display is not None and display.get_monitors().get_n_items() > 0:
                 monitor = display.get_monitors().get_item(0)
             if monitor is None:
                 return None

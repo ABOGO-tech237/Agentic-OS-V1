@@ -229,6 +229,9 @@ if [[ "$model_id_exec" != "$model_id_after" || -L "$model" ]]; then
   echo "le modèle a changé avant le démarrage" >&2
   exit 1
 fi
+# b64 : sur le 4B, le débit d'un prompt de 2048 tokens reste à 44,7 tok/s,
+# soit 1,17 fois plus lent que b512. L'annulation libère le slot en 1,4 à 3,2 s.
+# b16 annulait en 1,1 s, mais le débit tombait à 30,5 tok/s, 1,72 fois plus lent.
 exec "$server" \
   --host "$HOST" \
   --port "$PORT" \
@@ -241,8 +244,8 @@ exec "$server" \
   -c "$CTX" \
   -ngl 0 \
   --parallel 1 \
-  --batch-size 16 \
-  --ubatch-size 16 \
+  --batch-size 64 \
+  --ubatch-size 64 \
   --fit off \
   --reasoning off \
   --jinja \

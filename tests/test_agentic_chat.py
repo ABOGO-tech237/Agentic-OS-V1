@@ -63,6 +63,7 @@ class FakeClient:
         self.secrets: dict[str, str] = {}
         self.approvals: dict[str, dict] = {}
         self.actions: list[dict] = []
+        self.list_calls = 0
         self.roles = {
             "chat": {"provider": "local", "model": "emperor-ia", "chain": ["local"]},
             "vision": {"provider": "local", "model": "emperor-ia", "chain": ["local"]},
@@ -75,6 +76,7 @@ class FakeClient:
         return {"ok": True}
 
     def list_conversations(self, query: str = "") -> list[dict]:
+        self.list_calls += 1
         items = list(self.conversations.values())
         if query:
             items = [c for c in items if query.lower() in c["title"].lower()]
@@ -141,6 +143,17 @@ class FakeClient:
 
     def set_role(self, role: str, provider: str, model: str) -> dict:
         self.roles[role] = {"provider": provider, "model": model, "chain": [provider]}
+        return self.catalog()
+
+    def set_provider(
+        self,
+        provider: str,
+        base_url: str = "",
+        model: str = "",
+        confirm_host_change: bool = False,
+    ) -> dict:
+        self.confirmed = confirm_host_change
+        self.provider_url = base_url
         return self.catalog()
 
     def secret_status(self, provider: str) -> dict:
@@ -583,6 +596,7 @@ class HeadlessUiTests(unittest.TestCase):
         client = FakeClient()
         win = ChatWindow(app, ConversationController(client), SettingsController(client))
         self.assertEqual(win.get_title(), "Agentic Chat")
+        self.assertEqual(client.list_calls, 0)
         win.conversations.create("Headless")
         win.refresh_all()
         self.assertGreaterEqual(len(win.conversations.conversations), 1)

@@ -69,7 +69,7 @@ class WelcomeController:
         self.finished = False
         self.secret_present = False
         self.host_confirmed = False
-        self.refresh_secret()
+        self._saved_providers: set[str] = set()
 
     def refresh_secret(self) -> None:
         try:
@@ -104,29 +104,39 @@ class WelcomeController:
             raise WelcomeError("Fournisseur inconnu.", code="fournisseur")
         self.provider = provider
         self.model = PROVIDER_MODELS.get(provider, self.model)
+        # Le trousseau n'est lu qu'après « Enregistrer la clé ».
+        self.secret_present = provider in self._saved_providers
         return self.provider
 
-    def key_binding(self) -> tuple[bool, str, bool]:
-        """Présence de la clé et hôte auquel elle est liée, sans lire la clé."""
+    def key_binding(self) -> tuple[bool, str, int, str, bool]:
+        """Présence de la clé et liaison schéma, hôte et port, sans lire la clé."""
         status = self.client.secret_status(self.provider)
         present = bool(status.get("present"))
         host = str(status.get("key_host") or "").strip().lower()
-        known = bool(status.get("key_host_known")) and bool(host)
-        return present, host, known
+        scheme = str(status.get("key_scheme") or "").strip().lower()
+        try:
+            port = int(status.get("key_port") or 0)
+        except (TypeError, ValueError):
+            port = 0
+        known = bool(status.get("key_host_known")) and bool(host) and bool(scheme) and port > 0
+        return present, host, port, scheme, known
 
     def host_change_needs_confirm(self, base_url: str) -> bool:
-        chosen = (urlparse(base_url).hostname or "").lower()
+        parsed = urlparse(base_url)
+        chosen = (parsed.hostname or "").lower()
         if not chosen:
             return False
+        scheme = (parsed.scheme or "https").lower()
+        port = parsed.port or (80 if scheme == "http" else 443)
         try:
-            present, previous, known = self.key_binding()
+            present, previous, previous_port, previous_scheme, known = self.key_binding()
         except WelcomeError:
             return True
         if not present:
             return False
         if not known:
             return True
-        return previous != chosen
+        return (previous, previous_port, previous_scheme) != (chosen, port, scheme)
 
     def apply_endpoint(self, confirm_host_change: bool = False) -> None:
         if self.provider != "openai_compat" or not self.endpoint:
@@ -165,6 +175,8 @@ class WelcomeController:
         if "key" in result or secret in dumped:
             raise WelcomeError("Le coffre-fort a renvoyé une donnée sensible.", code="coffre")
         self.secret_present = bool(result.get("present"))
+        if self.secret_present:
+            self._saved_providers.add(self.provider)
         self.status = f"Clé enregistrée pour {self.provider_label()}."
         return result
 
@@ -201,11 +213,6 @@ class WelcomeController:
                     )
                 self.apply_endpoint()
             present = self.secret_present
-            if not present:
-                try:
-                    present = bool(self.client.secret_status(self.provider).get("present"))
-                except WelcomeError:
-                    present = False
             if not present:
                 raise WelcomeError(
                     "Enregistrez une clé API avant d'activer ce profil.",

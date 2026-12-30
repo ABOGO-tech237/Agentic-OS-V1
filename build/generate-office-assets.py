@@ -101,7 +101,7 @@ META = """<?xml version="1.0" encoding="UTF-8"?>
 <office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
  xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" office:version="1.2">
   <office:meta>
-    <meta:generator>Agentic Office 2.5.16</meta:generator>
+    <meta:generator>Agentic Office 2.5.17</meta:generator>
     <meta:initial-creator>Agentic OS</meta:initial-creator>
   </office:meta>
 </office:document-meta>

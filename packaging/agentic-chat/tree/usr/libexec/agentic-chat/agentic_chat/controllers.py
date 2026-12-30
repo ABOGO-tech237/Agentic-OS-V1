@@ -340,6 +340,15 @@ class SettingsController:
         self.catalog = self.client.catalog()
         return data
 
+    def set_provider(
+        self, provider: str, base_url: str, confirm_host_change: bool = False
+    ) -> dict[str, Any]:
+        setter = getattr(self.client, "set_provider", None)
+        if not callable(setter):
+            raise ChatError("Le réglage du fournisseur est indisponible.", code="config")
+        self.catalog = setter(provider, base_url=base_url, confirm_host_change=confirm_host_change)
+        return self.catalog
+
     def set_role(self, role: str, provider: str, model: str) -> dict[str, Any]:
         if role not in ROLES:
             raise ChatError("Rôle inconnu.", code="role")

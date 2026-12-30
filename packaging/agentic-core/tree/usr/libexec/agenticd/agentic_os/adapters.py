@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -177,7 +178,9 @@ class ChatCompletionsAdapter(Adapter):
         should_stop = payload.get("_should_stop")
         request_id = str(payload.get("request_id") or "")
         cancelled = stream_cancelled(request_id) or (callable(should_stop) and should_stop())
-        if not yielded and not cancelled:
+        if cancelled:
+            raise AgenticError("Envoi arrêté.", code="annule")
+        if not yielded:
             result = self.complete(provider, spec, payload, store)
             text = str(result.get("content") or "")
             if text:
@@ -297,13 +300,21 @@ def local_key_path() -> Path:
 
 
 def apparmor_confinement_ready() -> bool:
-    state = Path(os.environ.get("AGENTIC_APPARMOR_STATE") or "/run/emperor-ia/apparmor.state")
-    try:
-        text = state.read_text(encoding="utf-8")
-    except OSError:
+    state = os.environ.get("AGENTIC_APPARMOR_STATE") or "/run/emperor-ia/apparmor.state"
+    check = os.environ.get("AGENTIC_APPARMOR_CHECK") or "/usr/libexec/emperor-ia/check-apparmor-state"
+    if not Path(check).is_file():
         return False
-    lines = {line.strip() for line in text.splitlines()}
-    return "/usr/bin/llama-server (enforce)" in lines and "emperor-ia (enforce)" in lines
+    try:
+        done = subprocess.run(
+            [check, state],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode == 0
 
 
 def local_server_started(base_url: str) -> bool:
@@ -434,7 +445,9 @@ class LocalLlamaAdapter(Adapter):
         should_stop = payload.get("_should_stop")
         request_id = str(payload.get("request_id") or "")
         cancelled = stream_cancelled(request_id) or (callable(should_stop) and should_stop())
-        if not yielded and not cancelled:
+        if cancelled:
+            raise AgenticError("Envoi arrêté.", code="annule")
+        if not yielded:
             result = self.complete(provider, spec, payload, store)
             text = str(result.get("content") or "")
             if text:

@@ -216,6 +216,42 @@ if ! session_ready; then
   timeout 5 systemctl status agentic-office-apparmor.service --no-pager -l 2>&1 | while IFS= read -r line; do
     emit "AGENTIC_OS_SESSION_DIAG $line"
   done || true
+  emit "AGENTIC_OS_SESSION_DIAG journalctl -b -u agentic-office-apparmor"
+  timeout 8 journalctl -b -u agentic-office-apparmor.service --no-pager -n 40 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done || true
+  emit "AGENTIC_OS_SESSION_DIAG emperor-ia-apparmor"
+  timeout 5 systemctl status emperor-ia-apparmor.service --no-pager -l 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done || true
+  emit "AGENTIC_OS_SESSION_DIAG journalctl -b -u emperor-ia-apparmor"
+  timeout 8 journalctl -b -u emperor-ia-apparmor.service --no-pager -n 40 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done || true
+  if [[ -n "${live_user:-}" && "$live_user" != root ]]; then
+    emit "AGENTIC_OS_SESSION_DIAG emperor-ia-server"
+    timeout 5 runuser -u "$live_user" -- env XDG_RUNTIME_DIR="/run/user/$live_uid" LC_ALL=C LANGUAGE='' \
+      systemctl --user status emperor-ia-server.service --no-pager -l 2>&1 | while IFS= read -r line; do
+      emit "AGENTIC_OS_SESSION_DIAG $line"
+    done || true
+    emit "AGENTIC_OS_SESSION_DIAG journalctl --user -b -u emperor-ia-server"
+    timeout 8 runuser -u "$live_user" -- env XDG_RUNTIME_DIR="/run/user/$live_uid" LC_ALL=C LANGUAGE='' \
+      journalctl --user -b -u emperor-ia-server.service --no-pager -n 40 2>&1 | while IFS= read -r line; do
+      emit "AGENTIC_OS_SESSION_DIAG $line"
+    done || true
+  fi
+  emit "AGENTIC_OS_SESSION_DIAG ls -ld /run/emperor-ia"
+  ls -ld /run/emperor-ia 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done || true
+  emit "AGENTIC_OS_SESSION_DIAG ls -l /run/emperor-ia"
+  ls -l /run/emperor-ia 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done || true
+  emit "AGENTIC_OS_SESSION_DIAG systemd-analyze blame"
+  timeout 8 systemd-analyze blame --no-pager 2>&1 | head -n 30 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done || true
   emit "AGENTIC_OS_SESSION_DIAG_END"
   emit "AGENTIC_OS_SESSION_ABSENT session non ouverte avant 1200 s"
   release_autostart
@@ -256,6 +292,40 @@ else
 fi
 emit "AGENTIC_OS_EMPEROR_IA_AUTOSTART_T60=$(service_state)"
 emit "AGENTIC_OS_EMPEROR_IA_HEALTH_T60=${health}"
+if [[ "$(service_state)" != active || "$health" != 200 ]]; then
+  emit "AGENTIC_OS_SESSION_DIAG_BEGIN"
+  emit "AGENTIC_OS_SESSION_DIAG emperor-ia-apparmor"
+  timeout 5 systemctl status emperor-ia-apparmor.service --no-pager -l 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done || true
+  emit "AGENTIC_OS_SESSION_DIAG journalctl -b -u emperor-ia-apparmor"
+  timeout 8 journalctl -b -u emperor-ia-apparmor.service --no-pager -n 40 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done || true
+  live_user=$(ps -eo user=,comm= | awk '$2=="xfce4-session" || $2=="xfce4-panel" {print $1; exit}')
+  if [[ -n "${live_user:-}" && "$live_user" != root ]]; then
+    live_uid=$(id -u "$live_user")
+    emit "AGENTIC_OS_SESSION_DIAG emperor-ia-server"
+    timeout 5 runuser -u "$live_user" -- env XDG_RUNTIME_DIR="/run/user/$live_uid" LC_ALL=C LANGUAGE='' \
+      systemctl --user status emperor-ia-server.service --no-pager -l 2>&1 | while IFS= read -r line; do
+      emit "AGENTIC_OS_SESSION_DIAG $line"
+    done || true
+    emit "AGENTIC_OS_SESSION_DIAG journalctl --user -b -u emperor-ia-server"
+    timeout 8 runuser -u "$live_user" -- env XDG_RUNTIME_DIR="/run/user/$live_uid" LC_ALL=C LANGUAGE='' \
+      journalctl --user -b -u emperor-ia-server.service --no-pager -n 40 2>&1 | while IFS= read -r line; do
+      emit "AGENTIC_OS_SESSION_DIAG $line"
+    done || true
+  fi
+  emit "AGENTIC_OS_SESSION_DIAG ls -ld /run/emperor-ia"
+  ls -ld /run/emperor-ia 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done || true
+  emit "AGENTIC_OS_SESSION_DIAG ls -l /run/emperor-ia"
+  ls -l /run/emperor-ia 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done || true
+  emit "AGENTIC_OS_SESSION_DIAG_END"
+fi
 emit "AGENTIC_OS_SESSION_MARKER"
 # Le harnais capture 20 s après SESSION_MARKER.
 if [[ "${AGENTIC_AUTOSTART_READY:-}" != 1 ]]; then

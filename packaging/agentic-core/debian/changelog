@@ -1,3 +1,15 @@
+agentic-core (2.3.16) resolute; urgency=medium
+
+  * Un fournisseur à hôte fixe reste lié à son hôte officiel.
+    La liaison n'est pas reconstruite depuis l'URL courante.
+    La sonde et le changement de fournisseur vérifient le
+    schéma, l'hôte et le port. Un renvoi du même texte après
+    Arrêter n'enregistre pas le message une seconde fois.
+    Un échec du modèle local n'arrête plus agenticd.
+    LightDM déverrouille le trousseau de session par PAM.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 02:10:00 +0000
+
 agentic-core (2.3.15) resolute; urgency=medium
 
   * La liaison hôte, port et schéma d'une clé est conservée
@@ -5,7 +17,9 @@ agentic-core (2.3.15) resolute; urgency=medium
     après un overlay. Après une annulation, le flux ne retombe
     pas sur une réponse complète.
 
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 01:20:00 +0000
 
+agentic-core (2.3.14) resolute; urgency=medium
 
   * Si plugin-ids contient une entrée non numérique, le dock
     n'écrit rien et sort avec le code 1.

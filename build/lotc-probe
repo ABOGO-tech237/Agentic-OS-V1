@@ -53,6 +53,8 @@ observe_child() {
   while [ "$n" -lt 5000 ]; do
     if [ -r "/proc/$cpid/cmdline" ]; then
       blob=$(tr '\0' '\n' <"/proc/$cpid/cmdline" 2>/dev/null || true)
+      # Un cmdline vide veut dire que le processus n'a pas encore
+      # remplacé son image, ou qu'il vient de se terminer. On ne conclut pas.
       if [ -n "$blob" ]; then
         observed=1
         if printf '%s\n' "$blob" | grep -F -q -- "$secret"; then
@@ -62,6 +64,7 @@ observe_child() {
       fi
     fi
     n=$((n + 1))
+    sleep 0.01
   done
   if [ "$observed" -ne 1 ]; then
     argv_state=leak
@@ -312,17 +315,34 @@ if [ -n "$pid" ] && [ -r "/proc/$pid/status" ]; then
   avail=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
   echo "AGENTIC_OS_EMPEROR_IA_GUEST_MEM=MemAvailable_KiB=${avail:-0} rss_kio=${rss:-0}"
   flags=absent
-  cmdline=$(tr '\0' '\n' <"/proc/$pid/cmdline")
-  if printf '%s\n' "$cmdline" | grep -qx -- '--no-slots' \
-    && printf '%s\n' "$cmdline" | grep -qx -- '--no-webui' \
-    && printf '%s\n' "$cmdline" | grep -qx -- '--api-key-file'; then
-    flags=present
-  fi
-  echo "AGENTIC_OS_EMPEROR_IA_API_FLAGS=$flags"
-  if printf '%s\n' "$cmdline" | grep -q '^--api-key='; then
-    echo "AGENTIC_OS_EMPEROR_IA_CMDLINE_KEY=present"
-  else
+  cmdline=""
+  tries=0
+  while [ "$tries" -lt 20 ]; do
+    if [ ! -r "/proc/$pid/cmdline" ]; then
+      break
+    fi
+    cmdline=$(tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null || true)
+    if [ -n "$cmdline" ]; then
+      break
+    fi
+    tries=$((tries + 1))
+    sleep 0.05
+  done
+  if [ -z "$cmdline" ]; then
+    echo "AGENTIC_OS_EMPEROR_IA_API_FLAGS=absent"
     echo "AGENTIC_OS_EMPEROR_IA_CMDLINE_KEY=absent"
+  else
+    if printf '%s\n' "$cmdline" | grep -qx -- '--no-slots' \
+      && printf '%s\n' "$cmdline" | grep -qx -- '--no-webui' \
+      && printf '%s\n' "$cmdline" | grep -qx -- '--api-key-file'; then
+      flags=present
+    fi
+    echo "AGENTIC_OS_EMPEROR_IA_API_FLAGS=$flags"
+    if printf '%s\n' "$cmdline" | grep -q '^--api-key='; then
+      echo "AGENTIC_OS_EMPEROR_IA_CMDLINE_KEY=present"
+    else
+      echo "AGENTIC_OS_EMPEROR_IA_CMDLINE_KEY=absent"
+    fi
   fi
 else
   echo "AGENTIC_OS_EMPEROR_IA_GUEST_MEM=absent"

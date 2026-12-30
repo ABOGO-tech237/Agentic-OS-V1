@@ -120,7 +120,7 @@ class DaemonClient:
     def cancel_chat(self, request_id: str) -> dict[str, Any]:
         return self.request("POST", "/v1/chat/cancel", {"request_id": request_id})
 
-    def _connect(self, timeout: float = 360.0) -> tuple[http.client.HTTPConnection, dict[str, str]]:
+    def _connect(self, timeout: float = 20.0) -> tuple[http.client.HTTPConnection, dict[str, str]]:
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
         if not self.sock.exists():
             raise daemon_unreachable()
@@ -264,6 +264,22 @@ class DaemonClient:
 
     def catalog(self) -> dict[str, Any]:
         return self.request("GET", "/v1/catalog")
+
+    def set_provider(
+        self,
+        provider: str,
+        base_url: str = "",
+        model: str = "",
+        confirm_host_change: bool = False,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {}
+        if base_url:
+            body["base_url"] = base_url
+        if model:
+            body["model"] = model
+        if confirm_host_change:
+            body["confirm_host_change"] = True
+        return self.request("PUT", f"/v1/providers/{provider}", body)
 
     def set_role(self, role: str, provider: str, model: str) -> dict[str, Any]:
         return self.request(

@@ -1,9 +1,22 @@
+agentic-chat (2.4.16) resolute; urgency=medium
+
+  * Le journal des versions sépare chaque version dans sa
+    propre entrée. Une clé openai_compat sans liaison demande
+    de confirmer l'adresse dans Réglages > Fournisseurs.
+    Le centrage de secours n'appelle plus une fonction absente
+    de GTK4. La fenêtre s'affiche avant le chargement des
+    conversations.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 02:10:00 +0000
+
 agentic-chat (2.4.15) resolute; urgency=medium
 
   * La fenêtre Chat redevient visible même si le centrage échoue.
     Après Arrêter, un nouvel envoi utilise un nouvel identifiant.
 
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 01:20:00 +0000
 
+agentic-chat (2.4.14) resolute; urgency=medium
 
   * Un document ODT ou DOCX est refusé s'il contient trop
     d'entrées ou si une entrée dépasse le taux de compression.

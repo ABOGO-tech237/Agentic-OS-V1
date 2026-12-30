@@ -26,12 +26,13 @@ from .config import ROLES, load_config, save_user_overlay
 from .errors import AgenticError
 from .paths import data_dir, db_path, port_path, socket_path, token_path
 from .profiles import ProfileManager, open_controller
-from .http_client import cancel_stream, request_json
+from .http_client import cancel_stream, clear_cancel, request_json
 from .key_bindings import (
     binding_for,
     endpoint_of,
     forget_binding,
     remember_binding,
+    verify_key_binding,
 )
 from .redact import redact_obj, redact_text
 from .router import Router
@@ -131,10 +132,9 @@ class App:
     def apply_startup_profile(self) -> None:
         try:
             self.profiles.apply()
-        except AgenticError:
-            # En CI ou hors session systemd, le profil reste enregistré.
-            if os.environ.get("AGENTICD_SYSTEMD", "1") != "0":
-                raise
+        except AgenticError as exc:
+            # Un échec du modèle local ne doit pas arrêter agenticd.
+            print(f"agenticd: profil de démarrage non appliqué ({exc.message})", file=sys.stderr)
 
     def health(self) -> dict[str, Any]:
         return {"ok": True, "service": "agenticd", "version": VERSION}
@@ -356,17 +356,16 @@ class App:
             overlay_spec["base_url"] = base_url.rstrip("/")
             new_host = _url_host(base_url)
             has_key = self.secrets.has_key(provider)
-            spec_now = self.config["providers"].get(provider) or {}
-            bound = binding_for(provider, spec_now, has_key)
-            bound_host = str((bound or {}).get("host") or "")
-            if has_key and new_host and (not bound_host or bound_host != new_host):
-                if not body.get("confirm_host_change"):
-                    raise AgenticError(
-                        "L'hôte du fournisseur a changé. Confirmez avant de réutiliser la clé.",
-                        code="hote",
-                    )
-                remember_binding(provider, base_url)
-                self._key_hosts[provider] = new_host
+            spec_now = dict(self.config["providers"].get(provider) or {})
+            spec_now["base_url"] = base_url
+            if has_key:
+                try:
+                    verify_key_binding(provider, spec_now, self.secrets)
+                except AgenticError:
+                    if not body.get("confirm_host_change"):
+                        raise
+                    remember_binding(provider, base_url)
+                    self._key_hosts[provider] = new_host
         if not overlay_spec:
             raise AgenticError(
                 "Indiquez un modèle ou une URL de fournisseur.",
@@ -386,17 +385,8 @@ class App:
         if adapter != "local_llama" and not ephemeral:
             require_key(self.secrets, provider)
         key = ephemeral or None
-        host = _url_host(str(spec.get("base_url") or ""))
-        has_stored = False
-        if not key:
-            has_stored = self.secrets.has_key(provider)
-        bound = binding_for(provider, spec, has_stored) if has_stored else None
-        stored_host = str((bound or {}).get("host") or self._key_hosts.get(provider, ""))
-        if has_stored and (not stored_host or not host or stored_host != host):
-            raise AgenticError(
-                "L'hôte du fournisseur a changé. La clé du trousseau n'est pas réutilisée sans confirmation.",
-                code="hote",
-            )
+        if not key and self.secrets.has_key(provider):
+            verify_key_binding(provider, spec, self.secrets)
         if os.environ.get("AGENTICD_PROBE", "") == "mock":
             return {
                 "ok": True,
@@ -531,6 +521,12 @@ class App:
         dedup = f"{cid}\0{request_id}" if request_id else ""
         if dedup and dedup in self._persisted_requests:
             return
+        stored = self.db.get_conversation(cid)
+        messages = stored.get("messages") or []
+        if messages and messages[-1].get("role") == "user" and messages[-1].get("content") == user_text:
+            if dedup:
+                self._persisted_requests.add(dedup)
+            return
         self.db.add_message(cid, "user", user_text)
         if dedup:
             self._persisted_requests.add(dedup)
@@ -561,8 +557,12 @@ class App:
 
     def _chat(self, body: dict[str, Any]) -> dict[str, Any]:
         role, payload, cid, user_text = self.prepare_chat(body)
+        request_id = str(body.get("request_id") or "")
+        if request_id:
+            clear_cancel(request_id)
+            self._cancelled.discard(request_id)
         persist_user = user_text if (body.get("prompt") or body.get("attachments")) else ""
-        self._persist_user(cid, persist_user, str(body.get("request_id") or ""))
+        self._persist_user(cid, persist_user, request_id)
         refusal = self._image_refusal(body)
         if refusal:
             reply = {"content": refusal, "role": role, "profile": self.profiles.profile}
@@ -584,14 +584,19 @@ class App:
             # L'identifiant persisté reste, pour qu'un nouvel essai
             # n'enregistre pas le message utilisateur une seconde fois.
             raise
-        self._persist_assistant(cid, reply)
+        if str(reply.get("content") or ""):
+            self._persist_assistant(cid, reply)
         self._forget_request(str(body.get("request_id") or ""))
         return redact_obj(reply)
 
     def stream_chat(self, body: dict[str, Any]):
         role, payload, cid, user_text = self.prepare_chat(body)
+        request_id = str(body.get("request_id") or "")
+        if request_id:
+            clear_cancel(request_id)
+            self._cancelled.discard(request_id)
         persist_user = user_text if (body.get("prompt") or body.get("attachments")) else ""
-        self._persist_user(cid, persist_user, str(body.get("request_id") or ""))
+        self._persist_user(cid, persist_user, request_id)
         refusal = self._image_refusal(body)
         if refusal:
             reply = {"content": refusal, "role": role, "profile": self.profiles.profile}
@@ -642,7 +647,8 @@ class App:
                 return
             self.db.finish_action(action["id"], "done", str(reply.get("provider") or ""))
             finished = True
-            self._persist_assistant(cid, reply)
+            if str(reply.get("content") or ""):
+                self._persist_assistant(cid, reply)
             yield {"type": "done", "reply": redact_obj(reply)}
         except AgenticError as exc:
             status = "cancelled" if exc.code == "annule" else "error"

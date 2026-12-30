@@ -1,3 +1,16 @@
+emperor-ia (0.3.7) resolute; urgency=medium
+
+  * Le service AppArmor a 300 s, comme celui d'Office.
+    Le marqueur est contrôlé par un seul script : fichier
+    régulier, root, sans lien, non inscriptible par d'autres.
+  * Le contrôle du marqueur accepte l'overflowuid lorsque
+    uid 0 n'est pas mappé, comme avec PrivateTmp=yes.
+  * llama-server utilise --batch-size 64 et --ubatch-size 64.
+    Sur le 4B, ce réglage garde le débit du prompt et libère
+    le slot en quelques secondes après une annulation.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 02:10:00 +0000
+
 emperor-ia (0.3.6) resolute; urgency=medium
 
   * Le cache AppArmor est précompilé avec

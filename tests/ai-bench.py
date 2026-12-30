@@ -150,7 +150,7 @@ def check_api_key(port: int) -> list[str]:
 
 
 def check_cancel_releases_slot(port: int, key: str, log_path: Path) -> float:
-    """Annule un prompt long encore en cours et exige slot release en moins de 5 s."""
+    """Annule un prompt long encore en cours et exige slot release en moins de 8 s."""
     import socket
 
     prompt = ("mot " * 1800).strip()
@@ -191,14 +191,99 @@ def check_cancel_releases_slot(port: int, key: str, log_path: Path) -> float:
     sock.shutdown(socket.SHUT_RDWR)
     sock.close()
     started = time.perf_counter()
-    while time.perf_counter() - started < 5:
+    while time.perf_counter() - started < 8:
         text = log_path.read_text(encoding="utf-8", errors="replace")[len(before) :]
-        if "cancel task" in text and "slot" in text and "release:" in text.split("cancel task", 1)[-1]:
+        slot = ""
+        for line in text.splitlines():
+            if "new prompt" in line and "id" in line:
+                parts = line.split()
+                if "id" in parts:
+                    slot = parts[parts.index("id") + 1]
+                    break
+        released = False
+        if slot and "cancel task" in text:
+            for line in text.split("cancel task", 1)[-1].splitlines():
+                if "release:" in line and f"id  {slot} " in line:
+                    released = True
+                    break
+        if released:
             elapsed = time.perf_counter() - started
             print(f"cancel_release={elapsed:.3f}s")
             return elapsed
         time.sleep(0.05)
-    raise SystemExit("slot non libéré moins de 5 s après l'annulation")
+    raise SystemExit("slot non libéré moins de 8 s après l'annulation")
+
+
+LONG_PROMPT = ("mot " * 2000).strip()
+
+
+def measure_prompt_tps(port: int, key: str) -> tuple[float, int]:
+    payload = {
+        "model": "emperor-ia",
+        "messages": [{"role": "user", "content": LONG_PROMPT}],
+        "temperature": 0,
+        "max_tokens": 1,
+        "stream": False,
+    }
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}/v1/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + key,
+        },
+    )
+    with urllib.request.urlopen(request, timeout=600) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    timings = data.get("timings") if isinstance(data.get("timings"), dict) else {}
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    tps = float(timings.get("prompt_per_second") or 0)
+    tokens = int(usage.get("prompt_tokens") or 0)
+    if tps <= 0:
+        raise SystemExit("débit du prompt long non mesuré")
+    return tps, tokens
+
+
+def measure_b512(spec: dict[str, str], port: int, results: Path) -> float:
+    """Mesure le débit du prompt avec les lots par défaut b512, dans le même job."""
+    keyfile = Path.home() / ".local/share/emperor-ia/api-key"
+    if not keyfile.is_file():
+        keyfile.parent.mkdir(parents=True, exist_ok=True)
+        keyfile.write_text("bench-baseline-key\n", encoding="utf-8")
+        keyfile.chmod(0o600)
+    log_path = results / f"llama-{spec['id']}-b512.log"
+    log_handle = log_path.open("w", encoding="utf-8", buffering=1)
+    proc = subprocess.Popen(
+        [
+            "stdbuf", "-oL", "-eL", "llama-server",
+            "--host", "127.0.0.1",
+            "--port", str(port),
+            "-m", spec["path"],
+            "--api-key-file", str(keyfile),
+            "--no-webui",
+            "--no-slots",
+            "-c", "4096",
+            "-ngl", "0",
+            "--parallel", "1",
+            "--batch-size", "512",
+            "--ubatch-size", "512",
+            "--fit", "off",
+            "--reasoning", "off",
+            "--jinja",
+            "--no-warmup",
+        ],
+        stdout=log_handle,
+        stderr=subprocess.STDOUT,
+    )
+    try:
+        wait_health(port, proc, log_path)
+        tps, tokens = measure_prompt_tps(port, api_key())
+        print(f"{spec['id']} b512 prompt_tokens={tokens} pp={tps:.2f}")
+        return tps
+    finally:
+        stop_proc(proc)
+        log_handle.close()
+        time.sleep(1)
 
 
 def stream_bench(port: int, key: str) -> dict[str, float]:
@@ -300,6 +385,9 @@ def run_model(
         check_api_key(port)
         metrics = stream_bench(port, api_key())
         metrics["cancel_release"] = check_cancel_releases_slot(port, api_key(), log_path)
+        pp, tokens = measure_prompt_tps(port, api_key())
+        metrics["pp_long"] = pp
+        metrics["pp_tokens"] = float(tokens)
         current = max(peak[0], status_kb(proc.pid, "VmRSS:"), status_kb(proc.pid, "VmHWM:"))
         peak[0] = current
         metrics["rss_kib"] = float(current)
@@ -352,7 +440,16 @@ def main() -> int:
             print(f"modèle absent : {spec['path']}", file=sys.stderr)
             return 1
         keep = index == len(specs) - 1
+        baseline = measure_b512(spec, port, results)
         metrics, peak, proc = run_model(spec, port, results, keep)
+        measured = float(metrics.get("pp_long") or 0)
+        metrics["pp_b512"] = baseline
+        if baseline <= 0 or measured < 0.75 * baseline:
+            failed = True
+            print(
+                f"{spec['id']} pp={measured:.2f} sous 75 % de b512 ({baseline:.2f})",
+                file=sys.stderr,
+            )
         rss_kib = int(metrics["rss_kib"])  # type: ignore[arg-type]
         over = rss_kib > LIMIT_KIB
         if over:

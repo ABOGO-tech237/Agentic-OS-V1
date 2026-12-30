@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -73,16 +74,40 @@ def load_bindings() -> dict[str, dict[str, Any]]:
 
 def save_bindings(data: dict[str, dict[str, Any]]) -> None:
     path = bindings_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    tmp.chmod(0o600)
-    tmp.replace(path)
+    directory = path.parent
+    if directory.is_symlink() or path.is_symlink():
+        raise AgenticError("Le fichier de liaison des clés est un lien.", code="hote")
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if directory.is_symlink() or not directory.is_dir():
+        raise AgenticError("Le dossier de liaison des clés est inutilisable.", code="hote")
+    directory.chmod(0o700)
+    fd, tmp_name = tempfile.mkstemp(prefix=".key-bindings-", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp_name, 0o600)
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+    if path.is_symlink():
+        raise AgenticError("Le fichier de liaison des clés est un lien.", code="hote")
     path.chmod(0o600)
 
 
 def remember_binding(provider: str, base_url: str) -> dict[str, Any]:
     host, port, scheme = endpoint_of(base_url)
+    official = FIXED_HOSTS.get(provider)
+    if official is not None and (host, port, scheme) != official:
+        raise AgenticError(
+            "Un fournisseur à hôte fixe reste lié à son hôte officiel.",
+            code="hote",
+        )
     data = load_bindings()
     data[provider] = {
         "schema": SCHEMA_NAME,
@@ -102,24 +127,17 @@ def forget_binding(provider: str) -> None:
 
 
 def binding_for(provider: str, spec: dict[str, Any], has_key: bool) -> dict[str, Any] | None:
-    """Retourne la liaison connue. Une clé ancienne à hôte fixe est liée à son hôte par défaut."""
+    """Retourne la liaison connue. Ne la reconstruit jamais depuis l'URL courante."""
+    del spec
     stored = load_bindings().get(provider)
     if stored:
         return stored
     if not has_key:
         return None
-    if provider == "openai_compat":
+    official = FIXED_HOSTS.get(provider)
+    if official is None:
         return None
-    current_host, current_port, current_scheme = endpoint_of(str(spec.get("base_url") or ""))
-    if current_host in {"127.0.0.1", "localhost", "::1"}:
-        return remember_binding(provider, str(spec.get("base_url") or ""))
-    default = FIXED_HOSTS.get(provider)
-    if default is None:
-        host, port, scheme = endpoint_of(str(spec.get("base_url") or ""))
-        if not host:
-            return None
-        default = (host, port, scheme)
-    host, port, scheme = default
+    host, port, scheme = official
     remembered = {
         "schema": SCHEMA_NAME,
         "host": host,
@@ -145,6 +163,11 @@ def verify_key_binding(provider: str, spec: dict[str, Any], store: Any) -> None:
     host, port, scheme = endpoint_of(str(spec.get("base_url") or ""))
     bound = binding_for(provider, spec, True)
     if bound is None:
+        if provider == "openai_compat":
+            raise AgenticError(
+                "Confirmez l'adresse du service dans Réglages > Fournisseurs pour utiliser cette clé.",
+                code="hote",
+            )
         raise AgenticError(
             "L'hôte du fournisseur a changé. Confirmez avant de réutiliser la clé.",
             code="hote",

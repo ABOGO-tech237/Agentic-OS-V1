@@ -75,6 +75,22 @@ class SettingsWindow(Adw.PreferencesWindow):
             self.role_rows[role] = (box, entry, providers)
         self.page.add(roles_group)
 
+        providers_group = Adw.PreferencesGroup(title="Fournisseurs")
+        providers_group.set_description(
+            "Confirmez l'adresse d'un service compatible OpenAI avant d'y envoyer une clé déjà enregistrée."
+        )
+        self.provider_url = Adw.EntryRow(title="Adresse openai_compat")
+        current_url = ""
+        for item in self.controller.catalog.get("providers") or []:
+            if item.get("id") == "openai_compat":
+                current_url = str(item.get("base_url") or "")
+        self.provider_url.set_text(current_url)
+        confirm = Gtk.Button(label="Confirmer l'adresse")
+        confirm.connect("clicked", self._on_confirm_provider)
+        providers_group.add(self.provider_url)
+        providers_group.add(confirm)
+        self.page.add(providers_group)
+
         keys = Adw.PreferencesGroup(title="Clés API")
         keys.set_description(
             "Les clés sont rangées dans le coffre-fort libsecret. Elles ne sont jamais affichées."
@@ -132,6 +148,17 @@ class SettingsWindow(Adw.PreferencesWindow):
         try:
             self.controller.set_role(role, providers[index], entry.get_text())
             self.status.set_text(f"Rôle {ROLE_LABELS[role]} mis à jour.")
+        except ChatError as exc:
+            self.status.set_text(exc.message)
+
+    def _on_confirm_provider(self, _btn: Gtk.Button) -> None:
+        try:
+            self.controller.set_provider(
+                "openai_compat",
+                self.provider_url.get_text().strip(),
+                confirm_host_change=True,
+            )
+            self.status.set_text("Adresse du service confirmée.")
         except ChatError as exc:
             self.status.set_text(exc.message)
 

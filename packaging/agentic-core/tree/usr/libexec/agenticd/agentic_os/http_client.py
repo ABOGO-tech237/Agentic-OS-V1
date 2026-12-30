@@ -51,6 +51,14 @@ def _shutdown_sock(sock: Any) -> None:
         pass
 
 
+def clear_cancel(request_id: str) -> None:
+    """Oublie une annulation terminée, pour qu'un nouvel envoi puisse repartir."""
+    if not request_id:
+        return
+    with _STREAMS_LOCK:
+        _PENDING_CANCEL.discard(request_id)
+
+
 def stream_cancelled(request_id: str) -> bool:
     if not request_id:
         return False

@@ -33,7 +33,7 @@ class SystemdUserController:
 
     def start_local(self) -> None:
         self._run(["enable", LOCAL_UNIT])
-        result = self._run(["start", LOCAL_UNIT])
+        result = self._run(["start", "--no-block", LOCAL_UNIT])
         if result.returncode != 0:
             raise AgenticError(
                 "Impossible de démarrer le modèle local (emperor-ia-server).",

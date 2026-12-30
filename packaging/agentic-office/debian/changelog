@@ -1,3 +1,11 @@
+agentic-office (2.5.17) resolute; urgency=medium
+
+  * Le lanceur Office n'attend pas le profil quand AppArmor
+    est désactivé. Les deux services AppArmor ont 300 s, et
+    l'attente du lanceur reste de 120 s.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 02:10:00 +0000
+
 agentic-office (2.5.16) resolute; urgency=medium
 
   * Le cache AppArmor LibreOffice est précompilé avec

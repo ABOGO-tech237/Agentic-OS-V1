@@ -50,6 +50,9 @@ class ChatApplication(Adw.Application):
         if self.window is None:
             self.window = ChatWindow(self, self.conversations, self.settings)
         self.window.present()
+        from gi.repository import GLib
+
+        GLib.idle_add(self.window.refresh_all)
 
     def do_command_line(self, command_line: Gio.ApplicationCommandLine) -> int:  # noqa: N802
         options = command_line.get_options_dict()

@@ -340,8 +340,6 @@ class WelcomeWindow(Adw.ApplicationWindow):
         self.page = name
         self.stack.set_visible_child_name(name)
         self._sync_steps()
-        if name == "api":
-            self.controller.refresh_secret()
         if name == "fin":
             profile = PROFILE_LABELS.get(self.controller.profile, self.controller.profile)
             self.summary.set_text(f"Profil retenu : {profile}.")
@@ -411,6 +409,10 @@ class WelcomeWindow(Adw.ApplicationWindow):
             self._set_status(exc.message, error=True)
             return
         self.endpoint_group.set_visible(provider == "openai_compat")
+        if self.controller.secret_present:
+            self.key_entry.set_property("placeholder-text", "Clé déjà enregistrée")
+        else:
+            self.key_entry.set_property("placeholder-text", "Collez la clé API")
 
     def _confirm_host(self, message: str, retry) -> None:
         dialog = Adw.MessageDialog(
@@ -682,9 +684,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
                 if self.controller.needs_api():
                     self.show_page("api")
                     return
-                self.controller.apply()
-                self.show_page("fin")
-                self._set_status("")
+                self._apply_in_background()
                 return
             if self.page == "api":
                 def finish_api() -> None:
@@ -699,12 +699,12 @@ class WelcomeWindow(Adw.ApplicationWindow):
                     self._set_status("")
 
                 try:
-                    if self.controller.provider == "openai_compat":
-                        self.controller.set_endpoint(self.endpoint_entry.get_text())
-                        self.controller.apply_endpoint()
                     typed = self.key_entry.get_text().strip()
                     if not typed and not self.controller.secret_present:
                         raise WelcomeError("Saisissez une clé API", code="cle_absente")
+                    if self.controller.provider == "openai_compat":
+                        self.controller.set_endpoint(self.endpoint_entry.get_text())
+                        self.controller.apply_endpoint()
                     if typed:
                         self.controller.save_key(typed)
                         self.key_entry.set_text("")
@@ -722,6 +722,27 @@ class WelcomeWindow(Adw.ApplicationWindow):
                 self.close()
         except WelcomeError as exc:
             self._set_status(exc.message, error=True)
+
+    def _apply_in_background(self) -> None:
+        self._set_status("Application du profil…")
+
+        def worker() -> None:
+            error = ""
+            try:
+                self.controller.apply()
+            except WelcomeError as exc:
+                error = exc.message
+            GLib.idle_add(self._after_apply, error)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _after_apply(self, error: str) -> bool:
+        if error:
+            self._set_status(error, error=True)
+            return False
+        self.show_page("fin")
+        self._set_status("")
+        return False
 
     def _on_open_chat(self, _btn: Gtk.Button) -> None:
         binary = shutil.which("agentic-chat") or "/usr/bin/agentic-chat"

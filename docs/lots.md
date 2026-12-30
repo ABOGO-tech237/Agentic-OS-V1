@@ -243,7 +243,7 @@ L'ISO installe `llama.cpp-tools` des archives Ubuntu 26.04, version au moins `86
 - `emperor-ia ask "…"` et `emperor-ia chat` parlent à l'API OpenAI de llama-server.
 - Outils en liste blanche, sans shell. Lecture : mémoire, disque, batterie, réseau, services, journaux, paquets, recherche dans `$HOME`. Écriture : installer un paquet ou mettre à jour via `pkexec` et `/usr/libexec/emperor-ia/privileged`, ouvrir une application `.desktop`, volume, luminosité. Chaque écriture exige `oui` et une ligne dans `~/.local/share/emperor-ia/actions.log` ainsi que syslog.
 - Entrée de menu « Assistant Emperor », catégorie `X-AgenticOS`, qui ouvre `emperor-ia chat` dans xfce4-terminal.
-- Profils AppArmor enforce : `/etc/apparmor.d/usr.bin.llama-server` et `/etc/apparmor.d/emperor-ia`. `apparmor_parser -QTK` doit les accepter pendant la construction.
+- Profils AppArmor enforce : `/etc/apparmor.d/usr.bin.llama-server` et `/etc/apparmor.d/emperor-ia`. `apparmor_parser -QTK` doit les accepter pendant la construction. Le service `emperor-ia-apparmor` a 300 s pour les charger, sans retarder la connexion. `require-apparmor` attend le marqueur, et le lanceur Office attend le profil LibreOffice au plus 120 s.
 
 Whisper et Piper ne sont pas des dépendances et ne sont pas installés.
 

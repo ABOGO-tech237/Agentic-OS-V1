@@ -4,45 +4,16 @@
 # pas lisible par le service utilisateur.
 state=${AGENTIC_APPARMOR_STATE:-/run/emperor-ia/apparmor.state}
 limit=${AGENTIC_APPARMOR_WAIT_SEC:-30}
+check=${AGENTIC_APPARMOR_CHECK:-/usr/libexec/emperor-ia/check-apparmor-state}
 i=0
 logged=0
 while [ "$i" -lt "$limit" ]; do
-  if [ -e "$state" ] || [ -L "$state" ]; then
-    if [ -L "$state" ]; then
-      if [ "$logged" -eq 0 ]; then
-        echo "emperor-ia-server: le fichier d'état AppArmor est un lien, llama-server n'est pas lancé" >&2
-        logged=1
-      fi
-    else
-      owner=$(stat -c '%u' "$state" 2>/dev/null || echo "")
-      mode=$(stat -c '%a' "$state" 2>/dev/null || echo "000")
-      tail=${mode#${mode%??}}
-      group=${tail%?}
-      other=${tail#?}
-      writable=0
-      case "$group$other" in
-        *2*|*3*|*6*|*7*) writable=1 ;;
-      esac
-      if [ "$owner" != "0" ] || [ "$writable" -eq 1 ]; then
-        if [ "$logged" -eq 0 ]; then
-          echo "emperor-ia-server: le fichier d'état AppArmor n'est pas sûr, llama-server n'est pas lancé" >&2
-          logged=1
-        fi
-      elif [ -r "$state" ]; then
-        llama=""
-        assistant=""
-        while IFS= read -r line; do
-          if [ "$line" = "/usr/bin/llama-server (enforce)" ]; then
-            llama=$line
-          elif [ "$line" = "emperor-ia (enforce)" ]; then
-            assistant=$line
-          fi
-        done < "$state"
-        if [ "$llama" = "/usr/bin/llama-server (enforce)" ] && [ "$assistant" = "emperor-ia (enforce)" ]; then
-          exit 0
-        fi
-      fi
-    fi
+  if [ -x "$check" ] && "$check" "$state"; then
+    exit 0
+  fi
+  if [ "$logged" -eq 0 ] && { [ -e "$state" ] || [ -L "$state" ]; }; then
+    echo "emperor-ia-server: le fichier d'état AppArmor n'est pas sûr, llama-server n'est pas lancé" >&2
+    logged=1
   fi
   i=$((i + 1))
   sleep 1

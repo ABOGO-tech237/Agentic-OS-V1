@@ -44,11 +44,12 @@ class WelcomeApplication(Adw.Application):
             return
         if self.window is None:
             self.window = WelcomeWindow(self, self.controller)
-        # Une boîte modale déjà ouverte garde le focus. Un seul délai
-        # de 400 ms attend sa fermeture avant d'afficher l'accueil.
+        # Une boîte modale déjà ouverte garde le focus. Le minuteur
+        # revient toutes les 400 ms tant que la modale est ouverte.
         if self._autostart and modal_dialog_open():
             if not getattr(self, "_modal_wait", False):
                 self._modal_wait = True
+                self._modal_tries = 0
                 from gi.repository import GLib
 
                 GLib.timeout_add(400, self._present_after_modal)
@@ -56,11 +57,14 @@ class WelcomeApplication(Adw.Application):
         self.window.present()
 
     def _present_after_modal(self) -> bool:
-        self._modal_wait = False
         if self.window is None:
+            self._modal_wait = False
             return False
-        if modal_dialog_open():
-            return False
+        self._modal_tries = getattr(self, "_modal_tries", 0) + 1
+        # 300 essais de 400 ms : 120 s au plus, puis l'accueil s'affiche.
+        if modal_dialog_open() and self._modal_tries < 300:
+            return True
+        self._modal_wait = False
         self.window.present()
         return False
 

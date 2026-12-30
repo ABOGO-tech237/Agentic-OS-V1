@@ -203,6 +203,15 @@ class ProfileAndStoreTests(unittest.TestCase):
         self.assertFalse(self.ctl.local_enabled())
         self.assertEqual(self.ctl.stops, 1)
 
+    def test_startup_profile_failure_keeps_daemon(self) -> None:
+        class Failing(MemoryServiceController):
+            def start_local(self) -> None:
+                raise AgenticError("Impossible de démarrer le modèle local (emperor-ia-server).", code="profil")
+
+        app = App.__new__(App)
+        app.profiles = ProfileManager(self.db, Failing(active=False), "local")
+        app.apply_startup_profile()
+
     def test_local_and_hybrid_start_server(self) -> None:
         self.profiles.apply("api")
         self.profiles.apply("local")
@@ -268,10 +277,19 @@ class ProfileAndStoreTests(unittest.TestCase):
 
 class RouterTests(unittest.TestCase):
     def setUp(self) -> None:
-        self._apparmor = tempfile.NamedTemporaryFile("w", delete=False)
-        self._apparmor.write("/usr/bin/llama-server (enforce)\nemperor-ia (enforce)\n")
-        self._apparmor.close()
-        os.environ["AGENTIC_APPARMOR_STATE"] = self._apparmor.name
+        self._apparmor_dir = tempfile.mkdtemp()
+        os.chmod(self._apparmor_dir, 0o755)
+        subprocess = __import__("subprocess")
+        state = Path(self._apparmor_dir) / "apparmor.state"
+        state.write_text("/usr/bin/llama-server (enforce)\nemperor-ia (enforce)\n", encoding="utf-8")
+        os.chmod(state, 0o644)
+        subprocess.run(["sudo", "-n", "chown", "0:0", str(state), self._apparmor_dir], check=True)
+        subprocess.run(["sudo", "-n", "chmod", "0755", self._apparmor_dir], check=True)
+        self._apparmor = state
+        os.environ["AGENTIC_APPARMOR_STATE"] = str(state)
+        os.environ["AGENTIC_APPARMOR_CHECK"] = str(
+            REPO / "packaging/emperor-ia/tree/usr/libexec/emperor-ia/check-apparmor-state"
+        )
         Path(os.environ["AGENTICD_KEY_BINDINGS"]).unlink(missing_ok=True)
         self.store = MemorySecretStore()
         self.store.set_key("openai", SECRET)
@@ -285,12 +303,27 @@ class RouterTests(unittest.TestCase):
             server.server_close()
         path = getattr(self, "_apparmor", None)
         if path is not None:
-            Path(path.name).unlink(missing_ok=True)
+            __import__("subprocess").run(["sudo", "-n", "rm", "-rf", str(path.parent)], check=False)
 
     def _config(self, providers: dict, roles: dict) -> dict:
         base = load_config(CONFIG)
         base["providers"] = providers
         base["roles"] = roles
+        from agentic_os.key_bindings import endpoint_of, load_bindings, save_bindings
+        from agentic_os.secrets import SCHEMA_NAME
+
+        data = load_bindings()
+        for name, spec in providers.items():
+            host, port, scheme = endpoint_of(str(spec.get("base_url") or ""))
+            if host in {"127.0.0.1", "localhost", "::1"}:
+                data[name] = {
+                    "schema": SCHEMA_NAME,
+                    "host": host,
+                    "port": port,
+                    "scheme": scheme,
+                }
+        if data:
+            save_bindings(data)
         return base
 
     def test_chat_completions_and_auth_header(self) -> None:
@@ -589,6 +622,17 @@ class RouterTests(unittest.TestCase):
         from agentic_os.adapters import ChatCompletionsAdapter
 
         adapter = ChatCompletionsAdapter()
+        self._config(
+            {
+                "openai": {
+                    "adapter": "chat_completions",
+                    "base_url": "http://127.0.0.1:9/v1",
+                    "model": "mock",
+                    "auth": "optional",
+                }
+            },
+            {"chat": {"api": ["openai"], "local": ["openai"], "hybrid": ["openai"]}},
+        )
         calls = {"complete": 0}
 
         def boom(*_args, **_kwargs):
@@ -596,19 +640,20 @@ class RouterTests(unittest.TestCase):
             raise AssertionError("complete ne doit pas repartir après Arrêter")
 
         adapter.complete = boom  # type: ignore[method-assign]
-        pieces = list(
-            adapter.stream(
-                "openai",
-                {"base_url": "http://127.0.0.1:9/v1", "model": "mock", "auth": "optional"},
-                {
-                    "messages": [{"role": "user", "content": "x"}],
-                    "request_id": "stop-1",
-                    "_should_stop": lambda: True,
-                },
-                self.store,
+        with self.assertRaises(AgenticError) as caught:
+            list(
+                adapter.stream(
+                    "openai",
+                    {"base_url": "http://127.0.0.1:9/v1", "model": "mock", "auth": "optional"},
+                    {
+                        "messages": [{"role": "user", "content": "x"}],
+                        "request_id": "stop-1",
+                        "_should_stop": lambda: True,
+                    },
+                    self.store,
+                )
             )
-        )
-        self.assertEqual(pieces, [])
+        self.assertEqual(caught.exception.code, "annule")
         self.assertEqual(calls["complete"], 0)
 
 
@@ -758,6 +803,9 @@ class SystemdZramTests(unittest.TestCase):
         self.assertIn("Slice=agentic-agents.slice", service)
         self.assertIn("ExecStart=/usr/bin/agenticd serve", service)
         self.assertIn("WantedBy=default.target", service)
+        self.assertNotIn("BindsTo=", service)
+        self.assertNotIn("Requires=", service)
+        self.assertNotIn("emperor-ia-server", service)
         self.assertIn("CPUWeight=50", slice_unit)
         self.assertIn("MemoryHigh=768M", slice_unit)
         self.assertIn("MemoryMax=1G", slice_unit)
@@ -1051,6 +1099,67 @@ class ProviderHostGuardTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_sse_redirect_is_refused(self) -> None:
+        from agentic_os.http_client import request_sse
+
+        class Redirect(BaseHTTPRequestHandler):
+            def log_message(self, fmt: str, *args: object) -> None:
+                return
+
+            def do_POST(self) -> None:  # noqa: N802
+                self.send_response(302)
+                self.send_header("Location", "http://127.0.0.1:9/moved")
+                self.end_headers()
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        host, port = server.server_address[:2]
+        try:
+            with self.assertRaises(AgenticError) as caught:
+                list(
+                    request_sse(
+                        "openai",
+                        f"http://{host}:{port}/v1/chat/completions",
+                        {},
+                        {"model": "mock", "messages": []},
+                    )
+                )
+            self.assertIn("redirection", caught.exception.message.lower())
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_fixed_provider_does_not_bind_loopback_from_current_url(self) -> None:
+        from agentic_os.key_bindings import binding_for, load_bindings, verify_key_binding
+
+        Path(os.environ["AGENTICD_KEY_BINDINGS"]).unlink(missing_ok=True)
+        store = MemorySecretStore()
+        store.set_key("openai", SECRET)
+        spec = {"adapter": "chat_completions", "base_url": "http://127.0.0.1:9/v1"}
+        bound = binding_for("openai", spec, True)
+        self.assertEqual(bound["host"], "api.openai.com")
+        self.assertEqual(bound["port"], 443)
+        self.assertEqual(bound["scheme"], "https")
+        self.assertEqual(load_bindings()["openai"]["host"], "api.openai.com")
+        with self.assertRaises(AgenticError) as caught:
+            verify_key_binding("openai", spec, store)
+        self.assertEqual(caught.exception.code, "hote")
+        Path(os.environ["AGENTICD_KEY_BINDINGS"]).unlink(missing_ok=True)
+        store.set_key("openai_compat", SECRET)
+        compat = {"adapter": "chat_completions", "base_url": "https://llm.example/v1"}
+        self.assertIsNone(binding_for("openai_compat", compat, True))
+        with self.assertRaises(AgenticError) as missing:
+            verify_key_binding("openai_compat", compat, store)
+        self.assertEqual(missing.exception.code, "hote")
+        self.assertEqual(
+            missing.exception.message,
+            "Confirmez l'adresse du service dans Réglages > Fournisseurs pour utiliser cette clé.",
+        )
+        with self.assertRaises(AgenticError) as empty:
+            verify_key_binding("openai_compat", {"adapter": "chat_completions", "base_url": ""}, store)
+        self.assertEqual(empty.exception.code, "hote")
+
     def test_close_stream_shuts_down_provider_before_headers(self) -> None:
         from agentic_os.http_client import close_stream, request_sse
 
@@ -1155,6 +1264,12 @@ class ProviderHostGuardTests(unittest.TestCase):
         users = [item["content"] for item in stored["messages"] if item["role"] == "user"]
         self.assertEqual(users.count("encore"), 1)
         self.assertEqual(users.count("bonjour"), 1)
+        replay = db.create_conversation("renvoi")
+        app._persist_user(replay["id"], "bonjour", "rid-stop")
+        app._persist_user(replay["id"], "bonjour", "rid-apres-arret")
+        replayed = db.get_conversation(replay["id"])
+        replay_users = [item["content"] for item in replayed["messages"] if item["role"] == "user"]
+        self.assertEqual(replay_users, ["bonjour"])
         other = db.create_conversation("autre")
         app._persist_user(other["id"], "encore", "rid-err")
         stored_other = db.get_conversation(other["id"])
@@ -1226,6 +1341,20 @@ class ProviderHostGuardTests(unittest.TestCase):
         )
         app.config["providers"]["openai"]["base_url"] = f"http://{phost}:{pport}/v1"
         app.secrets.set_key("openai", SECRET)
+        from agentic_os.key_bindings import endpoint_of, save_bindings
+        from agentic_os.secrets import SCHEMA_NAME
+
+        host, port, scheme = endpoint_of(f"http://{phost}:{pport}/v1")
+        save_bindings(
+            {
+                "openai": {
+                    "schema": SCHEMA_NAME,
+                    "host": host,
+                    "port": port,
+                    "scheme": scheme,
+                }
+            }
+        )
         sock = str(root / "run" / "agenticd.sock")
         unix = UnixHTTPServer(sock, app)
         threading.Thread(target=unix.serve_forever, daemon=True).start()
@@ -1326,6 +1455,33 @@ class ProviderHostGuardTests(unittest.TestCase):
         finally:
             env.__exit__(None, None, None)
             tmp.cleanup()
+
+    def test_cancelled_request_id_is_reset_before_a_new_send(self) -> None:
+        from agentic_os.http_client import cancel_stream, clear_cancel, stream_cancelled
+
+        cancel_stream("reuse-1")
+        self.assertTrue(stream_cancelled("reuse-1"))
+        clear_cancel("reuse-1")
+        self.assertFalse(stream_cancelled("reuse-1"))
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        db = Store(root / "db.sqlite")
+        app = App(
+            config=load_config(CONFIG),
+            store=db,
+            secrets_store=MemorySecretStore(),
+            profiles=ProfileManager(db, MemoryServiceController(True), "local"),
+        )
+        conv = db.create_conversation("vide")
+        app._remember_cancel("reuse-1")
+        app.router.complete = lambda *_args, **_kwargs: {"content": "", "provider": "local"}  # type: ignore[method-assign]
+        reply = app._chat({"prompt": "bonjour", "conversation_id": conv["id"], "request_id": "reuse-1"})
+        self.assertEqual(reply.get("content"), "")
+        stored = db.get_conversation(conv["id"])
+        assistants = [item for item in stored["messages"] if item["role"] == "assistant"]
+        self.assertEqual(assistants, [])
+        db.close()
+        tmp.cleanup()
 
     def test_normal_stream_close_is_not_a_cancel(self) -> None:
         from agentic_os.http_client import close_stream, stream_cancelled
