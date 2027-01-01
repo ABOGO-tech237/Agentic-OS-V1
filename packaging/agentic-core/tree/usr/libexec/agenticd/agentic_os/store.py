@@ -63,6 +63,12 @@ CREATE TABLE IF NOT EXISTS actions (
   status TEXT NOT NULL,
   created REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS persisted_requests (
+  conversation_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  created REAL NOT NULL,
+  PRIMARY KEY (conversation_id, request_id)
+);
 CREATE TABLE IF NOT EXISTS approvals (
   id TEXT PRIMARY KEY,
   conversation_id TEXT,
@@ -173,6 +179,27 @@ class Store:
         data = dict(row)
         data["messages"] = [dict(item) for item in messages]
         return data
+
+    @_synchronized
+    def request_persisted(self, cid: str, request_id: str) -> bool:
+        row = self._conn.execute(
+            "SELECT 1 FROM persisted_requests WHERE conversation_id = ? AND request_id = ?",
+            (cid, request_id),
+        ).fetchone()
+        return row is not None
+
+    @_synchronized
+    def remember_request(self, cid: str, request_id: str) -> None:
+        self._conn.execute(
+            "INSERT OR IGNORE INTO persisted_requests(conversation_id, request_id, created) "
+            "VALUES(?, ?, ?)",
+            (cid, request_id, time.time()),
+        )
+        self._conn.execute(
+            "DELETE FROM persisted_requests WHERE rowid NOT IN ("
+            "SELECT rowid FROM persisted_requests ORDER BY created DESC LIMIT 256)"
+        )
+        self._conn.commit()
 
     @_synchronized
     def add_message(self, cid: str, role: str, content: str) -> dict[str, Any]:

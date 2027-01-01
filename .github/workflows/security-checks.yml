@@ -167,6 +167,9 @@ jobs:
         run: |
           set -euo pipefail
           bash tests/lotc-smoke-selftest.sh
+          if unshare -Ur true >/dev/null 2>&1; then
+            export AGENTIC_EXPECT_USERNS=1
+          fi
           bash tests/emperor-ia-selftest.sh
           bash tests/agentic-core-selftest.sh
           bash tests/agentic-chat-selftest.sh

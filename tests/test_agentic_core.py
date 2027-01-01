@@ -715,9 +715,9 @@ class DaemonTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(info["profile"], "local")
         self.assertIn("local_slot_busy", info)
-        # Sans serveur local, l'état est inconnu : ce n'est pas un slot libre.
-        self.assertTrue(info["local_slot_busy"])
-        self.assertTrue(info["local_slot_unknown"])
+        # Sans serveur ni clé locale, aucun modèle local n'est suivi.
+        self.assertIsNone(info["local_slot_busy"])
+        self.assertFalse(info["local_slot_unknown"])
 
         status, switched = unix_request(self.sock, "PUT", "/v1/profile", {"profile": "api"})
         self.assertEqual(status, 200)
@@ -1876,6 +1876,131 @@ class KeyringAccessTests(unittest.TestCase):
                 else:
                     os.environ[key] = value
             tmp.cleanup()
+
+
+    def test_request_dedup_survives_restart(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        path = root / "db.sqlite"
+        db = Store(path)
+        app = App(
+            config=load_config(CONFIG),
+            store=db,
+            secrets_store=MemorySecretStore(),
+            profiles=ProfileManager(db, MemoryServiceController(True), "local"),
+        )
+        conv = db.create_conversation("dedup")
+        app._persist_user(conv["id"], "bonjour", "rid-sqlite")
+        db.close()
+        db2 = Store(path)
+        app2 = App(
+            config=load_config(CONFIG),
+            store=db2,
+            secrets_store=MemorySecretStore(),
+            profiles=ProfileManager(db2, MemoryServiceController(True), "local"),
+        )
+        app2._persist_user(conv["id"], "bonjour", "rid-sqlite")
+        stored = db2.get_conversation(conv["id"])
+        users = [item["content"] for item in stored["messages"] if item["role"] == "user"]
+        self.assertEqual(users, ["bonjour"])
+        db2.close()
+        tmp.cleanup()
+
+    def test_stream_closes_after_finish_reason_without_server_close(self) -> None:
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        from agentic_os.http_client import request_sse
+
+        hold = threading.Event()
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802
+                length = int(self.headers.get("Content-Length") or 0)
+                self.rfile.read(length)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                chunk = {
+                    "choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}],
+                }
+                self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode("utf-8"))
+                self.wfile.flush()
+                hold.wait(8)
+
+            def log_message(self, *_args: object) -> None:
+                return
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        host, port = server.server_address[:2]
+        started = time.monotonic()
+        try:
+            payloads = list(
+                request_sse(
+                    "local",
+                    f"http://{host}:{port}/v1/chat/completions",
+                    {},
+                    {"stream": True},
+                    timeout=5,
+                    request_id="fin-1",
+                )
+            )
+        finally:
+            hold.set()
+            server.shutdown()
+            server.server_close()
+        self.assertLess(time.monotonic() - started, 3)
+        self.assertTrue(payloads)
+
+    def test_live_keyring_falls_back_to_session(self) -> None:
+        from agentic_os.secrets import LIVE_NOTICE, resolve_keyring_collection
+
+        class Coll:
+            def __init__(self, path: str) -> None:
+                self.collection_path = path
+
+        class FakeSS:
+            def get_collection_by_alias(self, _conn: object, _alias: str) -> Coll:
+                return Coll("/")
+
+            def Collection(self, _conn: object, path: str) -> Coll:
+                if path.endswith("/session"):
+                    return Coll(path)
+                raise RuntimeError("absent")
+
+        import agentic_os.secrets as secrets
+
+        previous = secrets.live_session
+        secrets.live_session = lambda: True  # type: ignore[method-assign]
+        try:
+            collection, notice = resolve_keyring_collection(FakeSS(), object())
+        finally:
+            secrets.live_session = previous  # type: ignore[method-assign]
+        self.assertEqual(collection.collection_path, "/org/freedesktop/secrets/collection/session")
+        self.assertEqual(notice, LIVE_NOTICE)
+
+    def test_installed_keyring_without_login_explains(self) -> None:
+        from agentic_os.errors import AgenticError
+        from agentic_os.secrets import resolve_keyring_collection
+
+        class FakeSS:
+            def get_collection_by_alias(self, _conn: object, _alias: str) -> object:
+                raise RuntimeError("absent")
+
+            def Collection(self, _conn: object, _path: str) -> object:
+                raise RuntimeError("absent")
+
+        import agentic_os.secrets as secrets
+
+        previous = secrets.live_session
+        secrets.live_session = lambda: False  # type: ignore[method-assign]
+        try:
+            with self.assertRaises(AgenticError) as caught:
+                resolve_keyring_collection(FakeSS(), object())
+        finally:
+            secrets.live_session = previous  # type: ignore[method-assign]
+        self.assertIn("trousseau de connexion", caught.exception.message)
 
 
 if __name__ == "__main__":

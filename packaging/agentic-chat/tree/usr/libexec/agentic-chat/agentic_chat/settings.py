@@ -193,10 +193,11 @@ class SettingsWindow(Gtk.Window):
 
     def _on_save_secret(self, _btn: Gtk.Button, provider: str, entry: Gtk.PasswordEntry) -> None:
         try:
-            self.controller.save_secret(provider, entry.get_text())
+            saved = self.controller.save_secret(provider, entry.get_text())
             entry.set_text("")
             self._secret_rows[provider].set_text("Clé enregistrée")
-            self.status.set_text(f"Clé enregistrée pour {provider}.")
+            notice = str((saved or {}).get("notice") or "")
+            self.status.set_text(notice or f"Clé enregistrée pour {provider}.")
         except ChatError as exc:
             self.status.set_text(exc.message)
 
@@ -214,11 +215,21 @@ class SettingsWindow(Gtk.Window):
         def worker() -> None:
             error = ""
             present = False
-            try:
-                result = self.controller.recover_secret(provider)
-                present = bool(result.get("present"))
-            except ChatError as exc:
-                error = exc.message
+            done = threading.Event()
+
+            def run() -> None:
+                nonlocal error, present
+                try:
+                    result = self.controller.recover_secret(provider)
+                    present = bool(result.get("present"))
+                except ChatError as exc:
+                    error = exc.message
+                finally:
+                    done.set()
+
+            threading.Thread(target=run, daemon=True).start()
+            if not done.wait(8.0):
+                error = "La recherche de clé a dépassé le délai. Réessayez."
             ui_invoke(self._after_recover_secret, btn, provider, present, error)
 
         threading.Thread(target=worker, daemon=True).start()

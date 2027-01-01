@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import threading
+from pathlib import Path
 from typing import Any, Protocol
 
 from .errors import AgenticError, missing_key_error
@@ -66,6 +67,7 @@ class LibsecretStore:
 
     def __init__(self, backend: object | None = None) -> None:
         self._backend = backend
+        self.last_notice = ""
         # secretstorage / dbus-python ne sont pas sûrs si plusieurs fils
         # partagent la même connexion. agenticd sert en ThreadingHTTPServer.
         self._lock = threading.Lock()
@@ -84,19 +86,8 @@ class LibsecretStore:
             ) from exc
         try:
             connection = secretstorage.dbus_init()
-            # ReadAlias résout default vers /collection/login.
-            # get_default_collection renvoie aliases/default : ces chemins
-            # ne se comparent pas. On n'utilise jamais collections[0].
-            collection = secretstorage.get_collection_by_alias(connection, "default")
-            path = str(getattr(collection, "collection_path", "") or "").rstrip("/")
-            session_path = "/org/freedesktop/secrets/collection/session"
-            if collection is None or not path or path == session_path:
-                raise AgenticError(
-                    "Le trousseau par défaut est absent ou temporaire. "
-                    "Déverrouillez votre trousseau permanent, puis réessayez.",
-                    code="coffre",
-                    status=503,
-                )
+            collection, notice = resolve_keyring_collection(secretstorage, connection)
+            self.last_notice = notice
         except AgenticError:
             raise
         except Exception as exc:  # noqa: BLE001 — message français, sans secret
@@ -199,6 +190,62 @@ class LibsecretStore:
             for _item in collection.search_items(self._attrs(name)):
                 return True
         return False
+
+
+SESSION_PATH = "/org/freedesktop/secrets/collection/session"
+LOGIN_PATH = "/org/freedesktop/secrets/collection/login"
+LIVE_NOTICE = "Clé gardée jusqu’à l’extinction (session live)"
+INSTALLED_NO_LOGIN = (
+    "Le trousseau de connexion est absent. "
+    "Ouvrez Mots de passe et clés, créez ou déverrouillez le trousseau « login », puis réessayez."
+)
+
+
+def live_session() -> bool:
+    """Session live Casper : la clé ne survit pas à l'extinction."""
+    if Path("/run/casper-info").exists():
+        return True
+    try:
+        cmdline = Path("/proc/cmdline").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return "boot=casper" in cmdline.split()
+
+
+def _collection_path(collection: object) -> str:
+    return str(getattr(collection, "collection_path", "") or "").rstrip("/")
+
+
+def _open_named(secretstorage: object, connection: object, path: str) -> object | None:
+    try:
+        collection = secretstorage.Collection(connection, path)  # type: ignore[attr-defined]
+    except Exception:
+        return None
+    if collection is None or _collection_path(collection) != path:
+        return None
+    return collection
+
+
+def resolve_keyring_collection(secretstorage: object, connection: object) -> tuple[object, str]:
+    """Choisit login, sinon session en live. N'ouvre le trousseau que sur action."""
+    alias = None
+    try:
+        alias = secretstorage.get_collection_by_alias(connection, "default")  # type: ignore[attr-defined]
+    except Exception:
+        alias = None
+    path = _collection_path(alias) if alias is not None else ""
+    if alias is not None and path and path not in {"/", SESSION_PATH}:
+        return alias, ""
+    login = _open_named(secretstorage, connection, LOGIN_PATH)
+    if login is not None:
+        return login, ""
+    if live_session():
+        session = _open_named(secretstorage, connection, SESSION_PATH)
+        if session is None and alias is not None and path == SESSION_PATH:
+            session = alias
+        if session is not None:
+            return session, LIVE_NOTICE
+    raise AgenticError(INSTALLED_NO_LOGIN, code="coffre", status=503)
 
 
 def open_store(kind: str | None = None) -> SecretStore:

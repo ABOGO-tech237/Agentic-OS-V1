@@ -15,8 +15,10 @@ fi
 . "$owner_lib"
 
 trace_wait() {
-  if [ -n "${AGENTIC_TRACE:-}" ] || [ -n "${CI:-}" ]; then
-    printf '%s\n' "wait-apparmor $*" >&2
+  # Une ligne par décision, toujours visible dans le journal.
+  printf '%s\n' "wait-apparmor $*" >&2
+  if command -v logger >/dev/null 2>&1; then
+    logger -t wait-apparmor -- "$*" || true
   fi
 }
 

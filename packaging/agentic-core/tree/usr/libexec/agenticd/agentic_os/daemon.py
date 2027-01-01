@@ -182,6 +182,21 @@ class App:
             if self._local_inflight > 0:
                 self._local_inflight -= 1
 
+    def _local_model_tracked(self) -> bool:
+        """Vrai seulement si un modèle local est suivi : profil, clé et serveur."""
+        if self.profiles.profile not in {"local", "hybrid"}:
+            return False
+        from .adapters import local_key_path, local_server_started
+
+        if not local_key_path().is_file():
+            return False
+        spec = (self.config.get("providers") or {}).get("local") or {}
+        base = str(spec.get("base_url") or "http://127.0.0.1:8088/v1")
+        try:
+            return bool(local_server_started(base))
+        except Exception:
+            return False
+
     def _local_slot_probe(self) -> bool | None:
         from .adapters import local_slot_busy
 
@@ -189,6 +204,8 @@ class App:
             inflight = self._local_inflight
         if inflight > 0:
             return True
+        if not self._local_model_tracked():
+            return None
         spec = (self.config.get("providers") or {}).get("local") or {}
         base = str(spec.get("base_url") or "http://127.0.0.1:8088/v1")
         try:
@@ -196,12 +213,21 @@ class App:
         except Exception:
             return None
 
-    def _local_slot_busy(self) -> bool:
+    def _local_slot_busy(self) -> bool | None:
+        if not self._local_model_tracked():
+            with self._local_lock:
+                inflight = self._local_inflight
+            if inflight > 0:
+                return True
+            # Pas de modèle local suivi : l'arrêt n'attend pas un slot.
+            return None
         probed = self._local_slot_probe()
         # Inconnu : ne jamais annoncer le slot libre.
         return probed is not False
 
     def _local_slot_unknown(self) -> bool:
+        if not self._local_model_tracked():
+            return False
         return self._local_slot_probe() is None
 
     def handle(self, method: str, path: str, body: dict[str, Any] | None) -> tuple[int, dict[str, Any]]:
@@ -590,11 +616,13 @@ class App:
         if not cid or not user_text:
             return
         dedup = f"{cid}\0{request_id}" if request_id else ""
-        if dedup and dedup in self._persisted_requests:
+        if dedup and (dedup in self._persisted_requests or self.db.request_persisted(cid, request_id)):
+            self._persisted_requests.add(dedup)
             return
         self.db.add_message(cid, "user", user_text)
         if dedup:
             self._persisted_requests.add(dedup)
+            self.db.remember_request(cid, request_id)
             self._trim_request_ids()
 
     def _persist_assistant(self, cid: str | None, reply: dict[str, Any]) -> None:
@@ -793,7 +821,11 @@ class App:
             else:
                 remembered = remember_official_binding(provider)
             self._key_hosts[provider] = str(remembered.get("host") or _url_host(base))
-            return 200, {"ok": True, "provider": provider, "present": True}
+            payload = {"ok": True, "provider": provider, "present": True}
+            notice = str(getattr(self.secrets, "last_notice", "") or "")
+            if notice:
+                payload["notice"] = notice
+            return 200, payload
         if method == "DELETE" and not action:
             deleted = self.secrets.delete_key(provider)
             self._key_hosts.pop(provider, None)
@@ -820,7 +852,11 @@ class App:
             record_presence(provider, present)
             arm_presence_baseline()
             unlock_keyring_session(provider)
-            return 200, {"ok": True, "provider": provider, "present": present}
+            payload = {"ok": True, "provider": provider, "present": present}
+            notice = str(getattr(self.secrets, "last_notice", "") or "")
+            if notice:
+                payload["notice"] = notice
+            return 200, payload
         if method == "POST" and action == "verify":
             present = self.secrets.has_key(provider)
             if not present:

@@ -33,8 +33,10 @@ class MaxWidthBox(Gtk.Widget):
             return (0, 0, -1, -1)
         if orientation == Gtk.Orientation.HORIZONTAL:
             minimum, natural, _mb, _nb = self._child.measure(orientation, for_size)
+            # Le composeur peut mesurer 613 px. La colonne accepte la largeur proposée.
+            floor = min(minimum, 160) if minimum > 0 else minimum
             capped = min(natural, self._max) if natural > 0 else natural
-            return (minimum, capped, -1, -1)
+            return (floor, capped, -1, -1)
         child_for = for_size if for_size < 0 else min(for_size, self._max)
         minimum, natural, _mb, _nb = self._child.measure(orientation, child_for)
         return (minimum, natural, -1, -1)

@@ -178,23 +178,74 @@ chmod 0644 "$userns_dir/marker-owner"
 userns_ok=0
 userns_map=""
 userns_ready=0
+userns_err=""
+# Ne saute que sur un refus identifié. Toute autre erreur fait échouer le test.
+userns_refusal() {
+  local clone maxns restrict err
+  clone=$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null || true)
+  maxns=$(cat /proc/sys/user/max_user_namespaces 2>/dev/null || true)
+  restrict=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || true)
+  if [[ "$clone" == "0" ]]; then
+    printf '%s\n' "kernel.unprivileged_userns_clone=0"
+    return 0
+  fi
+  if [[ "$maxns" == "0" ]]; then
+    printf '%s\n' "user.max_user_namespaces=0"
+    return 0
+  fi
+  if [[ "$restrict" == "1" ]]; then
+    printf '%s\n' "apparmor_restrict_unprivileged_userns=1"
+    return 0
+  fi
+  err=${1:-}
+  if printf '%s\n' "$err" | grep -Eqi 'operation not permitted|permission denied|eperm|eacces'; then
+    printf '%s\n' "refus EPERM/EACCES"
+    return 0
+  fi
+  return 1
+}
+skip_userns() {
+  local reason=$1
+  echo "SKIP $reason"
+  if [[ "${AGENTIC_EXPECT_USERNS:-}" == "1" ]]; then
+    echo "AGENTIC_EXPECT_USERNS=1 : l'espace de noms utilisateur devait être disponible ($reason)" >&2
+    exit 1
+  fi
+}
 # Vérifier d'abord que l'espace de noms utilisateur fonctionne.
 if command -v systemd-run >/dev/null 2>&1; then
-  probe_map=$(systemd-run --user --wait --collect --pipe -p PrivateTmp=yes cat /proc/self/uid_map 2>/dev/null || true)
-  if [[ -n "${probe_map:-}" ]] && ! printf '%s\n' "$probe_map" | awk '$1 == 0 && $2 == 0 { found = 1 } END { exit found ? 0 : 1 }'; then
+  set +e
+  probe_map=$(systemd-run --user --wait --collect --pipe -p PrivateTmp=yes cat /proc/self/uid_map 2>"$userns_dir/probe.err")
+  probe_rc=$?
+  set -e
+  userns_err=$(cat "$userns_dir/probe.err" 2>/dev/null || true)
+  if [[ "$probe_rc" -eq 0 && -n "${probe_map:-}" ]] && ! printf '%s\n' "$probe_map" | awk '$1 == 0 && $2 == 0 { found = 1 } END { exit found ? 0 : 1 }'; then
     userns_ready=1
+    userns_map=$probe_map
   fi
 fi
 if [[ "$userns_ready" -eq 0 ]] && command -v unshare >/dev/null 2>&1; then
-  probe_map=$(unshare -U --map-user="$(id -u)" --map-group="$(id -g)" cat /proc/self/uid_map 2>/dev/null || true)
-  if [[ -n "${probe_map:-}" ]] && ! printf '%s\n' "$probe_map" | awk '$1 == 0 && $2 == 0 { found = 1 } END { exit found ? 0 : 1 }'; then
+  set +e
+  probe_map=$(unshare -U --map-user="$(id -u)" --map-group="$(id -g)" cat /proc/self/uid_map 2>"$userns_dir/probe.err")
+  probe_rc=$?
+  set -e
+  userns_err=$(cat "$userns_dir/probe.err" 2>/dev/null || true)
+  if [[ "$probe_rc" -eq 0 && -n "${probe_map:-}" ]] && ! printf '%s\n' "$probe_map" | awk '$1 == 0 && $2 == 0 { found = 1 } END { exit found ? 0 : 1 }'; then
     userns_ready=1
+    userns_map=$probe_map
   fi
 fi
 if [[ "$userns_ready" -eq 0 ]]; then
-  echo "SKIP userns indisponible"
-  rm -rf "$userns_dir"
+  if reason=$(userns_refusal "$userns_err"); then
+    skip_userns "$reason"
+    rm -rf "$userns_dir"
+  else
+    echo "l'espace de noms utilisateur a échoué sans refus identifié : ${userns_err:-sans message}" >&2
+    rm -rf "$userns_dir"
+    exit 1
+  fi
 else
+echo "uid_map lu : $userns_map"
 if command -v systemd-run >/dev/null 2>&1 && systemd-run --user --wait --collect --pipe -p PrivateTmp=yes cat /proc/self/uid_map >/dev/null 2>&1; then
   # Même unité que require-apparmor. --pipe, et fichier hors de /tmp
   # parce que PrivateTmp masque /tmp.
@@ -210,12 +261,14 @@ if command -v systemd-run >/dev/null 2>&1 && systemd-run --user --wait --collect
   userns_rc=$?
   set -e
   userns_map=$(cat "$userns_mapfile")
+  echo "uid_map lu : $userns_map"
   rm -f "$userns_mapfile"
   if [[ "$userns_rc" -eq 0 ]]; then
     userns_ok=1
   fi
 elif command -v unshare >/dev/null 2>&1; then
   userns_map=$(unshare -U --map-user="$(id -u)" --map-group="$(id -g)" cat /proc/self/uid_map 2>/dev/null || true)
+  echo "uid_map lu : ${userns_map:-vide}"
   if [[ -n "${userns_map:-}" ]] && unshare -U --map-user="$(id -u)" --map-group="$(id -g)" \
     env AGENTIC_APPARMOR_STATE="$state" \
     AGENTIC_APPARMOR_CHECK="$userns_dir/check-apparmor-state" \
@@ -299,8 +352,28 @@ if ! "${root_map_check[@]}"; then
 fi
 # unshare -Ur donne uid 0, mais la carte ne commence pas par « 0 0 ».
 # Un marqueur forgé dans cet espace doit être refusé.
-# Si le runner refuse l'espace de noms, le contrôle est ignoré.
-if command -v unshare >/dev/null 2>&1 && forged_map=$(unshare -Ur cat /proc/self/uid_map 2>/dev/null); then
+# Un refus identifié s'affiche SKIP. Il ne saute plus en silence.
+forged_err=""
+forged_map=""
+if ! command -v unshare >/dev/null 2>&1; then
+  echo "unshare est absent : le contrôle du marqueur forgé ne peut pas tourner" >&2
+  exit 1
+fi
+set +e
+forged_map=$(unshare -Ur cat /proc/self/uid_map 2>/tmp/agentic-unshare-ur.err)
+forged_rc=$?
+set -e
+forged_err=$(cat /tmp/agentic-unshare-ur.err 2>/dev/null || true)
+rm -f /tmp/agentic-unshare-ur.err
+if [[ "$forged_rc" -ne 0 || -z "${forged_map:-}" ]]; then
+  if reason=$(userns_refusal "$forged_err"); then
+    skip_userns "$reason"
+  else
+    echo "unshare -Ur a échoué sans refus identifié : ${forged_err:-sans message}" >&2
+    exit 1
+  fi
+else
+  echo "uid_map lu : $forged_map"
   forged=$(mktemp -d)
   chmod 0755 "$forged"
   printf '%s\n' '/usr/bin/llama-server (enforce)' 'emperor-ia (enforce)' >"$forged/apparmor.state"

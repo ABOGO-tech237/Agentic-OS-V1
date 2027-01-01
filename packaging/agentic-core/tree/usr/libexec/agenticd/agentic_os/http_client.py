@@ -302,6 +302,15 @@ def request_sse(
                 if payload == "[DONE]":
                     break
                 yield payload
+                # llama peut journaliser 200 puis garder la connexion
+                # ouverte. Le dernier morceau porte finish_reason.
+                try:
+                    chunk = json.loads(payload)
+                    reason = ((chunk.get("choices") or [{}])[0] or {}).get("finish_reason")
+                except (json.JSONDecodeError, AttributeError, IndexError, TypeError):
+                    reason = None
+                if reason:
+                    break
     except AgenticError:
         raise
     except TimeoutError as exc:

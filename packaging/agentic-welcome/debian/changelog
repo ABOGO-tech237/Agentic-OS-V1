@@ -1,3 +1,11 @@
+agentic-welcome (2.6.15) resolute; urgency=medium
+
+  * La fenêtre reste invisible jusqu'au centrage, avec un filet
+    de 2 s. L'étape du profil n'attend ni le trousseau ni le
+    réseau. Le paquet dépend d'agentic-core (>= 2.3.20).
+
+ -- Agentic OS <agentic-os@localhost>  Fri, 01 Jan 2027 18:30:00 +0000
+
 agentic-welcome (2.6.14) resolute; urgency=medium
 
   * Continuer sans clé connue demande de coller la clé ou de

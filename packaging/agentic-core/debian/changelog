@@ -1,3 +1,12 @@
+agentic-core (2.3.20) resolute; urgency=medium
+
+  * Sans modèle local suivi, le statut du slot vaut null.
+    La déduplication conversation et request_id est gardée dans
+    SQLite. En session live, la clé peut rester dans la collection
+    session. La sonde /metrics attend la fin de l'ubatch.
+
+ -- Agentic OS <agentic-os@localhost>  Fri, 01 Jan 2027 18:30:00 +0000
+
 agentic-core (2.3.19) resolute; urgency=medium
 
   * Le coffre résout l'alias default et refuse un chemin vide

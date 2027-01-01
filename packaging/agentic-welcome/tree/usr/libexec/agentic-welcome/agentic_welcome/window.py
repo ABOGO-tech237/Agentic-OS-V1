@@ -132,6 +132,9 @@ class WelcomeWindow(Adw.ApplicationWindow):
         self._center_tries = 0
         self._center_done = False
         self._center_retry_pending = False
+        # Invisible tant que la fenêtre n'est pas centrée. Filet à 2 s.
+        self.set_opacity(0)
+        GLib.timeout_add(2000, self._reveal_after_center)
 
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
@@ -351,6 +354,9 @@ class WelcomeWindow(Adw.ApplicationWindow):
         self.page = name
         self.stack.set_visible_child_name(name)
         self._sync_steps()
+        if name == "profil":
+            # L'étape 2 n'attend ni le trousseau ni le réseau.
+            self._refresh_profile_cards()
         if name == "api":
             self._refresh_key_placeholder()
             from .trace import trace
@@ -668,6 +674,11 @@ class WelcomeWindow(Adw.ApplicationWindow):
             return False
         self._center_tries = 0
         self._center_done = True
+        self.set_opacity(1)
+        return False
+
+    def _reveal_after_center(self) -> bool:
+        self.set_opacity(1)
         return False
 
     def _center_failed(self, message: str) -> None:
@@ -678,6 +689,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
             GLib.timeout_add(150, self._center_retry)
         else:
             self._center_done = True
+            self.set_opacity(1)
 
     def _center_retry(self) -> bool:
         self._center_retry_pending = False

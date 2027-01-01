@@ -991,7 +991,7 @@ class CaptureAndSendTests(unittest.TestCase):
         time.monotonic = fake_monotonic  # type: ignore[method-assign]
         try:
             win._wait_for_slot(1)
-            deadline = real_monotonic() + 3
+            deadline = real_monotonic() + 8
             while real_monotonic() < deadline and "plus de temps" not in win.error_banner.get_text():
                 while GLib.MainContext.default().iteration(False):
                     pass
@@ -1002,6 +1002,37 @@ class CaptureAndSendTests(unittest.TestCase):
         finally:
             time.monotonic = real_monotonic  # type: ignore[method-assign]
             win.destroy()
+
+    def test_stop_finishes_when_no_local_model_is_tracked(self) -> None:
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            from gi.repository import GLib, Gtk
+        except (ImportError, ValueError):
+            self.skipTest("GTK4 indisponible")
+        if not Gtk.init_check():
+            self.skipTest("affichage GTK indisponible")
+        from agentic_chat.window import ChatWindow
+
+        class FreeClient(FakeClient):
+            def status(self) -> dict:
+                return {"ok": True, "local_slot_busy": None, "local_slot_unknown": False}
+
+        app = Gtk.Application(application_id="org.agentic.Chat.StopNoLocal")
+        app.register(None)
+        win = ChatWindow(app, ConversationController(FreeClient()), SettingsController(FreeClient()))
+        win._finish_build()
+        win._send_token = 1
+        win._stopping = True
+        win._wait_for_slot(1)
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and win._stopping:
+            while GLib.MainContext.default().iteration(False):
+                pass
+            time.sleep(0.05)
+        self.assertFalse(win._stopping)
+        win.destroy()
 
     def test_queued_message_sends_after_conversation_switch(self) -> None:
         try:

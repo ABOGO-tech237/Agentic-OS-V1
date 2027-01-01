@@ -45,8 +45,8 @@ class ChatApplication(Gtk.Application):
         trace("present")
 
         def after_build() -> bool:
+            # L'historique et le daemon attendent le premier rendu.
             self.window._finish_build()
-            self.window.refresh_all()
             return False
 
         ui_invoke(after_build)

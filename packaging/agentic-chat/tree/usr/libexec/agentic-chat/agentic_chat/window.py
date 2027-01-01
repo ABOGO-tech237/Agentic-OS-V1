@@ -127,7 +127,8 @@ class ChatWindow(Gtk.ApplicationWindow):
         title = Gtk.Label(label="Agentic Chat")
         title.add_css_class("title")
         header.set_title_widget(title)
-        root.append(header)
+        # La HeaderBar est la barre de titre. xfwm4 ne doit pas en dessiner une seconde.
+        self.set_titlebar(header)
         self._root = root
         placeholder = Gtk.Label(label="Chargement d’Agentic Chat…")
         placeholder.add_css_class("muted")
@@ -140,7 +141,7 @@ class ChatWindow(Gtk.ApplicationWindow):
     def do_size_allocate(self, width: int, height: int, baseline: int) -> None:
         Gtk.ApplicationWindow.do_size_allocate(self, width, height, baseline)
         if self._built:
-            self._apply_breakpoint(width < COMPACT_BELOW)
+            self._apply_breakpoint(self._is_compact(width))
             self._sync_journal_layout(width)
 
     def _finish_build(self) -> bool:
@@ -152,6 +153,7 @@ class ChatWindow(Gtk.ApplicationWindow):
         body.set_vexpand(True)
         body.set_hexpand(True)
         self.sidebar_slot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        self.sidebar_slot.set_hexpand(False)
         body.append(self.sidebar_slot)
         center = self._build_center()
         self.journal_revealer = Gtk.Revealer()
@@ -211,17 +213,26 @@ class ChatWindow(Gtk.ApplicationWindow):
             self.sidebar_slot.append(self._build_sidebar_open())
         self._render_sidebar()
 
+    def _is_compact(self, width: int) -> bool:
+        if width >= COMPACT_BELOW:
+            return False
+        area = getattr(self, "_cached_work", None)
+        # À 1280, la zone de travail décide. Une fenêtre qui tient déjà reste large.
+        if area and area[2] >= COMPACT_BELOW and width >= area[2] - 8:
+            return False
+        return True
+
     def _journal_width(self) -> int:
         width = self.get_width() or 1280
-        return JOURNAL_NARROW if width < COMPACT_BELOW else JOURNAL_WIDE
+        return JOURNAL_NARROW if self._is_compact(width) else JOURNAL_WIDE
 
     def _sync_journal_layout(self, width: int) -> None:
         if not self._built:
             return
-        journal_w = JOURNAL_NARROW if width < COMPACT_BELOW else JOURNAL_WIDE
+        journal_w = JOURNAL_NARROW if self._is_compact(width) else JOURNAL_WIDE
         self.paned.set_end_width(journal_w)
         self.journal_pane.set_size_request(journal_w, -1)
-        collapsed = (width < COMPACT_BELOW) or self._user_collapsed
+        collapsed = self._is_compact(width) or self._user_collapsed
         sidebar_w = SIDEBAR_RAIL if collapsed else SIDEBAR_OPEN
         fits = (width - sidebar_w - journal_w) >= THREAD_MIN
         show = self._journal_wanted and fits and not self._journal_hidden
@@ -244,13 +255,15 @@ class ChatWindow(Gtk.ApplicationWindow):
         self._user_collapsed = not self._user_collapsed
         width = self.get_width() or 1280
         self._compact = None
-        self._apply_breakpoint(width < COMPACT_BELOW)
+        self._apply_breakpoint(self._is_compact(width))
         self._sync_journal_layout(width)
 
     def _build_sidebar_open(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         box.add_css_class("chat-sidebar")
         box.set_size_request(SIDEBAR_OPEN, -1)
+        box.set_hexpand(False)
+        box.set_halign(Gtk.Align.START)
         top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         new_btn = Gtk.Button()
         new_btn.add_css_class("new-chat-btn")
@@ -268,6 +281,8 @@ class ChatWindow(Gtk.ApplicationWindow):
         box.append(top)
         self.search = Gtk.SearchEntry()
         self.search.set_placeholder_text("Rechercher")
+        self.search.set_hexpand(False)
+        self.search.set_width_chars(12)
         self.search.connect("search-changed", self._on_search)
         box.append(self.search)
         scroll = Gtk.ScrolledWindow()
@@ -290,7 +305,8 @@ class ChatWindow(Gtk.ApplicationWindow):
         profile_btn = Gtk.Button()
         profile_btn.add_css_class("sidebar-footer-btn")
         profile_btn.set_hexpand(True)
-        profile_btn.connect("clicked", self._on_settings)
+        profile_btn.connect("clicked", self._on_profile_clicked)
+        self.profile_btn = profile_btn
         profile_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         profile_row.append(icon_image("user-identity", 18))
         texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
@@ -394,6 +410,9 @@ class ChatWindow(Gtk.ApplicationWindow):
         box.set_valign(Gtk.Align.CENTER)
         logo = logo_picture(44, 18)
         logo.set_halign(Gtk.Align.CENTER)
+        logo.set_valign(Gtk.Align.CENTER)
+        logo.set_hexpand(False)
+        logo.set_vexpand(False)
         box.append(logo)
         title = Gtk.Label(label="Agentic Chat")
         title.add_css_class("empty-title")
@@ -456,6 +475,9 @@ class ChatWindow(Gtk.ApplicationWindow):
         scroll.set_propagate_natural_height(True)
         scroll.set_max_content_height(176)
         scroll.set_min_content_height(28)
+        scroll.set_min_content_width(48)
+        scroll.set_propagate_natural_width(False)
+        overlay.set_hexpand(True)
         self.input = Gtk.TextView()
         self.input.add_css_class("composer-input")
         self.input.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
@@ -842,10 +864,13 @@ class ChatWindow(Gtk.ApplicationWindow):
                 bullet = Gtk.Label(label="•", xalign=0.5)
                 bullet.add_css_class("md-bullet")
                 bullet.set_size_request(20, -1)
+                bullet.set_valign(Gtk.Align.BASELINE)
                 content = Gtk.Label(label=line[2:], xalign=0)
                 content.add_css_class("md-li")
                 content.set_wrap(True)
                 content.set_hexpand(True)
+                content.set_valign(Gtk.Align.BASELINE)
+                item.set_baseline_position(Gtk.BaselinePosition.CENTER)
                 item.append(bullet)
                 item.append(content)
                 box.append(item)
@@ -948,7 +973,7 @@ class ChatWindow(Gtk.ApplicationWindow):
             "done": "Terminé",
         }
         raw = str(status or "")
-        return labels.get(raw, raw)
+        return labels.get(raw, "État inconnu")
 
     def _render_computer(self) -> None:
         status = self.conversations.computer or {}
@@ -1397,10 +1422,20 @@ class ChatWindow(Gtk.ApplicationWindow):
                 self.input.get_buffer().set_text(restored)
             self.show_error(error, getattr(self, "_send_error_code", ""))
             self._send_error_code = ""
-        elif not self.conversations.messages and not self._queued_waiting():
+        elif (
+            not error
+            and self._send_cid
+            and self._send_cid == (self.conversations.current_id or "")
+            and not self.conversations.messages
+            and not self._queued_waiting()
+        ):
             self.show_error("Le message n’a pas été enregistré. Réessayez.")
-        elif not error:
+        elif not error and getattr(self, "_keep_error_banner", False) and getattr(self, "_kept_banner", ""):
+            self.show_error(self._kept_banner)
+        elif not error and not getattr(self, "_keep_error_banner", False):
             self._clear_status()
+        self._keep_error_banner = False
+        self._kept_banner = ""
         # La file appartient à la conversation d'origine, même si une autre
         # conversation est affichée. La bannière reste jusqu'au départ.
         if self._queued_waiting() and not error:
@@ -1416,11 +1451,14 @@ class ChatWindow(Gtk.ApplicationWindow):
                 free = False
                 try:
                     status = self.conversations.client.status()
-                    # Une erreur ou un état inconnu ne libère jamais le slot.
-                    free = (
-                        status.get("local_slot_busy") is False
-                        and not status.get("local_slot_unknown")
-                    )
+                    busy = status.get("local_slot_busy")
+                    unknown = bool(status.get("local_slot_unknown"))
+                    # Sans modèle local suivi, l'arrêt est fini dès que la requête l'est.
+                    # Pour le modèle local, inconnu n'est jamais libre.
+                    if busy is None and not unknown:
+                        free = True
+                    else:
+                        free = busy is False and not unknown
                 except Exception:
                     free = False
                 if free:
@@ -1434,7 +1472,9 @@ class ChatWindow(Gtk.ApplicationWindow):
                     if self._queued_waiting():
                         warning = warning + " " + self._queue_banner()
                     ui_invoke(self.show_error, warning)
-                time.sleep(2.0 if elapsed >= 120 else 0.2)
+                # /metrics attend la fin de l'ubatch. Une sonde toutes les 2 s
+                # évite de couper la lecture pendant que llama travaille.
+                time.sleep(2.0)
             ui_invoke(self._finish_stop, token)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -1460,6 +1500,13 @@ class ChatWindow(Gtk.ApplicationWindow):
         text = queue.popleft()
         if self._queued_waiting():
             self._show_queue_banner()
+        visible = self.error_banner.get_visible()
+        previous = self.error_banner.get_text()
+        queue_text = "file d’attente" in (previous or "")
+        self._keep_error_banner = bool(
+            visible and previous and previous != "Génération…" and not queue_text
+        )
+        self._kept_banner = previous if self._keep_error_banner else ""
         self._begin_send(text, clear_input=False, conversation_id=cid)
         return False
 
@@ -1483,6 +1530,8 @@ class ChatWindow(Gtk.ApplicationWindow):
         from .trace import trace
 
         trace("premier frame-clock after-paint")
+        if not self._loaded:
+            ui_invoke(self.refresh_all)
         if not self._centered:
             self._centered = True
             ui_invoke(self._center_on_workarea)
@@ -1515,13 +1564,20 @@ class ChatWindow(Gtk.ApplicationWindow):
         ui_invoke(self._center_on_workarea)
 
     def _fit_to_workarea(self) -> None:
-        area = self._screen_area()
+        area = self._work_area() or self._screen_area()
+        if area is not None:
+            self._cached_work = area
         if area is None:
             return
         _x, _y, width, height = area
         # La fenêtre doit tenir dans la zone de travail, même sous 640×480.
-        max_w = max(320, width - 16)
-        max_h = max(240, height - 16)
+        # Une fenêtre qui tient déjà n'est pas rabotée de 16 px.
+        cur_w = self.get_width() or 1280
+        cur_h = self.get_height() or 800
+        if cur_w <= width and cur_h <= height:
+            return
+        max_w = max(320, width)
+        max_h = max(240, height)
         self.set_size_request(min(640, max_w), min(480, max_h))
         cur_w = self.get_width() or 1100
         cur_h = self.get_height() or 720
@@ -1880,6 +1936,10 @@ class ChatWindow(Gtk.ApplicationWindow):
                 item.rmdir()
             except OSError:
                 pass
+
+    def _on_profile_clicked(self, button: Gtk.Button) -> None:
+        button.add_css_class("selected")
+        self._on_settings()
 
     def _on_settings(self, *_args: object) -> None:
         win = SettingsWindow(self, self.settings)

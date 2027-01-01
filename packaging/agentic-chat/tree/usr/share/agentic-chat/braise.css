@@ -135,6 +135,11 @@ button.sidebar-footer-btn {
 }
 
 button.sidebar-footer-btn:hover { background-color: #2A2A33; }
+button.sidebar-footer-btn:active,
+button.sidebar-footer-btn.selected {
+  background-color: #2A2A33;
+  border-color: #FF2A35;
+}
 
 .profile-name { font-size: 13px; font-weight: 600; color: #ECECF1; }
 .profile-meta { font-size: 11px; color: #9A9AA3; }
@@ -362,9 +367,9 @@ button.popover-item:hover { background-color: #2A2A33; }
 .journal-entry-title { color: #ECECF1; font-size: 13px; font-weight: 500; }
 .journal-entry-detail, .journal-time { color: #9A9AA3; font-size: 12px; }
 .journal-time { font-size: 11px; }
-.status-badge-ok { color: #3FB950; font-size: 11px; font-weight: 600; }
-.status-badge-running { color: #ECECF1; font-size: 11px; font-weight: 600; }
-.status-badge-warn { color: #E3B341; font-size: 11px; font-weight: 600; }
+.status-badge-ok { color: @status_ok; font-size: 11px; font-weight: 600; }
+.status-badge-running { color: @braise_fg; font-size: 11px; font-weight: 600; }
+.status-badge-warn { color: @status_warn; font-size: 11px; font-weight: 600; }
 .status-badge-muted { color: #9A9AA3; font-size: 11px; }
 
 paned.journal-paned > separator {

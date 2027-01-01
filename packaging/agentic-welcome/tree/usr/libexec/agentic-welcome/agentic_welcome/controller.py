@@ -200,7 +200,8 @@ class WelcomeController:
         self.secret_present = bool(result.get("present"))
         if self.secret_present:
             self._saved_providers.add(self.provider)
-        self.status = f"Clé enregistrée pour {self.provider_label()}."
+        notice = str(result.get("notice") or "")
+        self.status = notice or f"Clé enregistrée pour {self.provider_label()}."
         return result
 
     def test_connection(self, key: str = "") -> dict[str, Any]:

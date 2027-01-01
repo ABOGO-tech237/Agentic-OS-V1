@@ -363,7 +363,10 @@ def local_slot_busy(base_url: str = "http://127.0.0.1:8088/v1") -> bool | None:
     headers["Authorization"] = f"Bearer {key}"
     request = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(request, timeout=1.5) as response:
+        # /metrics ne répond qu'à la fin de l'ubatch. Sous TCG, un ubatch
+        # de 64 peut durer plusieurs secondes. Couper à 1,5 s fermait la
+        # sonde pendant que le slot travaillait encore.
+        with urllib.request.urlopen(request, timeout=8.0) as response:
             raw = response.read().decode("utf-8", errors="replace")
     except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ValueError):
         return None

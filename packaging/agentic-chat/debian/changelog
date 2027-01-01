@@ -1,3 +1,14 @@
+agentic-chat (2.4.21) resolute; urgency=medium
+
+  * L'arrêt se termine dès que la requête est finie quand aucun
+    modèle local n'est suivi. La barre de titre n'est plus doublée.
+    La barre latérale reste à 260 px, et 1280×800 garde la
+    disposition large. Le premier rendu n'attend plus l'historique.
+    Un message en file dans une autre conversation n'affiche plus
+    « non enregistré ». Le paquet dépend d'agentic-core (>= 2.3.20).
+
+ -- Agentic OS <agentic-os@localhost>  Fri, 01 Jan 2027 18:30:00 +0000
+
 agentic-chat (2.4.20) resolute; urgency=medium
 
   * La fenêtre reprend la mise en page de conversation, en GTK4

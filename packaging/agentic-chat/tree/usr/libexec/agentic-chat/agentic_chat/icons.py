@@ -50,10 +50,16 @@ def logo_picture(width: int, height: int) -> Gtk.Widget:
     if path is None:
         fallback = Gtk.Label(label="∞")
         fallback.set_size_request(width, height)
+        fallback.set_halign(Gtk.Align.CENTER)
+        fallback.set_valign(Gtk.Align.CENTER)
         return fallback
     picture = Gtk.Picture.new_for_filename(str(path))
     picture.set_can_shrink(True)
     picture.set_content_fit(Gtk.ContentFit.CONTAIN)
     picture.set_size_request(width, height)
+    picture.set_halign(Gtk.Align.CENTER)
+    picture.set_valign(Gtk.Align.CENTER)
+    picture.set_hexpand(False)
+    picture.set_vexpand(False)
     picture.set_can_target(False)
     return picture

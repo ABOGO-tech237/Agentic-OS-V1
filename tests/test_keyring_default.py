@@ -102,7 +102,11 @@ def main() -> int:
         )
         return int(done.returncode)
 
-    import secretstorage
+    try:
+        import secretstorage
+    except ImportError:
+        print("SKIP secretstorage absent")
+        return 0
     from agentic_os.secrets import LibsecretStore
 
     tmp = tempfile.TemporaryDirectory()

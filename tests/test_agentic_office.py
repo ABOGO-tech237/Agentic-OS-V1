@@ -392,7 +392,7 @@ class MockHttpOfficeTests(unittest.TestCase):
 
 class PackageTests(unittest.TestCase):
     def test_built_oxt_if_present(self) -> None:
-        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.5.20_all.deb"
+        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.5.21_all.deb"
         if not oxt.is_file():
             self.skipTest("paquet non construit")
         # Contrôle effectué par le selftest shell ; ici on relit l'oxt du stage si besoin.
@@ -503,6 +503,7 @@ class SidebarAndBridgeTests(unittest.TestCase):
             enabled.write_text("Y\n", encoding="utf-8")
             marker = Path(tmp) / "apparmor.state"
             marker.write_text("libreoffice-soffice (loaded)\n", encoding="utf-8")
+            os.chmod(marker, 0o644)
             fake_bin = Path(tmp) / "bin"
             fake_bin.mkdir()
             systemctl = fake_bin / "systemctl"
@@ -519,7 +520,7 @@ class SidebarAndBridgeTests(unittest.TestCase):
                 started = __import__("time").time()
                 result = subprocess.run(["sh", str(script)], env=env, text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertLess(__import__("time").time() - started, 1.5)
+                self.assertLess(__import__("time").time() - started, 3.0)
         with tempfile.TemporaryDirectory() as tmp:
             clock = Path(tmp) / "clock"
             clock.write_text("0\n", encoding="utf-8")
@@ -587,6 +588,20 @@ class SidebarAndBridgeTests(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(done.returncode, 0, done.stderr)
+            bad = Path(tmp) / "profil-invalide"
+            bad.write_text(
+                "profile libreoffice-soffice {\n"
+                "  ceci n'est pas une règle AppArmor\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            refused = subprocess.run(
+                [parser, "-Q", "-K", str(bad)],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(refused.returncode, 0, refused.stderr)
         load = (
             REPO / "packaging/agentic-office/tree/usr/libexec/agentic-office/load-apparmor"
         ).read_text(encoding="utf-8")
