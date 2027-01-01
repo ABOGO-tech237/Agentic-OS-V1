@@ -90,7 +90,8 @@ else
   sudo -n rmdir "$statedir"
 fi
 # require-apparmor ne lit que le marqueur, même sans droit sur profiles.
-statedir=$(mktemp -d)
+# PrivateTmp masque /tmp : le marqueur doit rester visible dans le service.
+statedir=$(mktemp -d /var/tmp/agentic-state.XXXXXX)
 chmod 0755 "$statedir"
 state=$statedir/apparmor.state
 profiles=$(mktemp)
@@ -165,7 +166,8 @@ fi
 rm -rf "$nobody_dir"
 # Pour un service utilisateur, systemd doit créer un userns (équivalent à PrivateUsers) pour monter le /tmp privé : c'est là que root apparaît en 65534.
 # systemd.exec(5), PrivateTmp= : pour un service utilisateur, PrivateUsers= est activé implicitement.
-userns_dir=$(mktemp -d)
+# Hors de /tmp : PrivateTmp rend le script introuvable dans le service.
+userns_dir=$(mktemp -d /var/tmp/agentic-userns.XXXXXX)
 chmod 0755 "$userns_dir"
 cp "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/require-apparmor" \
   "$userns_dir/require-apparmor"
