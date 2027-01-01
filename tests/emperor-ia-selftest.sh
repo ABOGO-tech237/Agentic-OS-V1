@@ -90,7 +90,17 @@ else
   sudo -n rmdir "$statedir"
 fi
 # require-apparmor ne lit que le marqueur, même sans droit sur profiles.
-statedir=$(mktemp -d)
+# PrivateTmp masque /tmp et /var/tmp dans l'unité systemd-run.
+selftest_tmp="${RUNNER_TEMP:-$HOME}"
+mkdir -p "$selftest_tmp"
+# $HOME est souvent en 0750. Le test nobody doit pouvoir traverser ce parent.
+if [[ "$selftest_tmp" == "$HOME" ]] && sudo -n -u nobody true 2>/dev/null \
+  && ! sudo -n -u nobody test -x "$HOME"; then
+  selftest_home_mode=$(stat -c '%a' "$HOME")
+  chmod o+x "$HOME"
+  trap 'chmod "$selftest_home_mode" "$HOME"' EXIT
+fi
+statedir=$(mktemp -d "$selftest_tmp/emperor-ia-selftest.XXXXXX")
 chmod 0755 "$statedir"
 state=$statedir/apparmor.state
 profiles=$(mktemp)
@@ -165,7 +175,7 @@ fi
 rm -rf "$nobody_dir"
 # Pour un service utilisateur, systemd doit créer un userns (équivalent à PrivateUsers) pour monter le /tmp privé : c'est là que root apparaît en 65534.
 # systemd.exec(5), PrivateTmp= : pour un service utilisateur, PrivateUsers= est activé implicitement.
-userns_dir=$(mktemp -d)
+userns_dir=$(mktemp -d "$selftest_tmp/emperor-ia-selftest.XXXXXX")
 chmod 0755 "$userns_dir"
 cp "$ROOT/packaging/emperor-ia/tree/usr/libexec/emperor-ia/require-apparmor" \
   "$userns_dir/require-apparmor"
@@ -216,6 +226,7 @@ skip_userns() {
     exit 1
   fi
 }
+echo "AGENTIC_EXPECT_USERNS=${AGENTIC_EXPECT_USERNS:-}"
 # Vérifier d'abord que l'espace de noms utilisateur fonctionne.
 if command -v systemd-run >/dev/null 2>&1; then
   set +e
@@ -251,16 +262,16 @@ if [[ "$userns_ready" -eq 0 ]]; then
 else
 echo "uid_map lu : $userns_map"
 if command -v systemd-run >/dev/null 2>&1 && systemd-run --user --wait --collect --pipe -p PrivateTmp=yes cat /proc/self/uid_map >/dev/null 2>&1; then
-  # Même unité que require-apparmor. --pipe, et fichier hors de /tmp
-  # parce que PrivateTmp masque /tmp.
-  userns_mapfile=$(mktemp /var/tmp/agentic-uid-map.XXXXXX)
+  # Même unité que require-apparmor. --pipe, et fichiers hors de /tmp
+  # et de /var/tmp, que PrivateTmp masque.
+  userns_mapfile=$(mktemp "$selftest_tmp/emperor-ia-selftest.XXXXXX")
   chmod 0644 "$userns_mapfile"
   set +e
   systemd-run --user --wait --collect --pipe -p PrivateTmp=yes \
     --setenv=AGENTIC_APPARMOR_STATE="$state" \
     --setenv=AGENTIC_APPARMOR_CHECK="$userns_dir/check-apparmor-state" \
     --setenv=AGENTIC_APPARMOR_WAIT_SEC=2 \
-    /bin/sh -c '/bin/sh "$1"; rc=$?; cat /proc/self/uid_map > "$2"; exit "$rc"' \
+    /bin/sh -c 'test -x "$1" || { echo "require-apparmor invisible dans l unité : $1" >&2; exit 1; }; /bin/sh "$1"; rc=$?; cat /proc/self/uid_map > "$2"; exit "$rc"' \
     sh "$userns_dir/require-apparmor" "$userns_mapfile"
   userns_rc=$?
   set -e

@@ -282,10 +282,10 @@ ln -sfn /etc/systemd/system/agentic-os-autostart-journal.service \
 log "couche Emperor, paquets et durcissement"
 bash "$SCRIPT_DIR/chroot-customize.sh" "$ROOTFS" "$WORK/debs"
 bash "$SCRIPT_DIR/install-lotc.sh" "$ROOTFS" "$WORK/debs-ia/emperor-ia_0.3.10_all.deb"
-bash "$SCRIPT_DIR/install-v21.sh" "$ROOTFS" "$WORK/debs-v21/agentic-core_2.3.21_all.deb"
-bash "$SCRIPT_DIR/install-v22.sh" "$ROOTFS" "$WORK/debs-v22/agentic-chat_2.4.22_all.deb"
+bash "$SCRIPT_DIR/install-v21.sh" "$ROOTFS" "$WORK/debs-v21/agentic-core_2.3.22_all.deb"
+bash "$SCRIPT_DIR/install-v22.sh" "$ROOTFS" "$WORK/debs-v22/agentic-chat_2.4.23_all.deb"
 bash "$SCRIPT_DIR/install-v24.sh" "$ROOTFS" "$WORK/debs-v24/agentic-office_2.5.22_all.deb"
-bash "$SCRIPT_DIR/install-v25.sh" "$ROOTFS" "$WORK/debs-v25/agentic-welcome_2.6.16_all.deb"
+bash "$SCRIPT_DIR/install-v25.sh" "$ROOTFS" "$WORK/debs-v25/agentic-welcome_2.6.17_all.deb"
 if [[ "$RELEASE_MODELS" == "1" ]]; then
   export AGENTIC_RELEASE_MODEL_CACHE=1
 fi
@@ -490,6 +490,7 @@ verify_pkg python3-uno
 verify_pkg fonts-crosextra-carlito
 verify_pkg fonts-crosextra-caladea
 verify_pkg fonts-liberation
+verify_pkg fonts-inter
 snap_status=$(dpkg-query --admindir="$VROOT/merged/var/lib/dpkg" -W -f='${Status}' snapd 2>/dev/null || true)
 if [[ "$snap_status" == "install ok installed" || -e "$VROOT/merged/usr/bin/snap" || -d "$VROOT/merged/snap" ]]; then
   log "vérification : snapd encore visible (${snap_status:-fichier})"

@@ -126,6 +126,27 @@ button.new-chat-btn:hover {
   color: #ECECF1;
 }
 
+.conv-actions button,
+button.conv-action-btn {
+  background-color: #1C1C22;
+  background-image: none;
+  border: 1px solid #2A2A33;
+  box-shadow: none;
+  padding: 4px 8px;
+}
+
+.conv-actions button:hover,
+button.conv-action-btn:hover {
+  background-color: #2A2A33;
+  background-image: none;
+}
+
+searchentry,
+.chat-sidebar entry {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
 .sidebar-footer {
   border-top: 1px solid #2A2A33;
   padding-top: 10px;
@@ -166,7 +187,7 @@ button.sidebar-footer-btn.selected {
 
 .user-text { color: #ECECF1; font-size: 14px; }
 .assistant-row { padding: 4px 0; }
-.assistant-avatar { padding-top: 6px; }
+.assistant-avatar { padding-top: 4px; min-width: 32px; }
 .assistant-body, .md-p, .md-li { color: #ECECF1; font-size: 14px; }
 .md-h2 { color: #ECECF1; font-size: 17px; font-weight: 700; }
 .md-h3 { color: #ECECF1; font-size: 15px; font-weight: 600; }
@@ -194,6 +215,7 @@ button.sidebar-footer-btn.selected {
 
 button.code-copy-btn, button.msg-action-btn {
   background-color: transparent;
+  background-image: none;
   border: 1px solid transparent;
   border-radius: 6px;
   padding: 4px 8px;
@@ -211,20 +233,21 @@ button.code-copy-btn:hover, button.msg-action-btn:hover {
 .streaming-indicator { color: #9A9AA3; font-size: 12px; }
 
 .empty-state { padding: 32px 24px; }
-.empty-title { color: #ECECF1; font-size: 24px; font-weight: 600; margin-top: 16px; }
-.empty-subtitle { color: #9A9AA3; font-size: 14px; margin-bottom: 24px; }
+.empty-title { color: #ECECF1; font-size: 24px; font-weight: 600; margin: 0; }
+.empty-subtitle { color: #9A9AA3; font-size: 14px; margin: 0; }
 
 button.suggestion-chip {
   background-color: #1C1C22;
+  background-image: none;
   border: 1px solid #2A2A33;
   border-radius: 16px;
-  padding: 6px 14px;
+  padding: 6px 16px;
   min-height: 32px;
   color: #ECECF1;
   box-shadow: none;
 }
 
-button.suggestion-chip:hover { background-color: #2A2A33; }
+button.suggestion-chip:hover { background-color: #2A2A33; background-image: none; }
 .suggestion-title { color: #ECECF1; font-size: 13px; font-weight: 600; }
 
 .composer-outer { padding: 0 24px 12px 24px; background-color: #141418; }
@@ -290,10 +313,22 @@ button.send-btn {
 
 button.send-btn:hover { background-color: #FF4550; }
 
-button.send-btn:disabled {
+button.send-btn:focus,
+button.send-btn:focus-visible {
+  outline: 2px solid #9A9AA3;
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+button.send-btn:disabled,
+button.send-btn:disabled:focus,
+button.send-btn:disabled:focus-visible {
   background-color: #2A2A33;
+  background-image: none;
   color: #9A9AA3;
   opacity: 0.7;
+  outline: none;
+  box-shadow: none;
 }
 
 button.stop-btn, button.banner-stop-btn {
@@ -312,6 +347,7 @@ button.stop-btn {
 
 button.banner-stop-btn {
   background-color: #FF2A35;
+  background-image: none;
   color: #141418;
   border-radius: 8px;
   padding: 5px 12px;
@@ -320,9 +356,12 @@ button.banner-stop-btn {
   font-weight: 700;
 }
 
-button.stop-btn:hover, button.banner-stop-btn:hover { background-color: #FF4550; }
+button.stop-btn:hover, button.banner-stop-btn:hover {
+  background-color: #FF4550;
+  background-image: none;
+}
 
-.composer-disclaimer { color: #9A9AA3; font-size: 11px; margin-top: 6px; }
+.composer-disclaimer { color: #9A9AA3; font-size: 11px; margin-top: 6px; margin-bottom: 4px; }
 
 popover.plus-popover > contents {
   background-color: #1C1C22;

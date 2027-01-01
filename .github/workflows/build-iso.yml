@@ -145,7 +145,7 @@ jobs:
           echo "status=$(cat source-meta/emperor.status)" >> "$GITHUB_OUTPUT"
 
       - name: Enregistrer la source Emperor dans le cache
-        if: steps.emperor-cache.outputs.cache-hit != 'true' && steps.emperor-fetch.outputs.status != 'cache-fallback'
+        if: steps.emperor-cache.outputs.cache-hit != 'true' && steps.emperor-fetch.outputs.status == 'miss'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: cache/emperor-source.zip

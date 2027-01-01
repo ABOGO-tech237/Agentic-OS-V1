@@ -127,7 +127,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
         self.page = "accueil"
         self.profile_buttons: dict[str, Gtk.Button] = {}
         self._testing = False
-        self.connect("map", self._center_on_primary)
+        self.connect("map", self._on_map_center)
         self.connect("realize", self._center_on_primary)
         self._center_tries = 0
         self._center_done = False
@@ -546,8 +546,14 @@ class WelcomeWindow(Adw.ApplicationWindow):
                 return
             self._set_status(exc.message, error=True)
 
+    def _on_map_center(self, *_args: object) -> None:
+        # Chaque affichage recentre la fenêtre dans la zone de travail.
+        self._center_done = False
+        self._center_tries = 0
+        self._center_on_primary()
+
     def _center_on_primary(self, *_args: object) -> None:
-        # Un seul centrage. Une modale ouverte reporte ce centrage une fois.
+        # Une modale ouverte reporte ce centrage une fois.
         if self._center_done:
             return
         if modal_dialog_open():
@@ -570,6 +576,11 @@ class WelcomeWindow(Adw.ApplicationWindow):
             if monitor is None:
                 return
             geo = monitor.get_geometry()
+            work = monitor.get_geometry()
+            try:
+                work = monitor.get_workarea()
+            except Exception:
+                work = geo
             surface = self.get_surface()
             if surface is None:
                 raise RuntimeError("surface indisponible")
@@ -582,7 +593,10 @@ class WelcomeWindow(Adw.ApplicationWindow):
                 xid = int(surface.get_xid())
                 width_hint = self.get_width() or 0
                 height_hint = self.get_height() or 0
-                geo_x, geo_y, geo_w, geo_h = int(geo.x), int(geo.y), int(geo.width), int(geo.height)
+                geo_x = int(getattr(work, "x", geo.x))
+                geo_y = int(getattr(work, "y", geo.y))
+                geo_w = int(getattr(work, "width", geo.width))
+                geo_h = int(getattr(work, "height", geo.height))
                 env = {**os.environ, "LC_ALL": "C", "LANGUAGE": ""}
                 self._center_busy = True
 
@@ -627,8 +641,8 @@ class WelcomeWindow(Adw.ApplicationWindow):
                                 left, right, top, bottom = nums
                         outer_w = width + left + right
                         outer_h = height + top + bottom
-                        x = int(geo_x + max(0, (geo_w - outer_w) // 2))
-                        y = int(geo_y + max(0, (geo_h - outer_h) // 2))
+                        x = max(0, int(geo_x + max(0, (geo_w - outer_w) // 2)))
+                        y = max(0, int(geo_y + max(0, (geo_h - outer_h) // 2)))
                         moved = subprocess.run(  # noqa: S603
                             ["xdotool", "windowmove", str(xid), str(x), str(y)],
                             stdout=subprocess.DEVNULL,

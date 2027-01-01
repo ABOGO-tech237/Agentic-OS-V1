@@ -17,6 +17,14 @@ emit() {
 HOLD_DIR=/run/agentic-os
 HOLD_FILE=$HOLD_DIR/hold-autostart
 
+trace_wait_apparmor() {
+  # Rien ne lance wait-apparmor avant les diagnostics. Une passe courte
+  # écrit la décision dans le journal, que l'on recopie ensuite.
+  if [[ -x /usr/libexec/agentic-office/wait-apparmor ]]; then
+    AGENTIC_APPARMOR_WAIT_SEC=2 /usr/libexec/agentic-office/wait-apparmor >/dev/null 2>&1 || true
+  fi
+}
+
 hold_autostart() {
   if [[ "${AGENTIC_EMIT_STDOUT:-}" == 1 ]]; then
     return 0
@@ -187,6 +195,7 @@ done
 if ! session_ready; then
   emit "AGENTIC_OS_CI_PROBE=skipped"
   emit "AGENTIC_OS_SESSION_DIAG_BEGIN"
+  trace_wait_apparmor
   emit "AGENTIC_OS_SESSION_DIAG journalctl -t wait-apparmor"
   timeout 5 journalctl -t wait-apparmor --no-pager -n 40 2>&1 | while IFS= read -r line; do
     emit "AGENTIC_OS_SESSION_DIAG $line"
@@ -310,6 +319,7 @@ emit "AGENTIC_OS_EMPEROR_IA_HEALTH_T60=${health}"
 # Comme session-marker : les diagnostics partent après toutes les sondes,
 # y compris quand emperor-ia est actif et que la santé vaut 200.
 emit "AGENTIC_OS_SESSION_DIAG_BEGIN"
+  trace_wait_apparmor
   emit "AGENTIC_OS_SESSION_DIAG journalctl -t wait-apparmor"
   timeout 5 journalctl -t wait-apparmor --no-pager -n 40 2>&1 | while IFS= read -r line; do
     emit "AGENTIC_OS_SESSION_DIAG $line"

@@ -95,21 +95,32 @@ class WelcomeController:
         import os
         from pathlib import Path
 
+        import json
+
         roots = []
         xdg = os.environ.get("XDG_CONFIG_HOME")
         roots.append(Path(xdg) / "agenticd" if xdg else Path.home() / ".config" / "agenticd")
-        needles = ("provider", "base_url", "agentic-secret")
         for root in roots:
-            for name in ("config.toml", "key-bindings.json"):
-                path = root / name
-                try:
-                    if path.is_symlink() or not path.is_file():
-                        continue
-                    text = path.read_text(encoding="utf-8")
-                except OSError:
+            bindings = root / "key-bindings.json"
+            try:
+                if not bindings.is_symlink() and bindings.is_file():
+                    data = json.loads(bindings.read_text(encoding="utf-8"))
+                    if isinstance(data, dict) and any(
+                        isinstance(item, dict) and str(item.get("host") or "").strip()
+                        for item in data.values()
+                    ):
+                        return True
+            except (OSError, json.JSONDecodeError):
+                pass
+            config = root / "config.toml"
+            try:
+                if config.is_symlink() or not config.is_file():
                     continue
-                if any(needle in text for needle in needles):
-                    return True
+                text = config.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            if "agentic-secret" in text:
+                return True
         return False
 
     def provider_label(self) -> str:

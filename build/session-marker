@@ -66,6 +66,10 @@ session_visible() {
 # les erreurs de session, les unités en échec et le service AppArmor.
 dump_session_diag() {
   emit "AGENTIC_OS_SESSION_DIAG_BEGIN"
+  # Une passe courte écrit la décision avant la copie du journal.
+  if [ -x /usr/libexec/agentic-office/wait-apparmor ]; then
+    AGENTIC_APPARMOR_WAIT_SEC=2 /usr/libexec/agentic-office/wait-apparmor >/dev/null 2>&1 || true
+  fi
   emit "AGENTIC_OS_SESSION_DIAG journalctl -t wait-apparmor"
   timeout 5 journalctl -t wait-apparmor --no-pager -n 40 2>&1 | while IFS= read -r line; do
     emit "AGENTIC_OS_SESSION_DIAG $line"

@@ -1,3 +1,14 @@
+agentic-core (2.3.22) resolute; urgency=medium
+
+  * La session live ne se déduit plus des montages. Seuls la ligne
+    de commande Casper et /run/casper-md5check.json appartenant à
+    root sont retenus. set_key et delete_key rendent 503 si le
+    trousseau ne répond pas en 8 s. Un lien à la place de la base
+    SQLite fait replier le démon en mémoire. Le dernier état
+    /metrics reste valable pendant la sonde suivante.
+
+ -- Agentic OS <agentic-os@localhost>  Fri, 01 Jan 2027 19:55:00 +0000
+
 agentic-core (2.3.21) resolute; urgency=medium
 
   * La session live se reconnaît aussi à BOOT_IMAGE=/casper et à

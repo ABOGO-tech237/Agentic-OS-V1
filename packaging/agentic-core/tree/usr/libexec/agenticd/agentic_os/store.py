@@ -88,19 +88,23 @@ class Store:
         self.path = path
         self.dedup_ok = True
         path.parent.mkdir(parents=True, exist_ok=True)
-        if path.parent.is_symlink() or path.is_symlink():
-            raise AgenticError("La base SQLite ne doit pas être un lien symbolique.", code="base")
-        os.chmod(path.parent, 0o700)
         # Une seule connexion est partagée par le worker, HTTP et Computer Use.
         self._lock = threading.RLock()
         try:
+            self._reject_symlink(path.parent)
+            if path.exists() or path.is_symlink():
+                self._reject_symlink(path)
+            else:
+                fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+                os.close(fd)
+            os.chmod(path.parent, 0o700)
             self._conn = sqlite3.connect(str(path), check_same_thread=False, timeout=2.0)
             self._conn.row_factory = sqlite3.Row
             self._conn.execute("PRAGMA foreign_keys = ON")
             self._conn.executescript(SCHEMA)
             self._conn.commit()
             self._protect_files()
-        except (sqlite3.Error, OSError) as exc:
+        except (sqlite3.Error, OSError, AgenticError) as exc:
             print(f"agenticd: base SQLite inutilisable ({exc})", file=sys.stderr)
             self.dedup_ok = False
             self._conn = sqlite3.connect(":memory:", check_same_thread=False)
@@ -108,12 +112,21 @@ class Store:
             self._conn.executescript(SCHEMA)
             self._conn.commit()
 
+    def _reject_symlink(self, path: Path) -> None:
+        """Ouvre sans suivre le lien. Un lien fait échouer l'ouverture."""
+        flags = os.O_RDONLY | os.O_NOFOLLOW
+        if path.is_dir() and not path.is_symlink():
+            flags |= os.O_DIRECTORY
+        fd = os.open(path, flags)
+        os.close(fd)
+
     def _protect_files(self) -> None:
         for suffix in ("", "-wal", "-shm", "-journal"):
             candidate = Path(str(self.path) + suffix)
             if candidate.is_symlink():
                 raise AgenticError("La base SQLite ne doit pas être un lien symbolique.", code="base")
             if candidate.is_file():
+                self._reject_symlink(candidate)
                 os.chmod(candidate, 0o600)
 
     @_synchronized

@@ -351,7 +351,10 @@ _METRICS_LOCK = threading.Lock()
 _METRICS_INFLIGHT = False
 _METRICS_RESULT: bool | None = None
 _METRICS_DONE = False
+_METRICS_KNOWN = False
 _METRICS_AT = 0.0
+# Le Chat relit toutes les 2 s. Le cache reste valable plus longtemps.
+_METRICS_TTL = 6.0
 
 
 def local_slot_busy(base_url: str = "http://127.0.0.1:8088/v1") -> bool | None:
@@ -380,18 +383,20 @@ def local_slot_busy(base_url: str = "http://127.0.0.1:8088/v1") -> bool | None:
         return None
     headers["Authorization"] = f"Bearer {key}"
     request = urllib.request.Request(url, headers=headers)
-    global _METRICS_INFLIGHT, _METRICS_RESULT, _METRICS_DONE, _METRICS_AT
+    global _METRICS_INFLIGHT, _METRICS_RESULT, _METRICS_DONE, _METRICS_KNOWN, _METRICS_AT
     with _METRICS_LOCK:
         if _METRICS_INFLIGHT:
             # Une sonde est déjà en cours. On ne la relance pas et on ne l'annule pas.
-            return _METRICS_RESULT if _METRICS_DONE else None
-        if _METRICS_DONE and (time.monotonic() - _METRICS_AT) < 2.0:
+            # Le dernier résultat connu reste valable pendant cette sonde.
+            return _METRICS_RESULT if _METRICS_KNOWN else None
+        if _METRICS_KNOWN and (time.monotonic() - _METRICS_AT) < _METRICS_TTL:
             return _METRICS_RESULT
         _METRICS_INFLIGHT = True
         _METRICS_DONE = False
+        known = _METRICS_RESULT if _METRICS_KNOWN else None
 
     def probe() -> None:
-        global _METRICS_INFLIGHT, _METRICS_RESULT, _METRICS_DONE, _METRICS_AT
+        global _METRICS_INFLIGHT, _METRICS_RESULT, _METRICS_DONE, _METRICS_KNOWN, _METRICS_AT
         parsed_busy: bool | None = None
         try:
             # /metrics attend la fin de l'ubatch. Le délai est long pour ne pas
@@ -404,11 +409,12 @@ def local_slot_busy(base_url: str = "http://127.0.0.1:8088/v1") -> bool | None:
         with _METRICS_LOCK:
             _METRICS_RESULT = parsed_busy
             _METRICS_DONE = True
+            _METRICS_KNOWN = True
             _METRICS_INFLIGHT = False
             _METRICS_AT = time.monotonic()
 
     threading.Thread(target=probe, name="agenticd-metrics", daemon=True).start()
-    return None
+    return known
 
 
 def _parse_metrics(raw: str) -> bool | None:

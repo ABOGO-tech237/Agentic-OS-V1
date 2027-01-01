@@ -169,6 +169,24 @@ class ControllerTests(unittest.TestCase):
         self.env.__exit__(None, None, None)
         self.tmp.cleanup()
 
+    def test_key_hint_ignores_provider_alone(self) -> None:
+        root = Path(self.tmp.name) / "config" / "agenticd"
+        root.mkdir(parents=True)
+        (root / "config.toml").write_text('provider = "openai"\nbase_url = "https://api.openai.com/v1"\n', encoding="utf-8")
+        self.ctl.refresh_secret()
+        self.assertNotIn("Retrouver", self.ctl.status)
+        (root / "key-bindings.json").write_text(
+            '{"openai": {"host": "api.openai.com", "port": 443, "scheme": "https"}}\n',
+            encoding="utf-8",
+        )
+        self.ctl.refresh_secret()
+        self.assertIn("Retrouver", self.ctl.status)
+        (root / "key-bindings.json").unlink()
+        (root / "config.toml").write_text("# enregistré avec agentic-secret\n", encoding="utf-8")
+        self.ctl.status = ""
+        self.ctl.refresh_secret()
+        self.assertIn("Retrouver", self.ctl.status)
+
     def test_profile_switch_and_marker(self) -> None:
         self.assertTrue(should_autostart())
         self.ctl.choose_profile("local")

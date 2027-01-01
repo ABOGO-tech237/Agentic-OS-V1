@@ -743,6 +743,9 @@ class DaemonTests(unittest.TestCase):
         self.assertTrue(verified["verified"])
         self.assertNotIn(SECRET, json.dumps(verified))
 
+        # Le fournisseur pointe vers un port fermé : l'échec ne dépend
+        # ni du réseau extérieur ni d'un délai DNS.
+        self.app.config["providers"]["openai"]["base_url"] = "http://127.0.0.1:9/v1"
         status, queued = unix_request(
             self.sock,
             "POST",
@@ -752,13 +755,16 @@ class DaemonTests(unittest.TestCase):
         self.assertEqual(status, 201)
         tid = queued["task"]["id"]
         done = None
-        for _ in range(40):
+        last = None
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
             _st, task = unix_request(self.sock, "GET", f"/v1/tasks/{tid}")
-            if task["task"]["status"] in {"done", "error"}:
-                done = task["task"]
+            last = task["task"]
+            if last["status"] in {"done", "error"}:
+                done = last
                 break
             time.sleep(0.05)
-        self.assertIsNotNone(done)
+        self.assertIsNotNone(done, last)
         self.assertEqual(done["status"], "error")
         self.assertNotIn(SECRET, json.dumps(done))
 
@@ -1599,6 +1605,7 @@ class ProviderHostGuardTests(unittest.TestCase):
                 import agentic_os.adapters as adapters
 
                 adapters._METRICS_DONE = False
+                adapters._METRICS_KNOWN = False
                 adapters._METRICS_AT = 0.0
                 local_slot_busy(base)
                 deadline = time.monotonic() + 2
@@ -1621,6 +1628,13 @@ class ProviderHostGuardTests(unittest.TestCase):
             self.assertEqual(state["auth"], "Bearer metric-key")
             state["processing"] = 0
             self.assertFalse(wait_probe())
+            # Relecture toutes les 2 s, sans vider le cache : un résultat
+            # déjà connu ne doit plus redevenir None.
+            for _ in range(3):
+                time.sleep(2.0)
+                again = local_slot_busy(base)
+                self.assertIsNotNone(again)
+                self.assertFalse(again)
 
             tmp = tempfile.TemporaryDirectory()
             root = Path(tmp.name)
@@ -1644,6 +1658,7 @@ class ProviderHostGuardTests(unittest.TestCase):
 
             adapters.local_slot_busy = counted  # type: ignore[method-assign]
             adapters._METRICS_DONE = False
+            adapters._METRICS_KNOWN = False
             adapters._METRICS_AT = 0.0
             state["code"] = 501
             status = app.status()
@@ -1652,6 +1667,7 @@ class ProviderHostGuardTests(unittest.TestCase):
             self.assertEqual(probes["n"], 1)
             adapters.local_slot_busy = real_busy  # type: ignore[method-assign]
             adapters._METRICS_DONE = False
+            adapters._METRICS_KNOWN = False
             adapters._METRICS_AT = 0.0
             state["code"] = 200
             state["processing"] = 0
@@ -2017,7 +2033,7 @@ class KeyringAccessTests(unittest.TestCase):
         self.assertEqual(notice, LIVE_NOTICE)
 
     def test_live_session_detects_casper_cmdline_and_overlay(self) -> None:
-        from agentic_os.secrets import live_session, overlay_live_root
+        from agentic_os.secrets import live_session
 
         self.assertTrue(
             live_session(
@@ -2025,14 +2041,18 @@ class KeyringAccessTests(unittest.TestCase):
                 mounts="",
             )
         )
-        self.assertTrue(
-            overlay_live_root(
-                "/cow / overlay rw,lowerdir=/cow,upperdir=/cow/upper 0 0\n"
+        self.assertTrue(live_session(cmdline="boot=casper quiet", mounts=""))
+        # Un overlay falsifié, y compris avec la source /tmp/cow, ne suffit pas.
+        self.assertFalse(
+            live_session(
+                cmdline="BOOT_IMAGE=/vmlinuz root=/dev/sda1",
+                mounts="/tmp/cow / overlay rw,lowerdir=/tmp/cow,upperdir=/cow/upper 0 0\n",
             )
         )
-        self.assertTrue(
-            overlay_live_root(
-                "/dev/loop0 / squashfs ro 0 0\n"
+        self.assertFalse(
+            live_session(
+                cmdline="BOOT_IMAGE=/vmlinuz root=/dev/sda1",
+                mounts="/cow / overlay rw,lowerdir=/cow,upperdir=/cow/upper 0 0\n",
             )
         )
         self.assertFalse(
@@ -2057,8 +2077,11 @@ class KeyringAccessTests(unittest.TestCase):
         self.assertEqual(root.stat().st_mode & 0o777, 0o700)
         link = root / "lien.sqlite"
         link.symlink_to(db_file)
-        with self.assertRaises(AgenticError):
-            Store(link)
+        linked = Store(link)
+        self.assertFalse(linked.dedup_ok)
+        linked.create_conversation("lien")
+        linked.close()
+        self.assertTrue(link.is_symlink())
         store2 = Store(root / "ok.sqlite")
         self.assertEqual((root / "ok.sqlite").stat().st_mode & 0o777, 0o600)
         store2.close()

@@ -1,3 +1,18 @@
+agentic-chat (2.4.23) resolute; urgency=medium
+
+  * Le bouton de la barre latérale dit « Nouvelle discussion ».
+    Le popover + est décalé de 8 px. Le fil se recolle en bas
+    après l'allocation. L'avatar reste dans la colonne.
+    Le profil revient après un repli. Renommer et Supprimer
+    apparaissent au survol ou dans le menu de la ligne.
+    Le journal montre l'heure et l'état, dont « En attente ».
+    La taille initiale et restaurée reste dans la zone de travail,
+    hors dock. Les libellés ne rognent plus la première lettre.
+    L'écran vide garde un espacement régulier.
+    Le paquet dépend d'agentic-core (>= 2.3.22).
+
+ -- Agentic OS <agentic-os@localhost>  Fri, 01 Jan 2027 19:50:00 +0000
+
 agentic-chat (2.4.22) resolute; urgency=medium
 
   * La disposition large commence dès que la barre, le fil et le

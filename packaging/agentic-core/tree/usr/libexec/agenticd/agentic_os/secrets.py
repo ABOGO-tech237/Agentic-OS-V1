@@ -110,18 +110,52 @@ class LibsecretStore:
     def _attrs(self, provider: str) -> dict[str, str]:
         return {"xdg:schema": SCHEMA_NAME, "provider": provider}
 
+    def _bounded(self, action, message: str):
+        """Exécute l'appel D-Bus hors du fil appelant, sans garder le verrou."""
+        result: dict[str, Any] = {}
+
+        def run() -> None:
+            try:
+                result["value"] = action()
+            except Exception as exc:  # noqa: BLE001
+                result["error"] = exc
+
+        worker = threading.Thread(target=run, name="agenticd-secret", daemon=True)
+        worker.start()
+        worker.join(8.0)
+        if worker.is_alive():
+            raise AgenticError(message, code="coffre", status=503)
+        error = result.get("error")
+        if isinstance(error, AgenticError):
+            raise error
+        if error is not None:
+            raise AgenticError(
+                "Le trousseau par défaut est indisponible.",
+                code="coffre",
+                status=503,
+            ) from error
+        return result.get("value")
+
     def set_key(self, provider: str, secret: str) -> None:
         name = normalize_provider(provider)
         if not secret or not secret.strip():
             raise AgenticError("La clé API est vide.", code="cle")
-        with self._lock:
-            secretstorage, collection = self._ss()
-            collection.create_item(
-                f"Agentic OS — {name}",
-                self._attrs(name),
-                secret.strip(),
-                replace=True,
-            )
+        value = secret.strip()
+
+        def write() -> None:
+            with self._lock:
+                _secretstorage, collection = self._ss()
+                collection.create_item(
+                    f"Agentic OS — {name}",
+                    self._attrs(name),
+                    value,
+                    replace=True,
+                )
+
+        self._bounded(
+            write,
+            "Le trousseau ne répond pas. L'enregistrement n'attend pas le mot de passe du trousseau.",
+        )
 
     def get_key(self, provider: str) -> str | None:
         name = normalize_provider(provider)
@@ -144,7 +178,7 @@ class LibsecretStore:
                         else:
                             result["value"] = str(value)
                         return
-                    result["value"] = None
+                result["value"] = None
             except Exception as exc:  # noqa: BLE001
                 result["error"] = exc
 
@@ -171,13 +205,22 @@ class LibsecretStore:
 
     def delete_key(self, provider: str) -> bool:
         name = normalize_provider(provider)
-        with self._lock:
-            _secretstorage, collection = self._ss()
-            found = False
-            for item in collection.search_items(self._attrs(name)):
-                item.delete()
-                found = True
-            return found
+
+        def remove() -> bool:
+            with self._lock:
+                _secretstorage, collection = self._ss()
+                found = False
+                for item in collection.search_items(self._attrs(name)):
+                    item.delete()
+                    found = True
+                return found
+
+        return bool(
+            self._bounded(
+                remove,
+                "Le trousseau ne répond pas. La suppression n'attend pas le mot de passe du trousseau.",
+            )
+        )
 
     def has_key(self, provider: str) -> bool:
         return self.get_key(provider) is not None
@@ -228,12 +271,28 @@ INSTALLED_NO_LOGIN = (
 )
 
 
+def _root_owned_file(path: Path) -> bool:
+    """Vrai si le fichier existe, n'est pas un lien, et appartient à root."""
+    try:
+        if path.is_symlink() or not path.is_file():
+            return False
+        return path.stat().st_uid == 0
+    except OSError:
+        return False
+
+
 def live_session(
     cmdline: str | None = None,
     mounts: str | None = None,
 ) -> bool:
-    """Session live Casper : la clé ne survit pas à l'extinction."""
-    if Path("/run/casper-info").exists() or Path("/run/casper-md5check.json").exists():
+    """Session live Casper : la clé ne survit pas à l'extinction.
+
+    Les montages ne sont pas un signal : un overlay sur / se falsifie
+    dans un espace de noms utilisateur. Seuls la ligne de commande et
+    /run/casper-md5check.json, s'il appartient à root, sont retenus.
+    """
+    del mounts
+    if _root_owned_file(Path("/run/casper-md5check.json")):
         return True
     if cmdline is None:
         try:
@@ -241,29 +300,7 @@ def live_session(
         except OSError:
             cmdline = ""
     words = cmdline.split()
-    if "boot=casper" in words or any(word.startswith("BOOT_IMAGE=/casper/") for word in words):
-        return True
-    if mounts is None:
-        try:
-            mounts = Path("/proc/mounts").read_text(encoding="utf-8")
-        except OSError:
-            mounts = ""
-    return overlay_live_root(mounts)
-
-
-def overlay_live_root(mounts: str) -> bool:
-    """Vrai si la racine est un overlay dont le bas vient de /cow ou d'un squashfs."""
-    for line in mounts.splitlines():
-        parts = line.split()
-        if len(parts) < 4 or parts[1] != "/":
-            continue
-        source, fstype, opts = parts[0], parts[2], parts[3]
-        blob = f"{source} {opts}".lower()
-        if fstype == "overlay" and ("/cow" in blob or "squashfs" in blob):
-            return True
-        if fstype == "squashfs" or "/cow" in source or source.endswith(".squashfs") or "squashfs" in source:
-            return True
-    return False
+    return "boot=casper" in words or any(word.startswith("BOOT_IMAGE=/casper/") for word in words)
 
 
 def _collection_path(collection: object) -> str:

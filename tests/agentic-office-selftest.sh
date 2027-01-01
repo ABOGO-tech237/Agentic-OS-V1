@@ -4,6 +4,36 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 python3 "$ROOT/tests/test_agentic_office.py"
+python3 - "$ROOT" <<'PY'
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+root = Path(sys.argv[1])
+parser = "/usr/sbin/apparmor_parser"
+if Path(parser).is_file():
+    with tempfile.TemporaryDirectory() as tmp:
+        bad = Path(tmp) / "profil-invalide"
+        bad.write_text("profile libreoffice-soffice {\n  ceci n'est pas une règle AppArmor\n}\n", encoding="utf-8")
+        refused = subprocess.run([parser, "-Q", "-K", str(bad)], capture_output=True, text=True)
+        if refused.returncode == 0:
+            raise SystemExit("apparmor_parser -Q -K a accepté un profil invalide")
+        print("ok profil invalide refusé par apparmor_parser -Q -K")
+script = root / "packaging/agentic-office/tree/usr/libexec/agentic-office/wait-apparmor"
+with tempfile.TemporaryDirectory() as tmp:
+    enabled = Path(tmp) / "enabled"
+    enabled.write_text("N\n", encoding="utf-8")
+    env = dict(**{k: v for k, v in __import__("os").environ.items()})
+    env["AGENTIC_APPARMOR_ENABLED"] = str(enabled)
+    env["AGENTIC_APPARMOR_STATE"] = str(Path(tmp) / "absent")
+    env["AGENTIC_APPARMOR_WAIT_SEC"] = "2"
+    result = subprocess.run(["sh", str(script)], env=env, capture_output=True, text=True)
+    sys.stderr.write(result.stderr)
+    if "wait-apparmor decision=" not in result.stderr:
+        raise SystemExit("trace wait-apparmor absente")
+    print("ok trace wait-apparmor")
+PY
 python3 "$ROOT/tests/test_agentic_core.py"
 run_gui() {
   if command -v xvfb-run >/dev/null 2>&1; then

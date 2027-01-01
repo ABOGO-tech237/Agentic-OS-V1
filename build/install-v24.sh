@@ -37,6 +37,7 @@ apt-get install -y --no-install-recommends \
   fonts-crosextra-carlito \
   fonts-crosextra-caladea \
   fonts-liberation \
+  fonts-inter \
   hunspell-fr \
   hyphen-fr \
   locales

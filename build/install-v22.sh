@@ -41,7 +41,7 @@ if ! chroot "$ROOTFS" test -x /usr/bin/agentic-chat; then
 fi
 ver_out=$(chroot "$ROOTFS" /usr/bin/agentic-chat --version)
 printf '%s\n' "$ver_out"
-if [[ "$ver_out" != "agentic-chat 2.4.22" ]]; then
+if [[ "$ver_out" != "agentic-chat 2.4.23" ]]; then
   log "version agentic-chat inattendue : $ver_out"
   exit 1
 fi

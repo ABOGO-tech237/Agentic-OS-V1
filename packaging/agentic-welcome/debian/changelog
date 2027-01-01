@@ -1,3 +1,13 @@
+agentic-welcome (2.6.17) resolute; urgency=medium
+
+  * L'indice Retrouver ne s'affiche que pour une liaison de clé
+    ou une trace agentic-secret. La seule présence de provider
+    dans la configuration ne suffit plus. La fenêtre se recentre
+    dans la zone de travail à chaque affichage, sans coordonnée négative.
+    Le paquet dépend d'agentic-core (>= 2.3.22).
+
+ -- Agentic OS <agentic-os@localhost>  Fri, 01 Jan 2027 19:50:00 +0000
+
 agentic-welcome (2.6.16) resolute; urgency=medium
 
   * Si l'ancienne configuration mentionne une clé, l'accueil

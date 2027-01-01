@@ -1186,6 +1186,7 @@ class CaptureAndSendTests(unittest.TestCase):
         win.present()
         self.assertEqual(win.plus_popover.get_position(), Gtk.PositionType.TOP)
         self.assertTrue(win.plus_popover.get_has_arrow())
+        self.assertEqual(tuple(win.plus_popover.get_offset()), (0, -8))
         win.plus_btn.popup()
         self.assertTrue(win.composer_card.get_visible())
         self.assertTrue(win.send_btn.get_visible() or win.send_stop.get_visible())
@@ -1311,6 +1312,46 @@ class CaptureAndSendTests(unittest.TestCase):
         win._on_select(None, row)
         self._pump(win, lambda: win.conversations.current_id == first["id"])
         self.assertEqual(win.conversations.current_id, first["id"])
+        win.destroy()
+
+    def test_sidebar_label_journal_and_profile_survive_collapse(self) -> None:
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            from gi.repository import Gtk
+        except (ImportError, ValueError):
+            self.skipTest("GTK4 indisponible")
+        if not Gtk.init_check():
+            self.skipTest("affichage GTK indisponible")
+        win = self._chat_window("org.agentic.Chat.Series11")
+        self.assertEqual(win._journal_status("pending"), "En attente")
+        self.assertEqual(win._journal_status("Validation demandée"), "En attente")
+        win.conversations.actions = [
+            {"label": "Validation demandée", "status": "pending", "created": 1_800_000_000}
+        ]
+        win._render_journal()
+        entry = win.journal_box.get_first_child()
+        self.assertIsNotNone(entry)
+        texts = []
+        stack = [entry]
+        while stack:
+            widget = stack.pop()
+            if isinstance(widget, Gtk.Label):
+                texts.append(widget.get_text())
+            child = widget.get_first_child()
+            while child is not None:
+                stack.append(child)
+                child = child.get_next_sibling()
+        self.assertIn("En attente", texts)
+        self.assertNotIn("État inconnu", texts)
+        win._user_collapsed = True
+        win._compact = None
+        win._apply_breakpoint(False)
+        win._user_collapsed = False
+        win._compact = None
+        win._apply_breakpoint(False)
+        self.assertNotEqual(win.profile_name.get_text(), "Profil")
         win.destroy()
 
 
