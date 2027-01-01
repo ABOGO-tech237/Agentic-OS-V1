@@ -6,6 +6,8 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -317,8 +319,12 @@ def apparmor_confinement_ready() -> bool:
     return done.returncode == 0
 
 
-def local_server_started(base_url: str) -> bool:
-    """Vrai si le serveur local répond. Un refus de connexion veut dire arrêté."""
+def local_server_started(base_url: str) -> bool | None:
+    """Vrai si /health répond. None si la sonde échoue ou dépasse le délai.
+
+    Un refus de connexion reste un arrêt. Un délai ou une erreur réseau
+    ne prouve pas que le modèle est absent.
+    """
     import urllib.error
     import urllib.request
     from urllib.parse import urlparse
@@ -332,8 +338,20 @@ def local_server_started(base_url: str) -> bool:
             return int(getattr(response, "status", 200) or 200) < 500
     except urllib.error.HTTPError:
         return True
-    except (urllib.error.URLError, TimeoutError, OSError):
-        return False
+    except urllib.error.URLError as exc:
+        reason = getattr(exc, "reason", None)
+        if isinstance(reason, ConnectionRefusedError):
+            return False
+        return None
+    except (TimeoutError, OSError):
+        return None
+
+
+_METRICS_LOCK = threading.Lock()
+_METRICS_INFLIGHT = False
+_METRICS_RESULT: bool | None = None
+_METRICS_DONE = False
+_METRICS_AT = 0.0
 
 
 def local_slot_busy(base_url: str = "http://127.0.0.1:8088/v1") -> bool | None:
@@ -362,14 +380,38 @@ def local_slot_busy(base_url: str = "http://127.0.0.1:8088/v1") -> bool | None:
         return None
     headers["Authorization"] = f"Bearer {key}"
     request = urllib.request.Request(url, headers=headers)
-    try:
-        # /metrics ne répond qu'à la fin de l'ubatch. Sous TCG, un ubatch
-        # de 64 peut durer plusieurs secondes. Couper à 1,5 s fermait la
-        # sonde pendant que le slot travaillait encore.
-        with urllib.request.urlopen(request, timeout=8.0) as response:
-            raw = response.read().decode("utf-8", errors="replace")
-    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ValueError):
-        return None
+    global _METRICS_INFLIGHT, _METRICS_RESULT, _METRICS_DONE, _METRICS_AT
+    with _METRICS_LOCK:
+        if _METRICS_INFLIGHT:
+            # Une sonde est déjà en cours. On ne la relance pas et on ne l'annule pas.
+            return _METRICS_RESULT if _METRICS_DONE else None
+        if _METRICS_DONE and (time.monotonic() - _METRICS_AT) < 2.0:
+            return _METRICS_RESULT
+        _METRICS_INFLIGHT = True
+        _METRICS_DONE = False
+
+    def probe() -> None:
+        global _METRICS_INFLIGHT, _METRICS_RESULT, _METRICS_DONE, _METRICS_AT
+        parsed_busy: bool | None = None
+        try:
+            # /metrics attend la fin de l'ubatch. Le délai est long pour ne pas
+            # annuler la tâche METRICS de llama-server.
+            with urllib.request.urlopen(request, timeout=90.0) as response:
+                raw = response.read().decode("utf-8", errors="replace")
+            parsed_busy = _parse_metrics(raw)
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ValueError):
+            parsed_busy = None
+        with _METRICS_LOCK:
+            _METRICS_RESULT = parsed_busy
+            _METRICS_DONE = True
+            _METRICS_INFLIGHT = False
+            _METRICS_AT = time.monotonic()
+
+    threading.Thread(target=probe, name="agenticd-metrics", daemon=True).start()
+    return None
+
+
+def _parse_metrics(raw: str) -> bool | None:
     processing = None
     deferred = None
     for line in raw.splitlines():
@@ -399,7 +441,7 @@ def require_local_server(base_url: str) -> None:
             code="local",
             status=503,
         )
-    if not local_server_started(base_url):
+    if local_server_started(base_url) is not True:
         raise AgenticError(
             "Le modèle local n'est pas démarré.",
             code="local",

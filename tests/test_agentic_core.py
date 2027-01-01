@@ -1595,16 +1595,32 @@ class ProviderHostGuardTests(unittest.TestCase):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         base = f"http://127.0.0.1:{server.server_address[1]}/v1"
         try:
+            def wait_probe() -> bool | None:
+                import agentic_os.adapters as adapters
+
+                adapters._METRICS_DONE = False
+                adapters._METRICS_AT = 0.0
+                local_slot_busy(base)
+                deadline = time.monotonic() + 2
+                while time.monotonic() < deadline:
+                    import agentic_os.adapters as adapters
+
+                    if not adapters._METRICS_INFLIGHT and adapters._METRICS_DONE:
+                        break
+                    time.sleep(0.02)
+                time.sleep(0.05)
+                return local_slot_busy(base)
+
             state["code"] = 501
-            self.assertIsNone(local_slot_busy(base))
+            self.assertIsNone(wait_probe())
             state["code"] = 401
-            self.assertIsNone(local_slot_busy(base))
+            self.assertIsNone(wait_probe())
             state["code"] = 200
             state["processing"] = 1
-            self.assertTrue(local_slot_busy(base))
+            self.assertTrue(wait_probe())
             self.assertEqual(state["auth"], "Bearer metric-key")
             state["processing"] = 0
-            self.assertFalse(local_slot_busy(base))
+            self.assertFalse(wait_probe())
 
             tmp = tempfile.TemporaryDirectory()
             root = Path(tmp.name)
@@ -1617,13 +1633,33 @@ class ProviderHostGuardTests(unittest.TestCase):
                 secrets_store=MemorySecretStore(),
                 profiles=ProfileManager(db, MemoryServiceController(True), "local"),
             )
+            probes = {"n": 0}
+            real_busy = local_slot_busy
+
+            def counted(base_url: str = base):
+                probes["n"] += 1
+                return real_busy(base_url)
+
+            import agentic_os.adapters as adapters
+
+            adapters.local_slot_busy = counted  # type: ignore[method-assign]
+            adapters._METRICS_DONE = False
+            adapters._METRICS_AT = 0.0
             state["code"] = 501
             status = app.status()
             self.assertTrue(status["local_slot_busy"])
             self.assertTrue(status["local_slot_unknown"])
+            self.assertEqual(probes["n"], 1)
+            adapters.local_slot_busy = real_busy  # type: ignore[method-assign]
+            adapters._METRICS_DONE = False
+            adapters._METRICS_AT = 0.0
             state["code"] = 200
             state["processing"] = 0
+            deadline = time.monotonic() + 2
             status = app.status()
+            while time.monotonic() < deadline and status.get("local_slot_unknown"):
+                time.sleep(0.05)
+                status = app.status()
             self.assertFalse(status["local_slot_busy"])
             self.assertFalse(status["local_slot_unknown"])
             db.close()
@@ -1979,6 +2015,55 @@ class KeyringAccessTests(unittest.TestCase):
             secrets.live_session = previous  # type: ignore[method-assign]
         self.assertEqual(collection.collection_path, "/org/freedesktop/secrets/collection/session")
         self.assertEqual(notice, LIVE_NOTICE)
+
+    def test_live_session_detects_casper_cmdline_and_overlay(self) -> None:
+        from agentic_os.secrets import live_session, overlay_live_root
+
+        self.assertTrue(
+            live_session(
+                cmdline="BOOT_IMAGE=/casper/vmlinuz quiet splash",
+                mounts="",
+            )
+        )
+        self.assertTrue(
+            overlay_live_root(
+                "/cow / overlay rw,lowerdir=/cow,upperdir=/cow/upper 0 0\n"
+            )
+        )
+        self.assertTrue(
+            overlay_live_root(
+                "/dev/loop0 / squashfs ro 0 0\n"
+            )
+        )
+        self.assertFalse(
+            live_session(
+                cmdline="BOOT_IMAGE=/vmlinuz root=/dev/sda1",
+                mounts="/dev/sda1 / ext4 rw 0 0\n",
+            )
+        )
+
+    def test_corrupt_database_does_not_stop_dedup_path(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        db_file = root / "agenticd.sqlite"
+        db_file.write_text("ceci n'est pas sqlite", encoding="utf-8")
+        store = Store(db_file)
+        self.assertFalse(store.dedup_ok)
+        conv = store.create_conversation("secours")
+        self.assertTrue(conv["id"])
+        store.close()
+        mode = db_file.stat().st_mode & 0o777
+        # Le fichier corrompu n'est pas réécrit. Le dossier reste privé.
+        self.assertEqual(root.stat().st_mode & 0o777, 0o700)
+        link = root / "lien.sqlite"
+        link.symlink_to(db_file)
+        with self.assertRaises(AgenticError):
+            Store(link)
+        store2 = Store(root / "ok.sqlite")
+        self.assertEqual((root / "ok.sqlite").stat().st_mode & 0o777, 0o600)
+        store2.close()
+        tmp.cleanup()
+        _ = mode
 
     def test_installed_keyring_without_login_explains(self) -> None:
         from agentic_os.errors import AgenticError

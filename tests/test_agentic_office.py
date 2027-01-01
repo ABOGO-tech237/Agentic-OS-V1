@@ -181,6 +181,7 @@ class OfficeTests(unittest.TestCase):
         ET.parse(EXT / "registry/data/org/openoffice/Office/UI/Sidebar.xcu")
         ET.parse(EXT / "registry/data/org/openoffice/Office/UI/Factories.xcu")
         desc = (EXT / "description.xml").read_text(encoding="utf-8")
+        self.assertIn('version value="2.5.22"', desc)
         self.assertIn("org.agentic.office", desc)
         self.assertIn("Agentic IA", desc)
         addons = (EXT / "Addons.xcu").read_text(encoding="utf-8")
@@ -392,7 +393,7 @@ class MockHttpOfficeTests(unittest.TestCase):
 
 class PackageTests(unittest.TestCase):
     def test_built_oxt_if_present(self) -> None:
-        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.5.21_all.deb"
+        oxt = REPO / "out/debs-v24-selftest/agentic-office_2.5.22_all.deb"
         if not oxt.is_file():
             self.skipTest("paquet non construit")
         # Contrôle effectué par le selftest shell ; ici on relit l'oxt du stage si besoin.
@@ -498,6 +499,8 @@ class SidebarAndBridgeTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertLess(__import__("time").time() - started, 1.5)
             self.assertNotIn("Préparation de la sécurité", result.stderr)
+            self.assertIn("wait-apparmor decision=skip", result.stderr)
+            self.assertNotIn("wait-apparmor i=", result.stderr)
         with tempfile.TemporaryDirectory() as tmp:
             enabled = Path(tmp) / "enabled"
             enabled.write_text("Y\n", encoding="utf-8")
@@ -537,7 +540,7 @@ class SidebarAndBridgeTests(unittest.TestCase):
             env["AGENTIC_APPARMOR_STATE"] = str(Path(tmp) / "absent")
             env["AGENTIC_APPARMOR_WAIT_SEC"] = "20"
             env["AGENTIC_APPARMOR_FAKE_CLOCK"] = str(clock)
-            env["AGENTIC_TRACE"] = "1"
+            env["AGENTIC_DEBUG"] = "1"
             started = __import__("time").time()
             result = subprocess.run(["sh", str(script)], env=env, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)

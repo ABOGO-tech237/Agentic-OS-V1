@@ -380,7 +380,8 @@ class WelcomeWindow(Adw.ApplicationWindow):
         trace("statut de clé remis à l’interface")
         self._refresh_key_placeholder()
         if self.controller.status:
-            self._set_status(self.controller.status, error="trousseau" in self.controller.status)
+            hint = self.controller.status.startswith("Une clé semble")
+            self._set_status(self.controller.status, error=(not hint) and "trousseau" in self.controller.status)
         return False
 
     def _sync_steps(self) -> None:

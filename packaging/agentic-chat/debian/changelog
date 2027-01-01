@@ -1,3 +1,15 @@
+agentic-chat (2.4.22) resolute; urgency=medium
+
+  * La disposition large commence dès que la barre, le fil et le
+    journal tiennent, y compris à 1270 px. Le fil garde une marge
+    sous le composeur. Copier et Régénérer sont des boutons plats.
+    Le logo de l'écran vide reste à 44×18. La barre latérale reste
+    à 260 px. Un clic sur la recherche ne crée pas de conversation.
+    Le premier rendu n'attend plus la construction complète.
+    Le paquet dépend d'agentic-core (>= 2.3.21).
+
+ -- Agentic OS <agentic-os@localhost>  Fri, 01 Jan 2027 19:10:00 +0000
+
 agentic-chat (2.4.21) resolute; urgency=medium
 
   * L'arrêt se termine dès que la requête est finie quand aucun

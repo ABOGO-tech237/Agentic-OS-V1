@@ -185,11 +185,38 @@ class LibsecretStore:
     def probe_presence(self, provider: str) -> bool:
         """Cherche l'entrée sans lire la valeur. Réservé au clic explicite."""
         name = normalize_provider(provider)
-        with self._lock:
-            _secretstorage, collection = self._ss()
-            for _item in collection.search_items(self._attrs(name)):
-                return True
-        return False
+        result: dict[str, Any] = {}
+
+        def read() -> None:
+            try:
+                with self._lock:
+                    _secretstorage, collection = self._ss()
+                    for _item in collection.search_items(self._attrs(name)):
+                        result["present"] = True
+                        return
+                    result["present"] = False
+            except Exception as exc:  # noqa: BLE001
+                result["error"] = exc
+
+        worker = threading.Thread(target=read, name="agenticd-probe", daemon=True)
+        worker.start()
+        worker.join(8.0)
+        if worker.is_alive():
+            raise AgenticError(
+                "Le trousseau ne répond pas. La recherche de clé n'attend pas le mot de passe du trousseau.",
+                code="coffre",
+                status=503,
+            )
+        error = result.get("error")
+        if isinstance(error, AgenticError):
+            raise error
+        if error is not None:
+            raise AgenticError(
+                "Le trousseau par défaut est indisponible.",
+                code="coffre",
+                status=503,
+            ) from error
+        return bool(result.get("present"))
 
 
 SESSION_PATH = "/org/freedesktop/secrets/collection/session"
@@ -201,15 +228,42 @@ INSTALLED_NO_LOGIN = (
 )
 
 
-def live_session() -> bool:
+def live_session(
+    cmdline: str | None = None,
+    mounts: str | None = None,
+) -> bool:
     """Session live Casper : la clé ne survit pas à l'extinction."""
-    if Path("/run/casper-info").exists():
+    if Path("/run/casper-info").exists() or Path("/run/casper-md5check.json").exists():
         return True
-    try:
-        cmdline = Path("/proc/cmdline").read_text(encoding="utf-8")
-    except OSError:
-        return False
-    return "boot=casper" in cmdline.split()
+    if cmdline is None:
+        try:
+            cmdline = Path("/proc/cmdline").read_text(encoding="utf-8")
+        except OSError:
+            cmdline = ""
+    words = cmdline.split()
+    if "boot=casper" in words or any(word.startswith("BOOT_IMAGE=/casper/") for word in words):
+        return True
+    if mounts is None:
+        try:
+            mounts = Path("/proc/mounts").read_text(encoding="utf-8")
+        except OSError:
+            mounts = ""
+    return overlay_live_root(mounts)
+
+
+def overlay_live_root(mounts: str) -> bool:
+    """Vrai si la racine est un overlay dont le bas vient de /cow ou d'un squashfs."""
+    for line in mounts.splitlines():
+        parts = line.split()
+        if len(parts) < 4 or parts[1] != "/":
+            continue
+        source, fstype, opts = parts[0], parts[2], parts[3]
+        blob = f"{source} {opts}".lower()
+        if fstype == "overlay" and ("/cow" in blob or "squashfs" in blob):
+            return True
+        if fstype == "squashfs" or "/cow" in source or source.endswith(".squashfs") or "squashfs" in source:
+            return True
+    return False
 
 
 def _collection_path(collection: object) -> str:

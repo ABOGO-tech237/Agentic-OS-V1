@@ -31,7 +31,6 @@ from .controllers import (
 from .errors import ChatError
 from .icons import icon_button, icon_image, logo_picture
 from .layout import (
-    COMPACT_BELOW,
     JOURNAL_NARROW,
     JOURNAL_WIDE,
     REVEAL_MS,
@@ -136,13 +135,14 @@ class ChatWindow(Gtk.ApplicationWindow):
         self._placeholder = placeholder
         self.set_child(root)
         self._built = False
-        ui_invoke(self._finish_build)
+        # Le premier rendu reste le placeholder. L'interface complète attend after-paint.
 
     def do_size_allocate(self, width: int, height: int, baseline: int) -> None:
         Gtk.ApplicationWindow.do_size_allocate(self, width, height, baseline)
         if self._built:
             self._apply_breakpoint(self._is_compact(width))
             self._sync_journal_layout(width)
+            self._lock_sidebar_width()
 
     def _finish_build(self) -> bool:
         if self._built:
@@ -154,7 +154,7 @@ class ChatWindow(Gtk.ApplicationWindow):
         body.set_hexpand(True)
         self.sidebar_slot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         self.sidebar_slot.set_hexpand(False)
-        body.append(self.sidebar_slot)
+        self.sidebar_slot.set_size_request(SIDEBAR_OPEN, -1)
         center = self._build_center()
         self.journal_revealer = Gtk.Revealer()
         self.journal_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_LEFT)
@@ -170,7 +170,17 @@ class ChatWindow(Gtk.ApplicationWindow):
         self.paned.set_end_child(self.journal_revealer)
         self.paned.set_hexpand(True)
         self.paned.set_vexpand(True)
-        body.append(self.paned)
+        self.shell = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        self.shell.set_start_child(self.sidebar_slot)
+        self.shell.set_end_child(self.paned)
+        self.shell.set_resize_start_child(False)
+        self.shell.set_shrink_start_child(False)
+        self.shell.set_resize_end_child(True)
+        self.shell.set_shrink_end_child(True)
+        self.shell.set_position(SIDEBAR_OPEN)
+        self.shell.set_hexpand(True)
+        self.shell.set_vexpand(True)
+        body.append(self.shell)
         self.journal_badge = Gtk.Button()
         self.journal_badge.add_css_class("journal-badge")
         self.journal_badge_label = Gtk.Label(label="Journal (0)")
@@ -185,8 +195,9 @@ class ChatWindow(Gtk.ApplicationWindow):
         self._root.append(body)
         self._built = True
         width = self.get_width() or 1280
-        self._apply_breakpoint(width < COMPACT_BELOW)
+        self._apply_breakpoint(self._is_compact(width))
         self._sync_journal_layout(width)
+        self._lock_sidebar_width()
         from .trace import trace
 
         trace("construction différée terminée")
@@ -213,14 +224,18 @@ class ChatWindow(Gtk.ApplicationWindow):
             self.sidebar_slot.append(self._build_sidebar_open())
         self._render_sidebar()
 
+    def _lock_sidebar_width(self) -> None:
+        if not hasattr(self, "shell"):
+            return
+        width = self.get_width() or 1280
+        target = SIDEBAR_RAIL if self._is_compact(width) or self._user_collapsed else SIDEBAR_OPEN
+        self.sidebar_slot.set_size_request(target, -1)
+        if self.shell.get_position() != target:
+            self.shell.set_position(target)
+
     def _is_compact(self, width: int) -> bool:
-        if width >= COMPACT_BELOW:
-            return False
-        area = getattr(self, "_cached_work", None)
-        # À 1280, la zone de travail décide. Une fenêtre qui tient déjà reste large.
-        if area and area[2] >= COMPACT_BELOW and width >= area[2] - 8:
-            return False
-        return True
+        # Large dès que le contenu tient : 260 + 480 + 312 = 1052.
+        return width < (SIDEBAR_OPEN + THREAD_MIN + JOURNAL_WIDE)
 
     def _journal_width(self) -> int:
         width = self.get_width() or 1280
@@ -267,10 +282,13 @@ class ChatWindow(Gtk.ApplicationWindow):
         top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         new_btn = Gtk.Button()
         new_btn.add_css_class("new-chat-btn")
-        new_btn.set_hexpand(True)
+        new_btn.set_hexpand(False)
         new_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         new_row.append(icon_image("document-edit", 16))
-        new_row.append(Gtk.Label(label="Nouvelle conversation", xalign=0))
+        new_label = Gtk.Label(label="Nouvelle conversation", xalign=0)
+        new_label.set_ellipsize(3)
+        new_label.set_hexpand(False)
+        new_row.append(new_label)
         new_btn.set_child(new_row)
         new_btn.connect("clicked", self._on_new)
         new_btn.set_tooltip_text("Nouvelle conversation (Ctrl+N)")
@@ -283,7 +301,11 @@ class ChatWindow(Gtk.ApplicationWindow):
         self.search.set_placeholder_text("Rechercher")
         self.search.set_hexpand(False)
         self.search.set_width_chars(12)
+        self.search.set_hexpand(False)
         self.search.connect("search-changed", self._on_search)
+        search_click = Gtk.GestureClick()
+        search_click.connect("pressed", self._on_search_pressed)
+        self.search.add_controller(search_click)
         box.append(self.search)
         scroll = Gtk.ScrolledWindow()
         scroll.add_css_class("sidebar-scroll")
@@ -518,7 +540,9 @@ class ChatWindow(Gtk.ApplicationWindow):
         pop.add_css_class("plus-popover")
         pop.set_has_arrow(True)
         pop.set_position(Gtk.PositionType.TOP)
-        pop.set_offset(0, -8)
+        # Le popover s'ouvre au-dessus du composeur, sans couvrir la dernière ligne.
+        pop.set_offset(0, -12)
+        pop.connect("show", self._on_plus_popover)
         pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         for icon, text, handler in (
             ("mail-attachment", "Joindre un fichier", self._on_attach),
@@ -554,6 +578,7 @@ class ChatWindow(Gtk.ApplicationWindow):
         self.autonomy_combo.set_selected(AUTONOMY_LEVELS.index("assiste"))
         self.autonomy_combo.connect("notify::selected", self._on_autonomy)
         self.autonomy_combo.set_visible(False)
+        self.autonomy_combo.add_css_class("compact-select")
         toolbar.append(self.autonomy_combo)
         self.autonomy_btn = Gtk.MenuButton()
         self.autonomy_btn.add_css_class("compact-select")
@@ -598,6 +623,31 @@ class ChatWindow(Gtk.ApplicationWindow):
         inner.append(disc)
         self.shot_btn = self.plus_btn
         return outer
+
+    def _composer_height(self) -> int:
+        outer = getattr(self, "composer_card", None)
+        if outer is None:
+            return 96
+        height = outer.get_height()
+        parent = outer.get_parent()
+        if parent is not None and parent.get_height() > height:
+            height = parent.get_height()
+        return max(height, 72)
+
+    def _reserve_composer_space(self) -> None:
+        if hasattr(self, "thread_box"):
+            self.thread_box.set_margin_bottom(self._composer_height())
+
+    def _scroll_thread_end(self) -> bool:
+        if not hasattr(self, "thread_scroll"):
+            return False
+        adj = self.thread_scroll.get_vadjustment()
+        adj.set_value(max(0.0, adj.get_upper() - adj.get_page_size()))
+        return False
+
+    def _on_plus_popover(self, _pop: Gtk.Popover) -> None:
+        self._reserve_composer_space()
+        ui_invoke(self._scroll_thread_end)
 
     def _plus_action(self, _btn: Gtk.Button, handler) -> None:
         self.plus_popover.popdown()
@@ -705,8 +755,12 @@ class ChatWindow(Gtk.ApplicationWindow):
         self.model_label.set_text(label)
         profile = PROFILE_LABELS.get(self.settings.profile, self.settings.profile)
         if hasattr(self, "profile_name"):
-            self.profile_name.set_text(profile)
+            self.profile_name.set_ellipsize(3)
+        self.profile_name.set_hexpand(False)
+        self.profile_name.set_text(profile)
         if hasattr(self, "profile_meta"):
+            self.profile_meta.set_ellipsize(3)
+            self.profile_meta.set_hexpand(False)
             self.profile_meta.set_text(label)
 
     def _date_group(self, stamp: object) -> str:
@@ -745,6 +799,7 @@ class ChatWindow(Gtk.ApplicationWindow):
             listing.add_css_class("sidebar-list")
             listing.set_selection_mode(Gtk.SelectionMode.SINGLE)
             listing.connect("row-selected", self._on_select)
+            listing.connect("row-activated", self._on_select)
             for conv in items:
                 row = Gtk.ListBoxRow()
                 row.conversation_id = conv["id"]  # type: ignore[attr-defined]
@@ -786,6 +841,8 @@ class ChatWindow(Gtk.ApplicationWindow):
                 self.thread_box.append(self._user_message(content, bool(message.get("queued"))))
             else:
                 self.thread_box.append(self._assistant_message(content))
+        self._reserve_composer_space()
+        ui_invoke(self._scroll_thread_end)
 
     def _user_message(self, text: str, queued: bool) -> Gtk.Widget:
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
@@ -832,11 +889,17 @@ class ChatWindow(Gtk.ApplicationWindow):
             body.append(state)
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         actions.add_css_class("msg-actions")
-        copy_btn = Gtk.Button(label="Copier")
+        copy_btn = Gtk.Button()
         copy_btn.add_css_class("msg-action-btn")
+        copy_btn.set_child(icon_image("edit-copy", 14))
+        copy_btn.set_tooltip_text("Copier")
+        copy_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Copier"])
         copy_btn.connect("clicked", lambda *_: self._copy(content))
-        regen = Gtk.Button(label="Régénérer")
+        regen = Gtk.Button()
         regen.add_css_class("msg-action-btn")
+        regen.set_child(icon_image("view-refresh", 14))
+        regen.set_tooltip_text("Régénérer")
+        regen.update_property([Gtk.AccessibleProperty.LABEL], ["Régénérer"])
         regen.connect("clicked", self._on_regenerate)
         actions.append(copy_btn)
         actions.append(regen)
@@ -898,8 +961,11 @@ class ChatWindow(Gtk.ApplicationWindow):
         caption = Gtk.Label(label=language or "code", xalign=0)
         caption.add_css_class("code-lang")
         caption.set_hexpand(True)
-        copy_btn = Gtk.Button(label="Copier")
+        copy_btn = Gtk.Button()
         copy_btn.add_css_class("code-copy-btn")
+        copy_btn.set_child(icon_image("edit-copy", 14))
+        copy_btn.set_tooltip_text("Copier")
+        copy_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Copier"])
         copy_btn.connect("clicked", lambda *_: self._copy(text))
         head.append(caption)
         head.append(copy_btn)
@@ -1064,6 +1130,11 @@ class ChatWindow(Gtk.ApplicationWindow):
             self.show_error(exc.message)
         self._render_journal()
 
+    def _on_search_pressed(self, gesture: Gtk.GestureClick, *_args: object) -> None:
+        # Un clic dans la recherche ne doit pas atteindre « Nouvelle conversation ».
+        if gesture is not None:
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+
     def _on_search(self, entry: Gtk.SearchEntry) -> None:
         try:
             self.conversations.search(entry.get_text())
@@ -1075,11 +1146,13 @@ class ChatWindow(Gtk.ApplicationWindow):
     def _on_select(self, _list: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         if row is None or self._rendering_sidebar:
             return
-        if self._busy:
-            self.show_error("Un envoi est en cours. Arrêtez-le avant de changer de conversation.")
-            return
         cid = getattr(row, "conversation_id", None)
         if not cid:
+            return
+        if cid == (self.conversations.current_id or ""):
+            return
+        if self._busy:
+            self.show_error("Un envoi est en cours. Arrêtez-le avant de changer de conversation.")
             return
 
         def worker() -> None:
@@ -1521,7 +1594,7 @@ class ChatWindow(Gtk.ApplicationWindow):
         if clock is not None:
             clock.connect("after-paint", self._on_after_paint)
         self._watch_monitor()
-        self._fit_to_workarea()
+        # xprop attend le premier rendu.
 
     def _on_after_paint(self, *_args: object) -> None:
         if self._painted:
@@ -1530,6 +1603,8 @@ class ChatWindow(Gtk.ApplicationWindow):
         from .trace import trace
 
         trace("premier frame-clock after-paint")
+        if not self._built:
+            ui_invoke(self._finish_build)
         if not self._loaded:
             ui_invoke(self.refresh_all)
         if not self._centered:

@@ -52,8 +52,18 @@ def logo_picture(width: int, height: int) -> Gtk.Widget:
         fallback.set_size_request(width, height)
         fallback.set_halign(Gtk.Align.CENTER)
         fallback.set_valign(Gtk.Align.CENTER)
+        fallback.set_hexpand(False)
+        fallback.set_vexpand(False)
         return fallback
-    picture = Gtk.Picture.new_for_filename(str(path))
+    picture = Gtk.Picture()
+    try:
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import Gdk, GdkPixbuf
+
+        pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), width, height, True)
+        picture.set_paintable(Gdk.Texture.new_for_pixbuf(pixbuf))
+    except Exception:
+        picture.set_filename(str(path))
     picture.set_can_shrink(True)
     picture.set_content_fit(Gtk.ContentFit.CONTAIN)
     picture.set_size_request(width, height)
@@ -62,4 +72,6 @@ def logo_picture(width: int, height: int) -> Gtk.Widget:
     picture.set_hexpand(False)
     picture.set_vexpand(False)
     picture.set_can_target(False)
+    # La taille naturelle du SVG ne doit pas élargir l'écran vide.
+    picture.set_overflow(Gtk.Overflow.HIDDEN)
     return picture

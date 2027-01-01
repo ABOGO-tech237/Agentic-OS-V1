@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import sys
 import threading
 import time
 import uuid
@@ -84,14 +86,35 @@ CREATE TABLE IF NOT EXISTS approvals (
 class Store:
     def __init__(self, path: Path) -> None:
         self.path = path
+        self.dedup_ok = True
         path.parent.mkdir(parents=True, exist_ok=True)
+        if path.parent.is_symlink() or path.is_symlink():
+            raise AgenticError("La base SQLite ne doit pas être un lien symbolique.", code="base")
+        os.chmod(path.parent, 0o700)
         # Une seule connexion est partagée par le worker, HTTP et Computer Use.
         self._lock = threading.RLock()
-        self._conn = sqlite3.connect(str(path), check_same_thread=False)
-        self._conn.row_factory = sqlite3.Row
-        self._conn.execute("PRAGMA foreign_keys = ON")
-        self._conn.executescript(SCHEMA)
-        self._conn.commit()
+        try:
+            self._conn = sqlite3.connect(str(path), check_same_thread=False, timeout=2.0)
+            self._conn.row_factory = sqlite3.Row
+            self._conn.execute("PRAGMA foreign_keys = ON")
+            self._conn.executescript(SCHEMA)
+            self._conn.commit()
+            self._protect_files()
+        except (sqlite3.Error, OSError) as exc:
+            print(f"agenticd: base SQLite inutilisable ({exc})", file=sys.stderr)
+            self.dedup_ok = False
+            self._conn = sqlite3.connect(":memory:", check_same_thread=False)
+            self._conn.row_factory = sqlite3.Row
+            self._conn.executescript(SCHEMA)
+            self._conn.commit()
+
+    def _protect_files(self) -> None:
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            candidate = Path(str(self.path) + suffix)
+            if candidate.is_symlink():
+                raise AgenticError("La base SQLite ne doit pas être un lien symbolique.", code="base")
+            if candidate.is_file():
+                os.chmod(candidate, 0o600)
 
     @_synchronized
     def close(self) -> None:
@@ -182,14 +205,30 @@ class Store:
 
     @_synchronized
     def request_persisted(self, cid: str, request_id: str) -> bool:
-        row = self._conn.execute(
-            "SELECT 1 FROM persisted_requests WHERE conversation_id = ? AND request_id = ?",
-            (cid, request_id),
-        ).fetchone()
+        if not self.dedup_ok:
+            return False
+        try:
+            row = self._conn.execute(
+                "SELECT 1 FROM persisted_requests WHERE conversation_id = ? AND request_id = ?",
+                (cid, request_id),
+            ).fetchone()
+        except sqlite3.Error as exc:
+            print(f"agenticd: déduplication illisible ({exc})", file=sys.stderr)
+            self.dedup_ok = False
+            return False
         return row is not None
 
     @_synchronized
     def remember_request(self, cid: str, request_id: str) -> None:
+        if not self.dedup_ok:
+            return
+        try:
+            self._remember_request(cid, request_id)
+        except sqlite3.Error as exc:
+            print(f"agenticd: déduplication non enregistrée ({exc})", file=sys.stderr)
+            self.dedup_ok = False
+
+    def _remember_request(self, cid: str, request_id: str) -> None:
         self._conn.execute(
             "INSERT OR IGNORE INTO persisted_requests(conversation_id, request_id, created) "
             "VALUES(?, ?, ?)",

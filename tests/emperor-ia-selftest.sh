@@ -194,6 +194,10 @@ userns_refusal() {
     return 0
   fi
   if [[ "$restrict" == "1" ]]; then
+    if [[ "${AGENTIC_EXPECT_USERNS:-}" == "1" ]]; then
+      echo "apparmor_restrict_unprivileged_userns=1 alors que AGENTIC_EXPECT_USERNS=1" >&2
+      return 1
+    fi
     printf '%s\n' "apparmor_restrict_unprivileged_userns=1"
     return 0
   fi
@@ -335,6 +339,7 @@ if [[ "$nobody_rc" -ne 1 ]]; then
   exit 1
 fi
 sudo -n rm -rf "$nobody_owned"
+echo "ok marqueur nobody refusé hors userns"
 # uid 0 n'est accepté que si uid_map vaut « 0 0 ».
 host_map=$(awk 'NR == 1 { print $1, $2 }' /proc/self/uid_map)
 if [[ "$host_map" != "0 0" ]]; then

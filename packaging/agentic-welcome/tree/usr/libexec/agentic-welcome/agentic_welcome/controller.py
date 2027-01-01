@@ -87,6 +87,30 @@ class WelcomeController:
             self.secret_present = self.provider in self._saved_providers
             return
         self.secret_present = bool(status.get("present"))
+        if not self.secret_present and self._config_mentions_key():
+            self.status = "Une clé semble déjà enregistrée : utilisez Retrouver"
+
+    def _config_mentions_key(self) -> bool:
+        """Lit seulement la config utilisateur. N'ouvre jamais le trousseau."""
+        import os
+        from pathlib import Path
+
+        roots = []
+        xdg = os.environ.get("XDG_CONFIG_HOME")
+        roots.append(Path(xdg) / "agenticd" if xdg else Path.home() / ".config" / "agenticd")
+        needles = ("provider", "base_url", "agentic-secret")
+        for root in roots:
+            for name in ("config.toml", "key-bindings.json"):
+                path = root / name
+                try:
+                    if path.is_symlink() or not path.is_file():
+                        continue
+                    text = path.read_text(encoding="utf-8")
+                except OSError:
+                    continue
+                if any(needle in text for needle in needles):
+                    return True
+        return False
 
     def provider_label(self) -> str:
         """Nom affiché du fournisseur (jamais son identifiant interne)."""

@@ -14,11 +14,22 @@ fi
 # shellcheck source=marker-owner
 . "$owner_lib"
 
+verbose_wait() {
+  [ "${AGENTIC_DEBUG:-}" = "1" ] || [ "${CI:-}" = "true" ]
+}
+
 trace_wait() {
-  # Une ligne par décision, toujours visible dans le journal.
+  verbose_wait || return 0
   printf '%s\n' "wait-apparmor $*" >&2
   if command -v logger >/dev/null 2>&1; then
     logger -t wait-apparmor -- "$*" || true
+  fi
+}
+
+final_wait() {
+  printf '%s\n' "wait-apparmor decision=$*" >&2
+  if command -v logger >/dev/null 2>&1; then
+    logger -t wait-apparmor -- "decision=$*" || true
   fi
 }
 
@@ -39,13 +50,17 @@ marker_ready() {
 
 if [ ! -r "$enabled" ]; then
   trace_wait "enabled_src=$enabled enabled=illisible"
+  final_wait "skip enabled=illisible"
   exit 0
 fi
 enabled_val=$(cat "$enabled" 2>/dev/null || true)
 trace_wait "enabled_src=$enabled enabled=${enabled_val:-vide}"
 case $enabled_val in
   Y|y) ;;
-  *) exit 0 ;;
+  *)
+    final_wait "skip enabled=${enabled_val:-vide}"
+    exit 0
+    ;;
 esac
 announced=0
 i=0
@@ -61,9 +76,11 @@ while [ "$i" -lt "$limit" ]; do
   fi
   trace_wait "i=$i service_src=systemctl service=${active:-vide} state_src=$state state=$state_present owner=${owner:-vide}"
   if [ "$active" = "active" ]; then
+    final_wait "ready service=active"
     exit 0
   fi
   if marker_ready; then
+    final_wait "ready marker"
     exit 0
   fi
   if [ "$announced" -eq 0 ]; then
@@ -81,4 +98,5 @@ while [ "$i" -lt "$limit" ]; do
     sleep 1
   fi
 done
+final_wait "timeout"
 exit 0

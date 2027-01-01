@@ -18,7 +18,7 @@ from . import APP_ID, VERSION
 from .client import DaemonClient
 from .controllers import ConversationController, SettingsController
 from .theme import apply_braise
-from .ui_idle import limit_continuous_animation, ui_invoke
+from .ui_idle import limit_continuous_animation
 from .window import ChatWindow
 
 
@@ -44,12 +44,7 @@ class ChatApplication(Gtk.Application):
         self.window.present()
         trace("present")
 
-        def after_build() -> bool:
-            # L'historique et le daemon attendent le premier rendu.
-            self.window._finish_build()
-            return False
-
-        ui_invoke(after_build)
+        # La construction complète et l'historique attendent le premier after-paint.
 
     def do_command_line(self, command_line: Gio.ApplicationCommandLine) -> int:  # noqa: N802
         options = command_line.get_options_dict()

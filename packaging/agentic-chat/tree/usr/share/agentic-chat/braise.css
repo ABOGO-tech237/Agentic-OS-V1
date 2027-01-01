@@ -67,6 +67,14 @@ button.icon-btn:active {
 .chat-sidebar { padding: 12px; }
 .chat-sidebar-rail { padding: 12px 8px; }
 
+.chat-sidebar-rail button,
+.chat-sidebar-rail button.icon-btn {
+  background-color: transparent;
+  background-image: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+
 button.new-chat-btn {
   background-color: transparent;
   color: #ECECF1;
@@ -138,7 +146,7 @@ button.sidebar-footer-btn:hover { background-color: #2A2A33; }
 button.sidebar-footer-btn:active,
 button.sidebar-footer-btn.selected {
   background-color: #2A2A33;
-  border-color: #FF2A35;
+  border-color: #2A2A33;
 }
 
 .profile-name { font-size: 13px; font-weight: 600; color: #ECECF1; }
@@ -253,8 +261,11 @@ menubutton.plus-btn > button {
 
 menubutton.plus-btn > button:hover { background-color: #2A2A33; border-color: #9A9AA3; }
 
-button.compact-select {
+button.compact-select,
+menubutton.compact-select > button,
+dropdown.compact-select {
   background-color: transparent;
+  background-image: none;
   border: 1px solid transparent;
   border-radius: 8px;
   padding: 4px 10px;
@@ -300,6 +311,8 @@ button.stop-btn {
 }
 
 button.banner-stop-btn {
+  background-color: #FF2A35;
+  color: #141418;
   border-radius: 8px;
   padding: 5px 12px;
   min-height: 28px;
@@ -315,7 +328,7 @@ popover.plus-popover > contents {
   background-color: #1C1C22;
   border: 1px solid #2A2A33;
   border-radius: 12px;
-  padding: 6px;
+  padding: 4px;
 }
 
 button.popover-item {

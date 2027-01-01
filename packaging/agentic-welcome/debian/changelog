@@ -1,3 +1,11 @@
+agentic-welcome (2.6.16) resolute; urgency=medium
+
+  * Si l'ancienne configuration mentionne une clé, l'accueil
+    invite à utiliser Retrouver, sans lire le trousseau.
+    Le paquet dépend d'agentic-core (>= 2.3.21).
+
+ -- Agentic OS <agentic-os@localhost>  Fri, 01 Jan 2027 19:10:00 +0000
+
 agentic-welcome (2.6.15) resolute; urgency=medium
 
   * La fenêtre reste invisible jusqu'au centrage, avec un filet

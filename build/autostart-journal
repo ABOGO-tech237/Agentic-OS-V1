@@ -187,6 +187,10 @@ done
 if ! session_ready; then
   emit "AGENTIC_OS_CI_PROBE=skipped"
   emit "AGENTIC_OS_SESSION_DIAG_BEGIN"
+  emit "AGENTIC_OS_SESSION_DIAG journalctl -t wait-apparmor"
+  timeout 5 journalctl -t wait-apparmor --no-pager -n 40 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done || true
   emit "AGENTIC_OS_SESSION_DIAG journalctl -b -u lightdm"
   timeout 8 journalctl -b -u lightdm --no-pager -n 80 2>&1 | while IFS= read -r line; do
     emit "AGENTIC_OS_SESSION_DIAG $line"
@@ -306,6 +310,10 @@ emit "AGENTIC_OS_EMPEROR_IA_HEALTH_T60=${health}"
 # Comme session-marker : les diagnostics partent après toutes les sondes,
 # y compris quand emperor-ia est actif et que la santé vaut 200.
 emit "AGENTIC_OS_SESSION_DIAG_BEGIN"
+  emit "AGENTIC_OS_SESSION_DIAG journalctl -t wait-apparmor"
+  timeout 5 journalctl -t wait-apparmor --no-pager -n 40 2>&1 | while IFS= read -r line; do
+    emit "AGENTIC_OS_SESSION_DIAG $line"
+  done || true
   emit "AGENTIC_OS_SESSION_DIAG journalctl -b -u lightdm"
   timeout 8 journalctl -b -u lightdm --no-pager -n 80 2>&1 | while IFS= read -r line; do
     emit "AGENTIC_OS_SESSION_DIAG $line"

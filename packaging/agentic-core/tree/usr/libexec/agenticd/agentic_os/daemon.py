@@ -105,7 +105,12 @@ class App:
     ) -> None:
         self.config = config or load_config()
         data_dir().mkdir(parents=True, exist_ok=True)
-        self.db = store or Store(db_path())
+        try:
+            self.db = store or Store(db_path())
+        except (AgenticError, OSError) as exc:
+            print(f"agenticd: base refusée ({exc})", file=sys.stderr)
+            fallback = data_dir() / "agenticd-memory.sqlite"
+            self.db = Store(fallback)
         self.secrets = secrets_store or open_store()
         arm_presence_baseline()
         default_profile = str(self.config["daemon"]["profile"])
@@ -166,8 +171,7 @@ class App:
             "conversations": len(self.db.list_conversations()),
             "tasks": len(self.db.list_tasks()),
             "computer": self.computer.status(),
-            "local_slot_busy": self._local_slot_busy(),
-            "local_slot_unknown": self._local_slot_unknown(),
+            **self._local_slot_fields(),
         }
 
     def _local_begin(self) -> bool:
@@ -182,53 +186,68 @@ class App:
             if self._local_inflight > 0:
                 self._local_inflight -= 1
 
+    def _local_service_active(self) -> bool:
+        checker = getattr(self.profiles, "local_active", None)
+        if not callable(checker):
+            return False
+        try:
+            return bool(checker())
+        except Exception:
+            return False
+
+    def _local_health(self) -> bool | None:
+        from .adapters import local_server_started
+
+        spec = (self.config.get("providers") or {}).get("local") or {}
+        base = str(spec.get("base_url") or "http://127.0.0.1:8088/v1")
+        try:
+            return local_server_started(base)
+        except Exception:
+            return None
+
     def _local_model_tracked(self) -> bool:
-        """Vrai seulement si un modèle local est suivi : profil, clé et serveur."""
+        """Vrai si un modèle local est suivi : profil, clé, et service ou santé."""
         if self.profiles.profile not in {"local", "hybrid"}:
             return False
-        from .adapters import local_key_path, local_server_started
+        from .adapters import local_key_path
 
         if not local_key_path().is_file():
             return False
-        spec = (self.config.get("providers") or {}).get("local") or {}
-        base = str(spec.get("base_url") or "http://127.0.0.1:8088/v1")
-        try:
-            return bool(local_server_started(base))
-        except Exception:
-            return False
+        # Service actif : un échec de /health reste un état inconnu, pas une absence.
+        if self._local_service_active():
+            return True
+        return self._local_health() is True
 
-    def _local_slot_probe(self) -> bool | None:
-        from .adapters import local_slot_busy
-
+    def _local_slot_fields(self) -> dict[str, bool | None]:
+        """Une seule sonde /metrics par appel de statut."""
         with self._local_lock:
             inflight = self._local_inflight
         if inflight > 0:
-            return True
+            return {"local_slot_busy": True, "local_slot_unknown": False}
         if not self._local_model_tracked():
-            return None
+            return {"local_slot_busy": None, "local_slot_unknown": False}
+        health = self._local_health()
+        if health is not True:
+            # /health en échec ou en délai, alors que le service peut être actif.
+            return {"local_slot_busy": True, "local_slot_unknown": True}
+        from .adapters import local_slot_busy
+
         spec = (self.config.get("providers") or {}).get("local") or {}
         base = str(spec.get("base_url") or "http://127.0.0.1:8088/v1")
         try:
-            return local_slot_busy(base)
+            probed = local_slot_busy(base)
         except Exception:
-            return None
+            probed = None
+        return {
+            "local_slot_busy": probed is not False,
+            "local_slot_unknown": probed is None,
+        }
 
     def _local_slot_busy(self) -> bool | None:
-        if not self._local_model_tracked():
-            with self._local_lock:
-                inflight = self._local_inflight
-            if inflight > 0:
-                return True
-            # Pas de modèle local suivi : l'arrêt n'attend pas un slot.
-            return None
-        probed = self._local_slot_probe()
-        # Inconnu : ne jamais annoncer le slot libre.
-        return probed is not False
+        return self._local_slot_fields()["local_slot_busy"]
 
     def _local_slot_unknown(self) -> bool:
-        if not self._local_model_tracked():
-            return False
-        return self._local_slot_probe() is None
+        return bool(self._local_slot_fields()["local_slot_unknown"])
 
     def handle(self, method: str, path: str, body: dict[str, Any] | None) -> tuple[int, dict[str, Any]]:
         try:

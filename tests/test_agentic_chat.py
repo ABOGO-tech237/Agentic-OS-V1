@@ -1208,8 +1208,13 @@ class CaptureAndSendTests(unittest.TestCase):
         win.conversations.computer = {"running": True, "indicator": True}
         win.conversations.actions = [{"label": "Capture", "status": "done"}]
         win._render_journal()
+        for width, compact in ((1270, False), (1280, False), (1052, False), (1051, True), (1024, True)):
+            self.assertEqual(win._is_compact(width), compact, width)
         cases = (
             (1024, 576, True, JOURNAL_NARROW, SIDEBAR_RAIL),
+            (1051, 576, True, JOURNAL_NARROW, SIDEBAR_RAIL),
+            (1052, 800, False, JOURNAL_WIDE, SIDEBAR_OPEN),
+            (1270, 800, False, JOURNAL_WIDE, SIDEBAR_OPEN),
             (1280, 800, False, JOURNAL_WIDE, SIDEBAR_OPEN),
             (1920, 1080, False, JOURNAL_WIDE, SIDEBAR_OPEN),
         )
@@ -1235,6 +1240,77 @@ class CaptureAndSendTests(unittest.TestCase):
         self.assertFalse(win.journal_revealer.get_reveal_child())
         self.assertTrue(win.journal_badge.get_visible())
         self.assertIn("Journal (", win.journal_badge_label.get_text())
+        win.destroy()
+
+    def test_empty_logo_and_sidebar_keep_requested_size(self) -> None:
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            from gi.repository import GLib, Gtk
+        except (ImportError, ValueError):
+            self.skipTest("GTK4 indisponible")
+        if not Gtk.init_check():
+            self.skipTest("affichage GTK indisponible")
+        win = self._chat_window("org.agentic.Chat.LogoSize")
+        win.set_default_size(1280, 800)
+        win.present()
+        win._finish_build()
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            while GLib.MainContext.default().iteration(False):
+                pass
+            time.sleep(0.02)
+        logo = None
+        empty = win.thread_stack.get_child_by_name("empty")
+        # Le logo est le premier enfant visible de l'écran vide.
+        stack = [empty]
+        while stack:
+            widget = stack.pop()
+            if widget is None:
+                continue
+            if widget.get_size_request() == (44, 18) or (
+                hasattr(widget, "get_width") and widget.get_width() and widget.get_css_name() == "picture"
+            ):
+                logo = widget
+                break
+            child = widget.get_first_child() if hasattr(widget, "get_first_child") else None
+            while child is not None:
+                stack.append(child)
+                child = child.get_next_sibling()
+        self.assertIsNotNone(logo)
+        self.assertLessEqual(logo.get_width() or 44, 48)
+        self.assertLessEqual(logo.get_height() or 18, 24)
+        sidebar = win.sidebar_slot.get_first_child()
+        self.assertIsNotNone(sidebar)
+        self.assertLessEqual(sidebar.get_width() or 260, 260)
+        self.assertEqual(win.shell.get_position(), 260)
+        win.destroy()
+
+    def test_search_click_does_not_create_and_row_opens(self) -> None:
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            from gi.repository import Gtk
+        except (ImportError, ValueError):
+            self.skipTest("GTK4 indisponible")
+        if not Gtk.init_check():
+            self.skipTest("affichage GTK indisponible")
+        win = self._chat_window("org.agentic.Chat.SidebarClicks")
+        first = win.conversations.create("Redige")
+        second = win.conversations.create("Autre")
+        win._render_sidebar()
+        before = len(win.conversations.conversations)
+        win._on_search_pressed(None)
+        self.assertEqual(len(win.conversations.conversations), before)
+        row = Gtk.ListBoxRow()
+        row.conversation_id = first["id"]  # type: ignore[attr-defined]
+        win.conversations.current_id = second["id"]
+        win._busy = False
+        win._on_select(None, row)
+        self._pump(win, lambda: win.conversations.current_id == first["id"])
+        self.assertEqual(win.conversations.current_id, first["id"])
         win.destroy()
 
 

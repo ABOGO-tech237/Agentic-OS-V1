@@ -163,13 +163,19 @@ jobs:
           bash build/check-reglages-unites.sh --self-test
           bash build/check-reglages-terminal.sh --self-test
           bash build/check-reglages-xdg.sh --self-test
+      - name: Autoriser les espaces de noms utilisateur
+        run: |
+          set -euo pipefail
+          sysctl_path=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+          if [ -r "$sysctl_path" ]; then
+            cat "$sysctl_path" > "$RUNNER_TEMP/apparmor_restrict_userns.prev"
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
       - name: Autotests lot C
         run: |
           set -euo pipefail
           bash tests/lotc-smoke-selftest.sh
-          if unshare -Ur true >/dev/null 2>&1; then
-            export AGENTIC_EXPECT_USERNS=1
-          fi
+          export AGENTIC_EXPECT_USERNS=1
           bash tests/emperor-ia-selftest.sh
           bash tests/agentic-core-selftest.sh
           bash tests/agentic-chat-selftest.sh
@@ -179,6 +185,14 @@ jobs:
           bash tests/agentic-v2-selftest.sh
           LANG=fr_FR.UTF-8 LANGUAGE=fr LC_ALL=fr_FR.UTF-8 bash tests/agentic-v2-selftest.sh
           bash tests/lotv2-smoke-selftest.sh
+      - name: Restaurer la restriction AppArmor des userns
+        if: always()
+        run: |
+          set -euo pipefail
+          prev="$RUNNER_TEMP/apparmor_restrict_userns.prev"
+          if [ -f "$prev" ]; then
+            sudo sysctl -w "kernel.apparmor_restrict_unprivileged_userns=$(cat "$prev")"
+          fi
 
   theme:
     name: Thème — SVG, contraste et poids

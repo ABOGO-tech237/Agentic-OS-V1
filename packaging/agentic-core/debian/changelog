@@ -1,3 +1,13 @@
+agentic-core (2.3.21) resolute; urgency=medium
+
+  * La session live se reconnaît aussi à BOOT_IMAGE=/casper et à
+    la racine overlay. Un échec de /health laisse le slot inconnu
+    tant que le service local est actif. La base SQLite est privée
+    et une base corrompue ne fait pas tomber le démon.
+    Une seule sonde /metrics reste en cours, sans être annulée.
+
+ -- Agentic OS <agentic-os@localhost>  Fri, 01 Jan 2027 19:10:00 +0000
+
 agentic-core (2.3.20) resolute; urgency=medium
 
   * Sans modèle local suivi, le statut du slot vaut null.
