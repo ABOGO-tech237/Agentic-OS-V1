@@ -164,15 +164,29 @@ cp "$profiles" "$nobody_dir/profiles"
 chmod 000 "$profiles"
 chmod 0755 "$nobody_dir/require-apparmor" "$nobody_dir/check-apparmor-state"
 chmod 0644 "$nobody_dir/profiles"
-if ! "${runner[@]}" env AGENTIC_APPARMOR_STATE="$state" \
+# nobody ne traverse pas toujours RUNNER_TEMP ni $HOME. La copie reste
+# lisible sous /tmp, hors de l'unité PrivateTmp.
+nobody_state_dir=$(mktemp -d)
+chmod 0755 "$nobody_state_dir"
+cp "$state" "$nobody_state_dir/apparmor.state"
+chmod 0644 "$nobody_state_dir/apparmor.state"
+if [[ "$(id -u)" -eq 0 ]]; then
+  chown 0:0 "$nobody_state_dir" "$nobody_state_dir/apparmor.state"
+else
+  sudo -n chown 0:0 "$nobody_state_dir" "$nobody_state_dir/apparmor.state"
+  sudo -n chmod 0755 "$nobody_state_dir"
+fi
+if ! "${runner[@]}" env AGENTIC_APPARMOR_STATE="$nobody_state_dir/apparmor.state" \
   AGENTIC_APPARMOR_CHECK="$nobody_dir/check-apparmor-state" \
   AGENTIC_APPARMOR_PROFILES="$nobody_dir/profiles" AGENTIC_APPARMOR_WAIT_SEC=2 \
   sh "$nobody_dir/require-apparmor"; then
   echo "require-apparmor a échoué pour un utilisateur non root" >&2
   rm -rf "$nobody_dir"
+  sudo -n rm -rf "$nobody_state_dir"
   exit 1
 fi
 rm -rf "$nobody_dir"
+sudo -n rm -rf "$nobody_state_dir"
 # Pour un service utilisateur, systemd doit créer un userns (équivalent à PrivateUsers) pour monter le /tmp privé : c'est là que root apparaît en 65534.
 # systemd.exec(5), PrivateTmp= : pour un service utilisateur, PrivateUsers= est activé implicitement.
 userns_dir=$(mktemp -d "$selftest_tmp/emperor-ia-selftest.XXXXXX")
