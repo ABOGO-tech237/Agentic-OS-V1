@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Agentic OS live: keep screen on
+Name[fr]=Agentic OS live : garder l'écran allumé
+Comment=Live session only: no screen blanking, screensaver, lock or suspend
+Comment[fr]=Session live seulement : pas d'extinction d'écran, d'économiseur, de verrouillage ni de veille
+Exec=/usr/libexec/agentic-os/live-keep-screen-on
+TryExec=/usr/libexec/agentic-os/live-keep-screen-on
+OnlyShowIn=XFCE;
+NoDisplay=true
+Terminal=false
+StartupNotify=false

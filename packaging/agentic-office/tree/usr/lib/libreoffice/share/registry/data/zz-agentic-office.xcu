@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <!-- Ruban moderne (Onglets / Notebookbar) sans barre de menus classique en doublon -->
+  <item oor:path="/org.openoffice.Office.UI.ToolbarMode/Applications/Writer"><prop oor:name="Active" oor:op="fuse"><value>notebookbar.ui</value></prop></item>
+  <item oor:path="/org.openoffice.Office.UI.ToolbarMode/Applications/Calc"><prop oor:name="Active" oor:op="fuse"><value>notebookbar.ui</value></prop></item>
+  <item oor:path="/org.openoffice.Office.UI.ToolbarMode/Applications/Impress"><prop oor:name="Active" oor:op="fuse"><value>notebookbar.ui</value></prop></item>
+  <item oor:path="/org.openoffice.Office.UI.ToolbarMode"><prop oor:name="ActiveWriter" oor:op="fuse"><value>notebookbar.ui</value></prop></item>
+  <item oor:path="/org.openoffice.Office.UI.ToolbarMode"><prop oor:name="ActiveCalc" oor:op="fuse"><value>notebookbar.ui</value></prop></item>
+  <item oor:path="/org.openoffice.Office.UI.ToolbarMode"><prop oor:name="ActiveImpress" oor:op="fuse"><value>notebookbar.ui</value></prop></item>
+  <item oor:path="/org.openoffice.Office.UI.ToolbarMode/Applications/Writer/Modes/Tabbed"><prop oor:name="HasMenubar" oor:op="fuse"><value>false</value></prop></item>
+  <item oor:path="/org.openoffice.Office.UI.ToolbarMode/Applications/Calc/Modes/Tabbed"><prop oor:name="HasMenubar" oor:op="fuse"><value>false</value></prop></item>
+  <item oor:path="/org.openoffice.Office.UI.ToolbarMode/Applications/Impress/Modes/Tabbed"><prop oor:name="HasMenubar" oor:op="fuse"><value>false</value></prop></item>
+  <item oor:path="/org.openoffice.Office.UI.WriterWindowState/UIElements/States/org.openoffice.Office.UI.WindowState:WindowStateType['private:resource/menubar/menubar']"><prop oor:name="Visible" oor:op="fuse"><value>false</value></prop></item>
+  <item oor:path="/org.openoffice.Office.UI.CalcWindowState/UIElements/States/org.openoffice.Office.UI.WindowState:WindowStateType['private:resource/menubar/menubar']"><prop oor:name="Visible" oor:op="fuse"><value>false</value></prop></item>
+  <item oor:path="/org.openoffice.Office.UI.ImpressWindowState/UIElements/States/org.openoffice.Office.UI.WindowState:WindowStateType['private:resource/menubar/menubar']"><prop oor:name="Visible" oor:op="fuse"><value>false</value></prop></item>
+  <!-- Masquer la barre d’outils de dessin en doublon sous le ruban d’Agentic Slides -->
+  <item oor:path="/org.openoffice.Office.UI.ImpressWindowState/UIElements/States/org.openoffice.Office.UI.WindowState:WindowStateType['private:resource/toolbar/toolbar']"><prop oor:name="Visible" oor:op="fuse"><value>false</value></prop></item>
+  <item oor:path="/org.openoffice.Office.UI.ImpressWindowState/UIElements/States/org.openoffice.Office.UI.WindowState:WindowStateType['private:resource/toolbar/drawingobjectbar']"><prop oor:name="Visible" oor:op="fuse"><value>false</value></prop></item>
+
+  <!-- Apparence sombre Braise + page de document blanche lisible -->
+  <item oor:path="/org.openoffice.Office.Common/Appearance"><prop oor:name="ApplicationAppearance" oor:op="fuse"><value>2</value></prop></item>
+  <item oor:path="/org.openoffice.Office.Common/Appearance"><prop oor:name="UseOnlyWhiteDocBackground" oor:op="fuse"><value>true</value></prop></item>
+  <item oor:path="/org.openoffice.Office.UI/ColorScheme/ColorSchemes/COLOR_SCHEME_LIBREOFFICE_AUTOMATIC/AppBackground"><prop oor:name="Color" oor:op="fuse"><value>1315864</value></prop></item>
+  <item oor:path="/org.openoffice.Office.UI/ColorScheme/ColorSchemes/COLOR_SCHEME_LIBREOFFICE_AUTOMATIC/Shadow"><prop oor:name="Color" oor:op="fuse"><value>789519</value></prop></item>
+
+  <!-- Icônes sombres existantes (Colibre Dark) -->
+  <item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="SymbolStyle" oor:op="fuse"><value>colibre_dark</value></prop></item>
+  <item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="NotebookbarIconSize" oor:op="fuse"><value>1</value></prop></item>
+  <item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="SidebarIconSize" oor:op="fuse"><value>1</value></prop></item>
+
+  <!-- Suppression de l’assistant de bienvenue, des nouveautés, de l’astuce du jour et du sélecteur de modèles Slides -->
+  <item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="ShowTipOfTheDay" oor:op="fuse"><value>false</value></prop></item>
+  <item oor:path="/org.openoffice.Setup/Product"><prop oor:name="WhatsNew" oor:op="fuse"><value>false</value></prop></item>
+  <item oor:path="/org.openoffice.Setup/Product"><prop oor:name="WhatsNewDialog" oor:op="fuse"><value>false</value></prop></item>
+  <item oor:path="/org.openoffice.Office.Impress/Misc/NewDoc"><prop oor:name="AutoPilot" oor:op="fuse"><value>false</value></prop></item>
+
+  <!-- Identité & titres de fenêtre : Agentic Docs, Agentic Sheets, Agentic Slides -->
+  <item oor:path="/org.openoffice.Setup/Product"><prop oor:name="ooName" oor:op="fuse" oor:finalized="true"><value>Agentic</value></prop></item>
+  <item oor:path="/org.openoffice.Setup/Office/Factories/org.openoffice.Setup:Factory['com.sun.star.text.TextDocument']"><prop oor:name="ooSetupFactoryUIName" oor:op="fuse"><value xml:lang="fr">Docs</value><value xml:lang="en-US">Docs</value></prop></item>
+  <item oor:path="/org.openoffice.Setup/Office/Factories/org.openoffice.Setup:Factory['com.sun.star.sheet.SpreadsheetDocument']"><prop oor:name="ooSetupFactoryUIName" oor:op="fuse"><value xml:lang="fr">Sheets</value><value xml:lang="en-US">Sheets</value></prop></item>
+  <item oor:path="/org.openoffice.Setup/Office/Factories/org.openoffice.Setup:Factory['com.sun.star.presentation.PresentationDocument']"><prop oor:name="ooSetupFactoryUIName" oor:op="fuse"><value xml:lang="fr">Slides</value><value xml:lang="en-US">Slides</value></prop></item>
+
+  <!-- Langue française et formats Microsoft Office par défaut -->
+  <item oor:path="/org.openoffice.Office.Common/Save/Document"><prop oor:name="WarnAlienFormat" oor:op="fuse"><value>false</value></prop></item>
+  <item oor:path="/org.openoffice.Setup/L10N"><prop oor:name="ooLocale" oor:op="fuse"><value>fr</value></prop></item>
+  <item oor:path="/org.openoffice.Setup/L10N"><prop oor:name="ooSetupSystemLocale" oor:op="fuse"><value>fr-FR</value></prop></item>
+  <item oor:path="/org.openoffice.Setup/Office/Factories/org.openoffice.Setup:Factory['com.sun.star.text.TextDocument']"><prop oor:name="ooSetupFactoryDefaultFilter" oor:op="fuse"><value>MS Word 2007 XML</value></prop></item>
+  <item oor:path="/org.openoffice.Setup/Office/Factories/org.openoffice.Setup:Factory['com.sun.star.sheet.SpreadsheetDocument']"><prop oor:name="ooSetupFactoryDefaultFilter" oor:op="fuse"><value>Calc MS Excel 2007 XML</value></prop></item>
+  <item oor:path="/org.openoffice.Setup/Office/Factories/org.openoffice.Setup:Factory['com.sun.star.presentation.PresentationDocument']"><prop oor:name="ooSetupFactoryDefaultFilter" oor:op="fuse"><value>Impress MS PowerPoint 2007 XML</value></prop></item>
+</oor:items>

@@ -1,0 +1,180 @@
+# agentic-braise.script : demarrage, arret et redemarrage Agentic OS (Design Systeme Dark unifie)
+# Les sprites crees dans un callback doivent etre globaux : une variable absente
+# des globales est creee dans les locales de la fonction et le sprite est detruit
+# au retour (sprite_free marque remove_me). D'ou les initialisations ci-dessous.
+Window.SetBackgroundTopColor(0.078, 0.078, 0.094);
+Window.SetBackgroundBottomColor(0.047, 0.047, 0.063);
+
+sw = Window.GetWidth();
+sh = Window.GetHeight();
+
+mode = Plymouth.GetMode();
+boot = (mode == "boot");
+stopping = (mode == "shutdown" || mode == "reboot");
+
+logo.image = Image("logo.png");
+logo.nu = Image("logo-nu.png");
+logo.sprite = Sprite(logo.image);
+if (!boot) logo.sprite.SetImage(logo.nu);
+logo.x = Window.GetX() + sw / 2 - logo.image.GetWidth() / 2;
+logo.y = Window.GetY() + sh * 0.45 - logo.image.GetHeight() / 2;
+logo.sprite.SetPosition(logo.x, logo.y, 10);
+
+track.image = Image("track.png");
+track.sprite = Sprite(track.image);
+bar.x = Window.GetX() + sw / 2 - track.image.GetWidth() / 2;
+bar.y = logo.y + 332;
+track.sprite.SetPosition(bar.x, bar.y, 10);
+
+fill.image = Image("fill.png");
+fill.sprite = Sprite();
+fill.sprite.SetPosition(bar.x, bar.y, 11);
+
+# Arret et redemarrage : pas de barre, statut sous le logo.
+if (stopping) {
+  track.sprite.SetOpacity(0);
+  fill.sprite.SetOpacity(0);
+}
+
+fun progress_cb(duration, progress) {
+  w = Math.Int(track.image.GetWidth() * progress);
+  if (w < 8) w = 8;
+  # SetImage ne change pas l'opacite : la barre masquee pendant la saisie le reste.
+  fill.sprite.SetImage(fill.image.Scale(w, fill.image.GetHeight()));
+}
+Plymouth.SetBootProgressFunction(progress_cb);
+
+status.sprite = Sprite();
+status.sprite.SetPosition(0, 0, 12);
+# A l'arret, plymouth-switch-root-initramfs fait passer plymouthd dans /run/initramfs
+# (finalrd), qui n'a ni Montserrat ni fontconfig : tout Image.Text rendu ensuite donne
+# des carres vides. Les images du statut et de la consigne sont donc rendues ici, au
+# chargement du theme, avant ce changement de racine, et seulement affichees ensuite.
+if (stopping) {
+  status.text = "Arrêt d'Agentic OS…";
+  if (mode == "reboot") status.text = "Redémarrage d'Agentic OS…";
+  status.image = Image.Text(status.text, 0.722, 0.722, 0.784, 1, "Montserrat 10");
+  consigne.l1 = "Retirez la clé USB ou le DVD, puis appuyez sur Entrée.";
+  consigne.image = Image.Text(consigne.l1, 0.961, 0.957, 0.953, 1, "Montserrat SemiBold 16");
+  consigne.a = Image.Text("Retirez la clé USB ou le DVD,", 0.961, 0.957, 0.953, 1, "Montserrat SemiBold 16");
+  consigne.b = Image.Text("puis appuyez sur Entrée.", 0.961, 0.957, 0.953, 1, "Montserrat SemiBold 16");
+}
+
+fun status_show() {
+  if (!stopping) return;
+  status.sprite.SetImage(status.image);
+  status.sprite.SetPosition(Window.GetX() + sw / 2 - status.image.GetWidth() / 2, bar.y + 30, 12);
+  status.sprite.SetOpacity(1);
+}
+status_show();
+
+# Mot de passe (phrase de passe d'un disque chiffre)
+asking = 0;
+MAX_DOTS = 32;
+box.sprite = Sprite(); box.sprite.SetOpacity(0);
+label.sprite = Sprite(); label.sprite.SetOpacity(0);
+dots.sprite = Sprite(); dots.sprite.SetOpacity(0);
+fun display_password_cb(prompt, bullets) {
+  asking = 1;
+  logo.sprite.SetImage(logo.nu);
+  # Pendant la saisie : ni statut, ni consigne, ni barre.
+  status.sprite.SetOpacity(0);
+  if (consigne.on) {
+    msg.sprite.SetOpacity(0);
+    msg.sprite2.SetOpacity(0);
+  }
+  track.sprite.SetOpacity(0);
+  fill.sprite.SetOpacity(0);
+  box.image = Image("entry.png");
+  box.sprite.SetImage(box.image);
+  box.sprite.SetOpacity(1);
+  box.sprite.SetPosition(Window.GetX() + sw / 2 - box.image.GetWidth() / 2, bar.y + 52, 20);
+  t = "";
+  n = bullets;
+  if (n > MAX_DOTS) n = MAX_DOTS;
+  for (i = 0; i < n; i++) t += "•";
+  label.image = Image.Text(prompt, 0.957, 0.957, 0.969, 1, "Montserrat 11");
+  label.sprite.SetImage(label.image);
+  label.sprite.SetOpacity(1);
+  label.sprite.SetPosition(Window.GetX() + sw / 2 - label.image.GetWidth() / 2, bar.y + 16, 21);
+  dots.image = Image.Text(t, 0.957, 0.957, 0.969, 1, "Montserrat 14");
+  dots.sprite.SetImage(dots.image);
+  dots.sprite.SetOpacity(1);
+  dots.y = bar.y + 52 + (box.image.GetHeight() - dots.image.GetHeight()) / 2;
+  dots.sprite.SetPosition(Window.GetX() + sw / 2 - box.image.GetWidth() / 2 + 14, dots.y, 21);
+  if (n == 0) dots.sprite.SetOpacity(0);
+}
+fun display_normal_cb() {
+  asking = 0;
+  box.sprite.SetOpacity(0); label.sprite.SetOpacity(0); dots.sprite.SetOpacity(0);
+  if (boot) logo.sprite.SetImage(logo.image);
+  # Barre : etat d'avant la saisie (visible sauf a l'arret et au redemarrage).
+  if (!stopping) {
+    track.sprite.SetOpacity(1);
+    fill.sprite.SetOpacity(1);
+  }
+  if (consigne.on) consigne_draw();
+  else status_show();
+}
+Plymouth.SetDisplayPasswordFunction(display_password_cb);
+Plymouth.SetDisplayNormalFunction(display_normal_cb);
+
+# Messages
+msg.sprite = Sprite(); msg.sprite.SetOpacity(0);
+msg.sprite2 = Sprite(); msg.sprite2.SetOpacity(0);
+consigne.on = 0;
+CASPER = "Please remove the installation medium, then press ENTER: ";
+
+fun message_clear() {
+  msg.sprite.SetOpacity(0); msg.sprite2.SetOpacity(0);
+  if (consigne.on) {
+    consigne.on = 0;
+    # Pendant une saisie, le statut ne doit pas reapparaitre sous l'invite.
+    if (!asking) status_show();
+  }
+}
+
+fun consigne_show() {
+  # La consigne remplace le statut.
+  consigne.on = 1;
+  if (asking) return;
+  consigne_draw();
+}
+
+fun consigne_draw() {
+  status.sprite.SetOpacity(0);
+  img1 = consigne.image;
+  top = bar.y + 24;
+  if (img1.GetWidth() <= sw - 80) {
+    msg.sprite.SetImage(img1);
+    msg.sprite.SetOpacity(1);
+    msg.sprite.SetPosition(Window.GetX() + sw / 2 - img1.GetWidth() / 2, top, 30);
+    return;
+  }
+  a = consigne.a;
+  b = consigne.b;
+  msg.sprite.SetImage(a);
+  msg.sprite.SetOpacity(1);
+  msg.sprite.SetPosition(Window.GetX() + sw / 2 - a.GetWidth() / 2, top, 30);
+  msg.sprite2.SetImage(b);
+  msg.sprite2.SetOpacity(1);
+  msg.sprite2.SetPosition(Window.GetX() + sw / 2 - b.GetWidth() / 2, top + a.GetHeight() + 6, 30);
+}
+
+fun message_cb(text) {
+  message_clear();
+  if (text == "") return;
+  if (text == CASPER && stopping) {
+    consigne_show();
+    return;
+  }
+  msg.image = Image.Text(text, 0.722, 0.722, 0.784, 1, "Montserrat 12");
+  msg.sprite.SetImage(msg.image);
+  msg.sprite.SetOpacity(1);
+  msg.sprite.SetPosition(Window.GetX() + sw / 2 - msg.image.GetWidth() / 2, Window.GetY() + sh - 56, 30);
+}
+fun hide_message_cb(text) {
+  message_clear();
+}
+Plymouth.SetMessageFunction(message_cb);
+Plymouth.SetHideMessageFunction(hide_message_cb);

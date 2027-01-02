@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Agentic Braise
+Description=Demarrage Agentic OS (design Pinto) : symbole infini et barre rouge
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/agentic-braise
+ScriptFile=/usr/share/plymouth/themes/agentic-braise/agentic-braise.script

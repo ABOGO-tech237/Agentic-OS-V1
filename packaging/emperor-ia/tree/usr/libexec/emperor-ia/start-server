@@ -91,12 +91,17 @@ if [[ "${1:-}" == "--self-test" ]]; then
     capture { print }
     capture && $0 !~ /\\$/ { exit }
   ' "$0")
-  for flag in --api-key-file --no-webui --no-slots; do
-    if ! printf '%s\n' "$exec_block" | grep -q -F -- "$flag"; then
+  for flag in --api-key-file --no-webui --no-slots --metrics --batch-size --ubatch-size; do
+    if ! grep -q -F -- "$flag" <<<"$exec_block"; then
       echo "option absente du bloc exec : $flag" >&2
       exit 1
     fi
   done
+  if ! grep -q -F -- '--batch-size 64' <<<"$exec_block" \
+    || ! grep -q -F -- '--ubatch-size 64' <<<"$exec_block"; then
+    echo "le bloc exec n'utilise pas les lots de 64" >&2
+    exit 1
+  fi
   tmp=$(mktemp -d)
   printf 'abc' >"$tmp/model"
   good=$(sha256sum -- "$tmp/model" | awk '{print $1}')
@@ -229,6 +234,14 @@ if [[ "$model_id_exec" != "$model_id_after" || -L "$model" ]]; then
   echo "le modèle a changé avant le démarrage" >&2
   exit 1
 fi
+# b64 : sur le 4B, le débit d'un prompt de 2048 tokens reste à 44,7 tok/s,
+# soit 1,17 fois plus lent que b512. L'annulation libère le slot en 1,4 à 3,2 s.
+# b16 annulait en 1,1 s, mais le débit tombait à 30,5 tok/s, 1,72 fois plus lent.
+# Le service pose déjà Nice=10. Un lancement direct part de 0.
+current_nice=$(ps -o ni= -p $$ | tr -d ' ')
+if [[ "$current_nice" == "0" ]]; then
+  renice -n 10 -p $$ >/dev/null
+fi
 exec "$server" \
   --host "$HOST" \
   --port "$PORT" \
@@ -236,11 +249,14 @@ exec "$server" \
   --api-key-file "$keyfile" \
   --no-webui \
   --no-slots \
+  --metrics \
   -t "$threads" \
   --threads-batch "$threads" \
   -c "$CTX" \
   -ngl 0 \
   --parallel 1 \
+  --batch-size 64 \
+  --ubatch-size 64 \
   --fit off \
   --reasoning off \
   --jinja \

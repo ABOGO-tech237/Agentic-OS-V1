@@ -60,7 +60,7 @@ if ! chroot "$ROOTFS" test -x /usr/bin/llama-server; then
 fi
 ver_out=$(chroot "$ROOTFS" /usr/bin/emperor-ia --version)
 printf '%s\n' "$ver_out"
-if [[ "$ver_out" != "emperor-ia 0.3.0" ]]; then
+if [[ "$ver_out" != "emperor-ia 0.3.10" ]]; then
   log "version emperor-ia inattendue : $ver_out"
   exit 1
 fi
@@ -90,8 +90,8 @@ if [[ ! -f "$ROOTFS/usr/share/applications/emperor-ia.desktop" ]]; then
   log "entrée de menu absente"
   exit 1
 fi
-if ! grep -q 'Assistant Emperor' "$ROOTFS/usr/share/applications/emperor-ia.desktop"; then
-  log "l'entrée de menu ne s'appelle pas Assistant Emperor"
+if ! grep -Eq '^Name=(Assistant Emperor|Assistant Agentic)$' "$ROOTFS/usr/share/applications/emperor-ia.desktop"; then
+  log "l'entrée de menu ne s'appelle pas Assistant Agentic"
   exit 1
 fi
 for profile in \

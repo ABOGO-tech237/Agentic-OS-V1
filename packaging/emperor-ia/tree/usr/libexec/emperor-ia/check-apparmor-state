@@ -1,0 +1,55 @@
+#!/bin/sh
+# Contrôle unique du marqueur AppArmor. GNU GPL v3.
+# Fichier régulier, sans lien, non inscriptible par le groupe ni par
+# les autres. Le propriétaire est root, ou l'overflowuid seulement
+# lorsque uid 0 n'est pas mappé dans l'espace de noms courant.
+# Un fichier appartenant à l'utilisateur courant est refusé.
+PATH=/usr/bin:/bin
+export PATH
+state=${1:-${AGENTIC_APPARMOR_STATE:-/run/emperor-ia/apparmor.state}}
+owner_lib=${AGENTIC_APPARMOR_OWNER_LIB:-/usr/libexec/emperor-ia/marker-owner}
+if [ ! -r "$owner_lib" ]; then
+  owner_lib=$(dirname "$0")/marker-owner
+fi
+# Même contrôle de propriétaire, de mode 0644 et de uid_map que wait-apparmor.
+# shellcheck source=marker-owner
+. "$owner_lib"
+
+owner_accepted() {
+  marker_owner_ok "$1" "$2"
+}
+
+mode_not_shared_write() {
+  marker_mode_ok "$1"
+}
+
+dir=$(dirname "$state")
+if [ -L "$dir" ] || [ ! -d "$dir" ]; then
+  exit 1
+fi
+dir_owner=$(/usr/bin/stat -c '%u' "$dir" 2>/dev/null || echo "")
+dir_mode=$(/usr/bin/stat -c '%a' "$dir" 2>/dev/null || echo "")
+if [ "$dir_mode" != "755" ] || ! owner_accepted "$dir_owner" "$dir_owner"; then
+  exit 1
+fi
+if [ -L "$state" ] || [ ! -f "$state" ]; then
+  exit 1
+fi
+owner=$(/usr/bin/stat -c '%u' "$state" 2>/dev/null || echo "")
+mode=$(/usr/bin/stat -c '%a' "$state" 2>/dev/null || echo "000")
+if ! mode_not_shared_write "$mode" || ! owner_accepted "$owner" "$dir_owner" || [ ! -r "$state" ]; then
+  exit 1
+fi
+llama=""
+assistant=""
+while IFS= read -r line; do
+  if [ "$line" = "/usr/bin/llama-server (enforce)" ]; then
+    llama=$line
+  elif [ "$line" = "emperor-ia (enforce)" ]; then
+    assistant=$line
+  fi
+done < "$state"
+if [ "$llama" = "/usr/bin/llama-server (enforce)" ] && [ "$assistant" = "emperor-ia (enforce)" ]; then
+  exit 0
+fi
+exit 1

@@ -1,0 +1,15 @@
+[Unit]
+Description=Laisse le greeter visible quelques secondes (CI)
+DefaultDependencies=no
+Before=lightdm.service display-manager.service
+After=local-fs.target
+ConditionCredential=agentic.ci
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/agentic-os/greeter-hold
+ImportCredential=agentic.ci
+
+[Install]
+WantedBy=graphical.target

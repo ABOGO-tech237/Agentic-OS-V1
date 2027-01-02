@@ -1,0 +1,172 @@
+#!/bin/bash
+# Raccourci Super+Espace et appel du dock partagé. GNU GPL v3.
+# Le dock lui-même est tenu par /usr/libexec/agentic-os/agentic-dock.
+set -euo pipefail
+
+MARKER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/agentic-chat"
+TOGGLE_CMD="/usr/bin/agentic-chat --toggle"
+PANEL_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/xfce4/panel"
+ICON_MIGRATION_MARKER="$MARKER_DIR/icons-migrated-r16"
+
+mkdir -p "$MARKER_DIR"
+
+dock_bin() {
+  if [[ -n "${AGENTIC_DOCK:-}" && -x "${AGENTIC_DOCK}" ]]; then
+    printf '%s\n' "$AGENTIC_DOCK"
+    return 0
+  fi
+  if [[ -x /usr/libexec/agentic-os/agentic-dock ]]; then
+    printf '%s\n' /usr/libexec/agentic-os/agentic-dock
+    return 0
+  fi
+  local here
+  here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+  local candidate
+  for candidate in \
+    "$here/../../agentic-os/agentic-dock" \
+    "$here/../../../../../agentic-core/tree/usr/libexec/agentic-os/agentic-dock"; do
+    if [[ -x "$candidate" ]]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+wait_for_desktop() {
+  local i=0
+  command -v xfconf-query >/dev/null 2>&1 || return 0
+  while [[ "$i" -lt 30 ]]; do
+    if pgrep -x xfce4-panel >/dev/null 2>&1 && pgrep -x xfdesktop >/dev/null 2>&1; then
+      if xfconf-query -c xfce4-panel -p /panels >/dev/null 2>&1; then
+        return 0
+      fi
+    fi
+    i=$((i + 1))
+    sleep 1
+  done
+  return 0
+}
+
+apply_shortcut() {
+  command -v xfconf-query >/dev/null 2>&1 || return 0
+  local prop="/commands/custom/<Super>space"
+  if xfconf-query -c xfce4-keyboard-shortcuts -p "$prop" >/dev/null 2>&1; then
+    xfconf-query -c xfce4-keyboard-shortcuts -p "$prop" -s "$TOGGLE_CMD" || true
+  else
+    xfconf-query -c xfce4-keyboard-shortcuts -p "$prop" -n -t string -s "$TOGGLE_CMD" || true
+  fi
+  local stop_prop="/commands/custom/<Primary><Alt>Escape"
+  local stop_cmd="/usr/bin/agentic-cu-stop"
+  if xfconf-query -c xfce4-keyboard-shortcuts -p "$stop_prop" >/dev/null 2>&1; then
+    xfconf-query -c xfce4-keyboard-shortcuts -p "$stop_prop" -s "$stop_cmd" || true
+  else
+    xfconf-query -c xfce4-keyboard-shortcuts -p "$stop_prop" -n -t string -s "$stop_cmd" || true
+  fi
+}
+
+desktop_dirs() {
+  local dir
+  printf '%s\n' "$HOME/Desktop" "$HOME/Bureau"
+  if command -v xdg-user-dir >/dev/null 2>&1; then
+    dir=$(xdg-user-dir DESKTOP 2>/dev/null || true)
+    [[ -n "$dir" && "$dir" != "$HOME" ]] && printf '%s\n' "$dir"
+  fi
+}
+
+migrate_one_launcher() {
+  local file=$1 old_icon=$2 new_icon=$3 wmclass=$4
+  local tmp current
+  [[ -f "$file" && ! -L "$file" ]] || return 0
+  grep -q '^\[Desktop Entry\]' "$file" || return 0
+  current=$(awk -F= '/^Icon=/ {print substr($0, 6); exit}' "$file")
+  current=${current##*/}
+  tmp=$(mktemp "${file}.agentic-XXXXXX") || return 0
+  if [[ "$current" == "$old_icon" || "$current" == "${old_icon}.png" || "$current" == "${old_icon}.svg" ]]; then
+    awk -v icon="$new_icon" '
+      BEGIN { done = 0 }
+      /^Icon=/ && !done { print "Icon=" icon; done = 1; next }
+      { print }
+    ' "$file" >"$tmp"
+  else
+    cat "$file" >"$tmp"
+  fi
+  if [[ -n "$wmclass" ]] && ! grep -q '^StartupWMClass=' "$tmp"; then
+    printf 'StartupWMClass=%s\n' "$wmclass" >>"$tmp"
+  fi
+  if cmp -s "$file" "$tmp"; then
+    rm -f "$tmp"
+    return 0
+  fi
+  chmod --reference="$file" "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$file"
+}
+
+migrate_profile_icons() {
+  local dir file numbered
+  [[ -f "$ICON_MIGRATION_MARKER" ]] && return 0
+  if [[ -d "$PANEL_DIR" ]]; then
+    for dir in "$PANEL_DIR"/launcher-*; do
+      [[ -d "$dir" ]] || continue
+      migrate_one_launcher "$dir/agentic-chat.desktop" agentic-chat agentic-os org.agentic.Chat
+      migrate_one_launcher "$dir/agentic-welcome.desktop" agentic-welcome preferences-desktop-user org.agentic.Welcome
+      for numbered in "$dir"/*.desktop; do
+        [[ -f "$numbered" ]] || continue
+        if grep -q '^X-XFCE-Source=file:///usr/share/applications/agentic-chat.desktop' "$numbered"; then
+          migrate_one_launcher "$numbered" agentic-chat agentic-os org.agentic.Chat
+        fi
+        if grep -q '^X-XFCE-Source=file:///usr/share/applications/agentic-welcome.desktop' "$numbered"; then
+          migrate_one_launcher "$numbered" agentic-welcome preferences-desktop-user org.agentic.Welcome
+        fi
+      done
+    done
+  fi
+  while IFS= read -r dir; do
+    [[ -d "$dir" ]] || continue
+    migrate_one_launcher "$dir/agentic-chat.desktop" agentic-chat agentic-os org.agentic.Chat
+    migrate_one_launcher "$dir/agentic-welcome.desktop" agentic-welcome preferences-desktop-user org.agentic.Welcome
+  done < <(desktop_dirs | awk '!seen[$0]++')
+  dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+  migrate_one_launcher "$dir/agentic-chat.desktop" agentic-chat agentic-os org.agentic.Chat
+  migrate_one_launcher "$dir/agentic-welcome.desktop" agentic-welcome preferences-desktop-user org.agentic.Welcome
+  mkdir -p "$MARKER_DIR"
+  printf 'ok\n' >"$ICON_MIGRATION_MARKER"
+}
+
+wait_for_ci_capture() {
+  local i=0
+  while [[ "$i" -lt 15 ]]; do
+    if [[ -f /run/agentic-os/hold-autostart ]]; then
+      break
+    fi
+    i=$((i + 1))
+    sleep 1
+  done
+  if [[ -f /run/agentic-os/hold-autostart ]]; then
+    i=0
+    while [[ "$i" -lt 900 ]]; do
+      if [[ ! -f /run/agentic-os/hold-autostart ]]; then
+        return 0
+      fi
+      i=$((i + 1))
+      sleep 1
+    done
+  fi
+}
+
+if [[ "${1:-}" == "--force" ]]; then
+  shift
+fi
+
+if [[ "${1:-}" == "--autostart" ]]; then
+  wait_for_ci_capture
+  wait_for_desktop
+fi
+
+apply_shortcut
+migrate_profile_icons
+dock=$(dock_bin) || {
+  echo "agentic-chat: agentic-dock introuvable" >&2
+  exit 1
+}
+"$dock"

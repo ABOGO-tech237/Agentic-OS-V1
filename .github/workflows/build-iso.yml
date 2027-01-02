@@ -95,6 +95,9 @@ jobs:
       - name: Contrôle du parseur de la couche IA
         run: bash tests/lotc-smoke-selftest.sh
 
+      - name: Contrôle du parseur Agentic OS v2
+        run: bash tests/lotv2-smoke-selftest.sh
+
       - name: Résoudre l'ISO source
         run: |
           set -euo pipefail
@@ -142,7 +145,7 @@ jobs:
           echo "status=$(cat source-meta/emperor.status)" >> "$GITHUB_OUTPUT"
 
       - name: Enregistrer la source Emperor dans le cache
-        if: steps.emperor-cache.outputs.cache-hit != 'true' && steps.emperor-fetch.outputs.status != 'cache-fallback'
+        if: steps.emperor-cache.outputs.cache-hit != 'true' && steps.emperor-fetch.outputs.status == 'miss'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: cache/emperor-source.zip
@@ -265,14 +268,18 @@ jobs:
             results/serial-uefi.log
             results/serial-uefi-sb.log
             results/screen-bios.png
+            results/greeter-bios.png
             results/screen-uefi.png
+            results/greeter-uefi.png
             results/screen-uefi-sb.png
+            results/greeter-uefi-sb.png
             results/smoke-bios.txt
             results/smoke-uefi.txt
             results/smoke-uefi-sb.txt
             results/smoke-offline.txt
             results/serial-offline.log
             results/screen-offline.png
+            results/greeter-offline.png
             results/boot-bios.txt
             results/boot-uefi.txt
             results/boot-uefi-sb.txt
@@ -352,6 +359,12 @@ jobs:
             done
           } >> "$GITHUB_STEP_SUMMARY"
           for fw in bios uefi uefi-sb offline noci; do
+            echo "===== diagnostics session ${fw} ====="
+            if grep -q 'AGENTIC_OS_SESSION_DIAG_BEGIN' "results/serial-${fw}.log" 2>/dev/null; then
+              awk '/AGENTIC_OS_SESSION_DIAG_BEGIN/,/AGENTIC_OS_SESSION_DIAG_END/' "results/serial-${fw}.log"
+            else
+              echo "(diagnostics de session absents ${fw})"
+            fi
             echo "===== tail -n 80 serial-${fw}.log ====="
             tail -n 80 "results/serial-${fw}.log" 2>/dev/null || echo "(journal série ${fw} absent)"
             echo "===== marqueurs ${fw} ====="

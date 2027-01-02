@@ -1,0 +1,463 @@
+#!/bin/bash
+# apply-pinto-theme : pose l'identite Agentic OS (design Pinto v5) sur une racine Xubuntu.
+# Usage : apply-pinto-theme [RACINE]
+# Base libre : Greybird-dark (GPL-2+ / CC-BY-SA-3.0+) remappe Braise, icones Papirus-Dark (GPL-3)
+# sous les tuiles de Pinto, curseur Adwaita, polices Montserrat / Urbanist / JetBrains Mono (OFL).
+set -euo pipefail
+ROOT=${1:-/}
+ROOT=${ROOT%/}
+# « / » devient vide : les chemins restent /etc/..., sans double slash.
+# Une session utilisateur ne doit pas écrire dans /etc : xfconf y refuse
+# ensuite xsettings.xml (Permission non accordée).
+if [[ -z "$ROOT" && "$(id -u)" -ne 0 ]]; then
+  echo "apply-pinto-theme: session utilisateur, /etc n'est pas modifié" >&2
+  exit 0
+fi
+
+# Mode tolérant (AGENTIC_THEME_TOLERANT=1, postinst d'emperor-themes) : un
+# fichier de configuration qui est un dossier, ou un XML xfconf illisible (XML
+# invalide ou vide), est laissé intact ; un avertissement est écrit sur la
+# sortie d'erreur et le reste du thème est appliqué. Les autres erreurs
+# arrêtent toujours le script. Sans la variable (appels directs,
+# tools/pinto/run-session.sh), comportement inchangé.
+TOLERANT=0
+[[ "${AGENTIC_THEME_TOLERANT:-}" == 1 ]] && TOLERANT=1
+declare -A IGNORES=()
+
+avertir() {
+  echo "emperor-themes : avertissement : $1 $2 ; fichier laissé intact, le thème n'y est pas appliqué" >&2
+}
+
+# xml_lisible FICHIER : 0 si python3 sait lire ce XML.
+xml_lisible() {
+  python3 -c 'import sys, xml.etree.ElementTree as ET; ET.parse(sys.argv[1])' "$1" 2>/dev/null
+}
+
+# ignorer CIBLE [xml] : vrai si la cible doit être laissée intacte.
+ignorer() {
+  local cible=$1 type=${2:-}
+  [[ $TOLERANT -eq 1 ]] || return 1
+  if [[ -n "${IGNORES[$cible]:-}" ]]; then return 0; fi
+  if [[ -d "$cible" || ( -L "$cible" && ! -e "$cible" ) ]]; then
+    IGNORES[$cible]=1
+    avertir "$cible" "n'est pas un fichier ordinaire"
+    return 0
+  fi
+  if [[ "$type" == xml && -f "$cible" ]] && ! xml_lisible "$cible"; then
+    IGNORES[$cible]=1
+    avertir "$cible" "n'est pas un XML valide"
+    return 0
+  fi
+  return 1
+}
+
+# ecrire CIBLE [xml] : écrit l'entrée standard dans CIBLE, sauf si elle doit
+# être laissée intacte.
+ecrire() {
+  local cible=$1
+  if ignorer "$cible" "${2:-}"; then
+    cat >/dev/null
+    return 0
+  fi
+  cat > "$cible"
+}
+X=$ROOT/etc/xdg/xfce4
+XML=$X/xfconf/xfce-perchannel-xml
+SKEL=$ROOT/etc/skel/.config/xfce4
+WALL=/usr/share/backgrounds/agentic-os/braise-1920x1080.jpg
+# AGENTIC_REGLAGES_XDG=conserver (postinst d'emperor-themes hors première
+# installation) : les fichiers de /etc/xdg et /etc/skel ne sont ni modifiés ni
+# recréés. Sans la variable (appels directs), comportement inchangé.
+if [[ "${AGENTIC_REGLAGES_XDG:-poser}" != conserver ]]; then
+mkdir -p "$XML" "$SKEL/panel" "$X/terminal"
+
+cat <<'EOF' | ecrire "$XML/xsettings.xml" xml
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xsettings" version="1.0">
+  <property name="Net" type="empty">
+    <property name="ThemeName" type="string" value="Agentic-Braise"/>
+    <property name="IconThemeName" type="string" value="Agentic-Braise"/>
+  </property>
+  <property name="Gtk" type="empty">
+    <property name="FontName" type="string" value="Montserrat Medium 10"/>
+    <property name="MonospaceFontName" type="string" value="JetBrains Mono 10"/>
+    <property name="CursorThemeName" type="string" value="Adwaita"/>
+    <property name="CursorThemeSize" type="int" value="24"/>
+    <property name="DecorationLayout" type="string" value=":minimize,maximize,close"/>
+  </property>
+  <property name="Xft" type="empty">
+    <property name="Antialias" type="int" value="1"/>
+    <property name="HintStyle" type="string" value="hintslight"/>
+    <property name="RGBA" type="string" value="none"/>
+    <property name="DPI" type="int" value="96"/>
+  </property>
+</channel>
+EOF
+
+cat <<'EOF' | ecrire "$XML/xfwm4.xml" xml
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfwm4" version="1.0">
+  <property name="general" type="empty">
+    <property name="theme" type="string" value="Agentic-Braise"/>
+    <property name="title_font" type="string" value="Montserrat SemiBold 10"/>
+    <property name="title_alignment" type="string" value="center"/>
+    <property name="button_layout" type="string" value="O|HMC"/>
+    <property name="use_compositing" type="bool" value="true"/>
+    <property name="show_frame_shadow" type="bool" value="true"/>
+    <property name="show_popup_shadow" type="bool" value="true"/>
+    <property name="workspace_count" type="int" value="1"/>
+  </property>
+</channel>
+EOF
+
+{
+  echo '<?xml version="1.0" encoding="UTF-8"?>'
+  echo '<channel name="xfce4-desktop" version="1.0">'
+  echo '  <property name="backdrop" type="empty"><property name="screen0" type="empty">'
+  for m in monitor0 monitorscreen monitorVirtual-1 monitorVirtual1 monitoreDP-1 monitorHDMI-1 monitorDP-1 monitorVGA-1 monitorLVDS-1; do
+    echo "    <property name=\"$m\" type=\"empty\"><property name=\"workspace0\" type=\"empty\">"
+    echo "      <property name=\"color-style\" type=\"int\" value=\"0\"/>"
+    echo "      <property name=\"image-style\" type=\"int\" value=\"5\"/>"
+    echo "      <property name=\"last-image\" type=\"string\" value=\"$WALL\"/>"
+    echo "    </property></property>"
+  done
+  echo '  </property></property>'
+  cat <<'EOF'
+  <property name="desktop-icons" type="empty">
+    <property name="style" type="int" value="2"/>
+    <property name="icon-size" type="uint" value="52"/>
+    <property name="font-size" type="double" value="9"/>
+    <property name="use-custom-font-size" type="bool" value="true"/>
+    <property name="file-icons" type="empty">
+      <property name="show-home" type="bool" value="true"/>
+      <property name="show-filesystem" type="bool" value="true"/>
+      <property name="show-trash" type="bool" value="true"/>
+      <property name="show-removable" type="bool" value="false"/>
+    </property>
+  </property>
+  <property name="windowlist-menu" type="empty">
+    <property name="show-add-remove-workspaces" type="bool" value="false"/>
+  </property>
+</channel>
+EOF
+} | ecrire "$XML/xfce4-desktop.xml" xml
+
+cat <<'EOF' | ecrire "$XML/xfce4-panel.xml" xml
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-panel" version="1.0">
+  <property name="configver" type="int" value="2"/>
+  <property name="panels" type="array">
+    <value type="int" value="1"/>
+    <value type="int" value="2"/>
+    <property name="dark-mode" type="bool" value="true"/>
+    <property name="panel-1" type="empty">
+      <property name="position" type="string" value="p=6;x=0;y=0"/>
+      <property name="length" type="double" value="100"/>
+      <property name="position-locked" type="bool" value="true"/>
+      <property name="size" type="uint" value="34"/>
+      <property name="icon-size" type="uint" value="17"/>
+      <property name="background-style" type="uint" value="1"/>
+      <property name="background-rgba" type="array">
+        <value type="double" value="0.043"/><value type="double" value="0.043"/><value type="double" value="0.051"/><value type="double" value="0.88"/>
+      </property>
+      <property name="plugin-ids" type="array">
+        <value type="int" value="1"/><value type="int" value="2"/><value type="int" value="3"/><value type="int" value="4"/>
+        <value type="int" value="5"/><value type="int" value="6"/><value type="int" value="7"/><value type="int" value="8"/>
+      </property>
+    </property>
+    <property name="panel-2" type="empty">
+      <property name="position" type="string" value="p=0;x=960;y=1012"/>
+      <property name="length" type="double" value="1"/>
+      <property name="length-adjust" type="bool" value="true"/>
+      <property name="position-locked" type="bool" value="true"/>
+      <property name="size" type="uint" value="58"/>
+      <property name="icon-size" type="uint" value="38"/>
+      <property name="background-style" type="uint" value="0"/>
+      <property name="autohide-behavior" type="uint" value="0"/>
+      <property name="dont-reserve-space" type="bool" value="false"/>
+      <property name="plugin-ids" type="array">
+        <value type="int" value="11"/><value type="int" value="12"/><value type="int" value="13"/><value type="int" value="14"/>
+        <value type="int" value="15"/><value type="int" value="16"/><value type="int" value="17"/>
+      </property>
+    </property>
+  </property>
+  <property name="plugins" type="empty">
+    <property name="plugin-1" type="string" value="whiskermenu"/>
+    <property name="plugin-2" type="string" value="tasklist">
+      <property name="grouping" type="uint" value="0"/>
+      <property name="flat-buttons" type="bool" value="true"/>
+      <property name="show-handle" type="bool" value="false"/>
+    </property>
+    <property name="plugin-3" type="string" value="separator">
+      <property name="expand" type="bool" value="true"/>
+      <property name="style" type="uint" value="0"/>
+    </property>
+    <property name="plugin-4" type="string" value="systray">
+      <property name="square-icons" type="bool" value="true"/>
+    </property>
+    <property name="plugin-5" type="string" value="pulseaudio"/>
+    <property name="plugin-6" type="string" value="notification-plugin"/>
+    <property name="plugin-7" type="string" value="clock">
+      <property name="mode" type="uint" value="2"/>
+      <property name="digital-layout" type="uint" value="3"/>
+      <property name="digital-time-format" type="string" value="%a %-d %b, %H:%M"/>
+      <property name="digital-time-font" type="string" value="Montserrat SemiBold 10"/>
+    </property>
+    <property name="plugin-8" type="string" value="actions">
+      <property name="appearance" type="uint" value="1"/>
+      <property name="button-title" type="uint" value="0"/>
+      <property name="items" type="array">
+        <value type="string" value="+lock-screen"/><value type="string" value="+logout"/>
+        <value type="string" value="+restart"/><value type="string" value="+shutdown"/>
+      </property>
+    </property>
+    <property name="plugin-11" type="string" value="launcher"><property name="items" type="array"><value type="string" value="xfce4-terminal-emulator.desktop"/></property></property>
+    <property name="plugin-12" type="string" value="launcher"><property name="items" type="array"><value type="string" value="xfce4-file-manager.desktop"/></property></property>
+    <property name="plugin-13" type="string" value="launcher"><property name="items" type="array"><value type="string" value="xfce4-web-browser.desktop"/></property></property>
+    <property name="plugin-14" type="string" value="launcher"><property name="items" type="array"><value type="string" value="org.xfce.mousepad.desktop"/></property></property>
+    <property name="plugin-15" type="string" value="launcher"><property name="items" type="array"><value type="string" value="xfce-settings-manager.desktop"/></property></property>
+    <property name="plugin-16" type="string" value="separator"><property name="style" type="uint" value="1"/></property>
+    <property name="plugin-17" type="string" value="launcher"><property name="items" type="array"><value type="string" value="emperor-ia.desktop"/></property></property>
+  </property>
+</channel>
+EOF
+
+cat <<'EOF' | ecrire "$XML/xfce4-notifyd.xml" xml
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-notifyd" version="1.0">
+  <property name="theme" type="string" value="Agentic-Braise"/>
+  <property name="notify-location" type="string" value="top-right"/>
+  <property name="initial-opacity" type="double" value="1"/>
+  <property name="expire-timeout" type="int" value="30"/>
+</channel>
+EOF
+
+for pair in 11:xfce4-terminal-emulator 12:xfce4-file-manager 13:xfce4-web-browser 14:org.xfce.mousepad 15:xfce-settings-manager 17:emperor-ia; do
+  id=${pair%%:*}; f=${pair#*:}.desktop
+  mkdir -p "$SKEL/panel/launcher-$id"
+  if [[ -f "$ROOT/usr/share/applications/$f" ]]; then cp "$ROOT/usr/share/applications/$f" "$SKEL/panel/launcher-$id/$f"; fi
+done
+
+cat <<'EOF' | ecrire "$SKEL/panel/whiskermenu-1.rc"
+favorites=xfce4-terminal-emulator.desktop,emperor-ia.desktop,xfce4-file-manager.desktop,xfce4-web-browser.desktop,org.xfce.mousepad.desktop,emperor-ia-reglages.desktop,emperor-ia-journal.desktop,xfce-settings-manager.desktop
+button-icon=/usr/share/agentic-os/menu-logo.png
+show-button-title=false
+show-button-icon=true
+launcher-show-name=true
+launcher-show-description=true
+item-icon-size=3
+category-icon-size=-1
+view-mode=1
+position-search-alternate=false
+position-commands-alternate=false
+position-categories-alternate=false
+position-profile-alternate=false
+profile-shape=0
+menu-width=610
+menu-height=520
+menu-opacity=100
+command-settings=xfce4-settings-manager
+show-command-settings=true
+command-lockscreen=xflock4
+show-command-lockscreen=true
+command-logoutuser=xfce4-session-logout --logout --fast
+show-command-logout=false
+show-command-logoutuser=true
+command-shutdown=xfce4-session-logout --halt --fast
+show-command-shutdown=true
+show-command-switchuser=false
+show-command-menueditor=false
+EOF
+
+for t in "$X/terminal/terminalrc" "$SKEL/terminal/terminalrc"; do
+  mkdir -p "$(dirname "$t")"
+  cat <<'EOF' | ecrire "$t"
+[Configuration]
+FontName=JetBrains Mono 11
+FontUseSystem=FALSE
+ColorForeground=#F4F4F7
+ColorBackground=#0E0E12
+ColorCursor=#FF2A35
+ColorCursorUseDefault=FALSE
+ColorBold=#F5F4F3
+ColorBoldUseDefault=FALSE
+ColorPalette=#141418;#FF5A62;#4FB286;#E8A33D;#7EB6E0;#C7A3C4;#8FD0C6;#F5F4F3;#8A8A93;#FF2A35;#7DCCAA;#F0C06A;#9CC7EA;#E7C4DE;#B7E0D8;#FFFFFF
+ColorSelection=#3A0A0E
+ColorSelectionUseDefault=FALSE
+TabActivityColor=#FF2A35
+MiscMenubarDefault=FALSE
+MiscToolbarDefault=FALSE
+MiscBordersDefault=TRUE
+MiscCursorShape=TERMINAL_CURSOR_SHAPE_BLOCK
+MiscCursorBlinks=FALSE
+ScrollingBar=TERMINAL_SCROLLBAR_NONE
+MiscDefaultGeometry=96x28
+TitleMode=TERMINAL_TITLE_REPLACE
+EOF
+done
+fi
+
+# AGENTIC_ECRAN_CONNEXION=conserver (postinst d'emperor-themes hors premiere
+# installation) : l'ecran de connexion et Plymouth ne sont plus reecrits, et un
+# fichier supprime par l'administrateur n'est pas recree. Sans la variable
+# (appels directs, tools/pinto/run-session.sh), comportement inchange.
+if [[ "${AGENTIC_ECRAN_CONNEXION:-poser}" != conserver ]]; then
+mkdir -p "$ROOT/etc/lightdm"
+cat <<'EOF' | ecrire "$ROOT/etc/lightdm/lightdm-gtk-greeter.conf"
+[greeter]
+background=/usr/share/agentic-os/fonds/braise-greeter-1920x1080.jpg
+user-background=false
+theme-name=Agentic-Braise
+icon-theme-name=Agentic-Braise
+cursor-theme-name=Adwaita
+font-name=Montserrat Medium 10
+xft-antialias=true
+xft-hintstyle=hintslight
+default-user-image=/usr/share/icons/Papirus/48x48/status/avatar-default.svg
+indicators=~spacer;~session;~layout;~a11y;~clock;~power
+clock-format=%a %-d %b, %H:%M
+position=50%,center 50%,center
+round-user-image=false
+panel-position=top
+EOF
+
+if [[ -d "$ROOT/usr/share/plymouth/themes/agentic-braise" ]]; then
+  mkdir -p "$ROOT/etc/plymouth"
+  printf '[Daemon]\nTheme=agentic-braise\nShowDelay=0\nDeviceTimeout=8\n' | ecrire "$ROOT/etc/plymouth/plymouthd.conf"
+fi
+fi
+echo "apply-pinto-theme: OK ($ROOT)"
+
+# AGENTIC_REGLAGES_XDG=conserver (postinst d'emperor-themes hors première
+# installation) : les fichiers de /etc/xdg et /etc/skel ne sont ni modifiés ni
+# recréés. Sans la variable (appels directs), comportement inchangé.
+if [[ "${AGENTIC_REGLAGES_XDG:-poser}" != conserver ]]; then
+# Thunar (Pinto 04) : vue en liste, barre de chemin en fil d'Ariane, barre latérale en raccourcis
+mkdir -p "$XML" "$SKEL"
+cat <<'EOF' | ecrire "$XML/thunar.xml" xml
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="thunar" version="1.0">
+  <property name="last-view" type="string" value="ThunarDetailsView"/>
+  <property name="last-location-bar" type="string" value="ThunarLocationButtons"/>
+  <property name="last-side-pane" type="string" value="ThunarShortcutsPane"/>
+  <property name="last-details-view-zoom-level" type="string" value="THUNAR_ZOOM_LEVEL_50_PERCENT"/>
+  <property name="last-show-hidden" type="bool" value="false"/>
+  <property name="misc-date-style" type="string" value="THUNAR_DATE_STYLE_SIMPLE"/>
+  <property name="misc-folders-first" type="bool" value="true"/>
+  <property name="shortcuts-icon-size" type="string" value="THUNAR_ICON_SIZE_SMALLER"/>
+  <property name="last-window-width" type="int" value="900"/>
+  <property name="last-window-height" type="int" value="600"/>
+  <property name="last-separator-position" type="int" value="180"/>
+</channel>
+EOF
+echo "apply-pinto-theme: thunar OK"
+
+# Session Xfce : xfdesktop (fond et icones) est livre avec la priorite 35, apres le
+# panneau (25) et Thunar (30), d'ou un fond noir sous la barre au demarrage. On le
+# lance avant le panneau. Idempotent, session Failsafe X11 seulement.
+for f in "$ROOT/etc/xdg/xfce4" "$ROOT/etc/xdg/xdg-xubuntu/xfce4"; do
+  f=$f/xfconf/xfce-perchannel-xml/xfce4-session.xml
+  if [[ -f "$f" ]]; then
+    sed -i '/value="xfdesktop"/,/_PerScreen/ s/\(_Priority" type="int" value="\)35"/\122"/' "$f"
+  fi
+done
+echo "apply-pinto-theme: ordre de session OK"
+
+# Session Xubuntu : XDG_CONFIG_DIRS=/etc/xdg/xdg-xubuntu:/etc/xdg. Les fichiers de
+# xdg-xubuntu passent avant /etc/xdg (icones elementary, panneau Xubuntu) : on y
+# recopie la configuration Pinto pour qu'elle gagne dans la session live.
+XU=$ROOT/etc/xdg/xdg-xubuntu/xfce4
+if [[ -d "$XU" ]]; then
+  if [[ $TOLERANT -eq 1 ]]; then
+    # Copie fichier par fichier : ni une source ni une destination laissée
+    # intacte n'est recopiée ou écrasée.
+    while IFS= read -r -d '' src; do
+      rel=${src#"$X"/}
+      if [[ -d "$src" && ! -L "$src" ]]; then
+        mkdir -p "$XU/$rel"
+        continue
+      fi
+      type=""
+      [[ "$src" == *.xml ]] && type=xml
+      ignorer "$src" "$type" && continue
+      ignorer "$XU/$rel" "$type" && continue
+      mkdir -p "$XU/$(dirname "$rel")"
+      cp -a "$src" "$XU/$rel"
+    done < <(find "$X" -mindepth 1 -print0)
+  else
+    cp -a "$X/." "$XU/"
+  fi
+  echo "apply-pinto-theme: xdg-xubuntu OK"
+fi
+
+# apply-braise-theme (lance avant) cree des xfconf dans /etc/skel avec les icones
+# elementary : le profil de l'utilisateur live gagne sur /etc/xdg. On y pose la
+# configuration Pinto pour que les tuiles et l'icone emperor-ia soient utilisees.
+SKX=$SKEL/xfconf/xfce-perchannel-xml
+mkdir -p "$SKX"
+if [[ $TOLERANT -eq 1 ]]; then
+  for src in "$XML"/*.xml; do
+    [[ -e "$src" ]] || continue
+    dst="$SKX/$(basename "$src")"
+    ignorer "$src" xml && continue
+    ignorer "$dst" xml && continue
+    cp -f "$src" "$dst"
+  done
+else
+  cp -f "$XML"/*.xml "$SKX/"
+fi
+echo "apply-pinto-theme: skel xfconf OK"
+
+# Avatar de l'utilisateur (menu Whisker, greeter) : silhouette avatar-default de Papirus, aucun ~/.face livre.
+
+# Localisation FR Bureau + prompt terminal colore Agentic OS (Bello r2)
+mkdir -p "$ROOT/etc/skel/.config"
+cat <<'EOF' | ecrire "$ROOT/etc/skel/.config/user-dirs.dirs"
+XDG_DESKTOP_DIR="$HOME/Bureau"
+XDG_DOWNLOAD_DIR="$HOME/Téléchargements"
+XDG_TEMPLATES_DIR="$HOME/Modèles"
+XDG_PUBLICSHARE_DIR="$HOME/Public"
+XDG_DOCUMENTS_DIR="$HOME/Documents"
+XDG_MUSIC_DIR="$HOME/Musique"
+XDG_PICTURES_DIR="$HOME/Images"
+XDG_VIDEOS_DIR="$HOME/Vidéos"
+EOF
+# Les dossiers francais doivent exister : sinon xdg-user-dirs-update (session)
+# remet chaque dossier sur $HOME/, le bureau devient le dossier personnel et
+# xdg-xubuntu-templates y copie ses 3 modeles (vus sur le bureau live v6).
+mkdir -p "$ROOT/etc/skel/Bureau" "$ROOT/etc/skel/Modèles" "$ROOT/etc/skel/Documents" \
+  "$ROOT/etc/skel/Téléchargements" "$ROOT/etc/skel/Images" "$ROOT/etc/skel/Musique" \
+  "$ROOT/etc/skel/Vidéos" "$ROOT/etc/skel/Public"
+printf 'fr_FR\n' > "$ROOT/etc/skel/.config/user-dirs.locale"
+# Filet : service utilisateur lance avant xdg-user-dirs.service (voir ensure-user-dirs).
+# AGENTIC_USER_DIRS=conserver (postinst d'emperor-themes hors première
+# installation) : le lien d'activation n'est ni créé ni recréé.
+if [[ "${AGENTIC_USER_DIRS:-poser}" != conserver ]]; then
+  mkdir -p "$ROOT/etc/systemd/user/graphical-session-pre.target.wants"
+  ln -sfn /usr/lib/systemd/user/agentic-user-dirs.service \
+    "$ROOT/etc/systemd/user/graphical-session-pre.target.wants/agentic-user-dirs.service"
+fi
+if [[ -f "$ROOT/etc/skel/.bashrc" ]] && ! grep -q "AGENTIC_PROMPT" "$ROOT/etc/skel/.bashrc"; then
+  cat >> "$ROOT/etc/skel/.bashrc" <<'EOF'
+# AGENTIC_PROMPT
+PS1='\[\e[1;38;2;244;244;247m\]\u\[\e[0;38;2;161;161;178m\]@\[\e[1;38;2;255;42;53m\]\h\[\e[0;38;2;161;161;178m\]:\[\e[0;38;2;244;244;247m\]\w\[\e[1;38;2;255;42;53m\] ❯ \[\e[0m\]'
+EOF
+fi
+
+# Padding interne VTE garanti dans /etc/skel/.config/gtk-3.0/gtk.css (Bello r3)
+mkdir -p "$ROOT/etc/skel/.config/gtk-3.0"
+cat <<'EOF' | ecrire "$ROOT/etc/skel/.config/gtk-3.0/gtk.css"
+VteTerminal, TerminalScreen, vte-terminal {
+  padding: 14px 16px 14px 16px;
+}
+EOF
+fi
+
+# Description courte FR pour Gestionnaire de parametres + clavier FR systeme (Bello r4)
+if [[ -f "$ROOT/usr/share/applications/xfce-settings-manager.desktop" ]]; then
+  sed -i 's/^Comment\[fr\]=.*/Comment[fr]=Régler le système/' "$ROOT/usr/share/applications/xfce-settings-manager.desktop"
+fi
+# Clavier : ce script ne touche plus /etc/default/keyboard. Le postinst le lance a
+# chaque mise a jour et reconfiguration, ce qui remettait le clavier de
+# l'utilisateur en fr. La construction pose fr (build/chroot-customize.sh), et
+# Calamares ecrit le choix fait a l'installation.

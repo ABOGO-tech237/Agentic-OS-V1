@@ -1,0 +1,26 @@
+[Icon Theme]
+Name=Agentic-Braise
+Comment=Papirus-Dark d'origine, dossiers rouges Papirus, logo officiel Agentic OS
+Inherits=Papirus-Dark,elementary-xfce-dark,Adwaita,hicolor
+Directories=scalable/apps,scalable/places,scalable/panel
+
+[scalable/apps]
+Size=48
+MinSize=16
+MaxSize=512
+Type=Scalable
+Context=Applications
+
+[scalable/places]
+Size=48
+MinSize=16
+MaxSize=512
+Type=Scalable
+Context=Places
+
+[scalable/panel]
+Size=22
+MinSize=8
+MaxSize=512
+Type=Scalable
+Context=Status

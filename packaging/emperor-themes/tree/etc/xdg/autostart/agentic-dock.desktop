@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Position du dock
+Exec=/usr/libexec/agentic-os/dock-position
+NoDisplay=true
+X-GNOME-Autostart-Phase=Initialization

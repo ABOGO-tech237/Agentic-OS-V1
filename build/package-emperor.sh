@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Construit les quatre paquets emperor-* à partir de packaging/.
+# Construit les quatre paquets emperor-* et agentic-os-identity à partir de packaging/.
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -17,36 +17,7 @@ require_cmd dpkg-deb find md5sum awk python3
 write_brand_pngs() {
   local dest=$1
   mkdir -p "$dest"
-  python3 - "$dest" <<'PY'
-import struct, sys, zlib
-from pathlib import Path
-
-def png(w, h, pixel):
-    raw = bytearray()
-    for y in range(h):
-        raw.append(0)
-        for x in range(w):
-            raw.extend(pixel(x, y, w, h))
-    def chunk(tag, data):
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
-    ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b"")
-
-def mark(x, y, w, h):
-    nx, ny = x / (w - 1), y / (h - 1)
-    r, g, b = 28, 36, 48
-    if 0.18 < ny < 0.28:
-        r, g, b = 176, 122, 62
-    if 0.62 < nx < 0.78 and 0.35 < ny < 0.82:
-        r, g, b = 232, 230, 227
-    if (nx - 0.38) ** 2 + (ny - 0.58) ** 2 < 0.012:
-        r, g, b = 61, 107, 140
-    return bytes((r, g, b, 255))
-
-out = Path(sys.argv[1])
-(out / "logo.png").write_bytes(png(128, 128, mark))
-(out / "welcome.png").write_bytes(png(640, 240, mark))
-PY
+  python3 "$SCRIPT_DIR/render-theme-assets.py" --calamares "$dest"
 }
 
 build_one() {
@@ -54,7 +25,11 @@ build_one() {
   local name version stage pkgroot
   name=$(basename "$src")
   version=$(awk -F': ' '/^Version: / {print $2; exit}' "$src/debian/control")
-  if [[ "$version" != "0.2.0" ]]; then
+  want=0.2.0
+  if [[ "$name" == "emperor-themes" || "$name" == "emperor-config" ]]; then
+    want=0.2.1
+  fi
+  if [[ "$version" != "$want" ]]; then
     log "version inattendue pour $name : $version"
     exit 1
   fi
@@ -64,12 +39,21 @@ build_one() {
   if [[ -d "$src/tree" ]]; then
     cp -a "$src/tree/." "$pkgroot/"
   fi
+  if [[ "$name" == "emperor-themes" ]]; then
+    python3 "$SCRIPT_DIR/render-theme-assets.py" --into "$pkgroot"
+  fi
   cp "$src/debian/control" "$pkgroot/DEBIAN/control"
   chmod 644 "$pkgroot/DEBIAN/control"
   if [[ -f "$src/debian/postinst" ]]; then
     cp "$src/debian/postinst" "$pkgroot/DEBIAN/postinst"
     chmod 755 "$pkgroot/DEBIAN/postinst"
   fi
+  for script in preinst postrm prerm; do
+    if [[ -f "$src/debian/$script" ]]; then
+      cp "$src/debian/$script" "$pkgroot/DEBIAN/$script"
+      chmod 755 "$pkgroot/DEBIAN/$script"
+    fi
+  done
   if [[ -f "$src/debian/conffiles" ]]; then
     cp "$src/debian/conffiles" "$pkgroot/DEBIAN/conffiles"
     chmod 644 "$pkgroot/DEBIAN/conffiles"
@@ -91,6 +75,24 @@ build_one() {
     ln -sfn ../agentic-os-cursor-setup.timer \
       "$pkgroot/usr/lib/systemd/system/timers.target.wants/agentic-os-cursor-setup.timer"
     write_brand_pngs "$pkgroot/usr/share/calamares/branding/agentic"
+    # Version affichée par Calamares = version de l'ISO (AGENTIC_VERSION,
+    # défini dans build-iso.sh ; même valeur par défaut hors build-iso.sh).
+    python3 - "$pkgroot/usr/share/calamares/branding/agentic/branding.desc" "${AGENTIC_VERSION:-0.3.0-lotC}" <<'PYVER'
+import re, sys
+path, version = sys.argv[1], sys.argv[2]
+if not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+~-]*", version):
+    sys.exit(f"version ISO invalide pour branding.desc : {version!r}")
+text = open(path, encoding="utf-8").read()
+for key in ("version", "shortVersion"):
+    text, n = re.subn(rf'^(  {key}: ).*$', lambda m: m.group(1) + f'"{version}"', text, flags=re.M)
+    if n != 1:
+        sys.exit(f"branding.desc : clé {key} trouvée {n} fois")
+for key in ("versionedName", "shortVersionedName"):
+    text, n = re.subn(rf'^(  {key}: )"([^"]*?) ?[0-9][^"]*"$', lambda m: m.group(1) + f'"{m.group(2)} {version}"', text, flags=re.M)
+    if n != 1:
+        sys.exit(f"branding.desc : clé {key} trouvée {n} fois")
+open(path, "w", encoding="utf-8").write(text)
+PYVER
   fi
   (
     cd "$pkgroot"
@@ -116,12 +118,17 @@ for src in "$REPO_ROOT"/packaging/emperor-*; do
   fi
   build_one "$src"
 done
+# Identité « Agentic OS » (os-release, lsb-release, issue, GRUB, logo hicolor).
+build_one "$REPO_ROOT/packaging/agentic-os-identity"
 
 expected=(emperor-menu emperor-themes emperor-config emperor-updater)
+expected+=(agentic-os-identity)
 for name in "${expected[@]}"; do
-  if ! compgen -G "$DEST/${name}_0.2.0_all.deb" >/dev/null; then
+  deb_version=0.2.0
+  [[ "$name" == "emperor-themes" || "$name" == "emperor-config" ]] && deb_version=0.2.1
+  if ! compgen -G "$DEST/${name}_${deb_version}_all.deb" >/dev/null; then
     log "paquet manquant : $name"
     exit 1
   fi
 done
-log "quatre paquets emperor-* prêts dans $DEST"
+log "paquets emperor-* et agentic-os-identity prêts dans $DEST"

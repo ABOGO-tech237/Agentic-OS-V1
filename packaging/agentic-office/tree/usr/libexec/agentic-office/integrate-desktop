@@ -1,0 +1,169 @@
+#!/bin/bash
+# Profil LibreOffice et appel du dock partagé. GNU GPL v3.
+# Le dock lui-même est tenu par /usr/libexec/agentic-os/agentic-dock.
+set -euo pipefail
+
+MARKER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/agentic-office"
+PROFILE_SRC="/usr/share/agentic-office/registrymodifications.xcu"
+PROFILE_SKEL="/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu"
+PROFILE_DST="${XDG_CONFIG_HOME:-$HOME/.config}/libreoffice/4/user/registrymodifications.xcu"
+PANEL_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/xfce4/panel"
+LAUNCHER_MARKER="$MARKER_DIR/launchers-migrated"
+LAUNCHER_MARKER_VERSION="braise-v2.5.1"
+
+mkdir -p "$MARKER_DIR"
+
+dock_bin() {
+  if [[ -n "${AGENTIC_DOCK:-}" && -x "${AGENTIC_DOCK}" ]]; then
+    printf '%s\n' "$AGENTIC_DOCK"
+    return 0
+  fi
+  if [[ -x /usr/libexec/agentic-os/agentic-dock ]]; then
+    printf '%s\n' /usr/libexec/agentic-os/agentic-dock
+    return 0
+  fi
+  local here
+  here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+  local candidate
+  for candidate in \
+    "$here/../../agentic-os/agentic-dock" \
+    "$here/../../../../../agentic-core/tree/usr/libexec/agentic-os/agentic-dock"; do
+    if [[ -x "$candidate" ]]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+seed_profile() {
+  local src="$PROFILE_SRC"
+  [[ -f "$PROFILE_SKEL" ]] && src="$PROFILE_SKEL"
+  [[ -f "$src" ]] || src="$PROFILE_SRC"
+  if [[ -f "$src" ]]; then
+    mkdir -p "$(dirname "$PROFILE_DST")"
+    if [[ ! -f "$PROFILE_DST" ]]; then
+      cp "$src" "$PROFILE_DST"
+    fi
+  fi
+  if [[ -x /usr/libexec/agentic-office/migrate-lo-profile ]]; then
+    if ! /usr/libexec/agentic-office/migrate-lo-profile; then
+      echo "agentic-office: migrate-lo-profile a échoué" >&2
+    fi
+  fi
+}
+
+migrate_launcher_copy() {
+  local file=$1 icon=$2 wmclass=$3 old_icon=$4
+  [[ -f "$file" && ! -L "$file" ]] || return 0
+  grep -q '^\[Desktop Entry\]' "$file" || return 0
+  local current base replace_icon=0
+  current=$(awk -F= '/^Icon=/ {print substr($0, 6); exit}' "$file")
+  base=${current##*/}
+  if [[ "$base" == "$old_icon" || "$base" == "$old_icon.png" || "$base" == "$old_icon.svg" ]]; then
+    replace_icon=1
+  fi
+  local tmp
+  tmp=$(mktemp "${file}.agentic-XXXXXX") || return 0
+  awk -v icon="$icon" -v wm="$wmclass" -v replace_icon="$replace_icon" '
+    BEGIN { seen_icon = 0; seen_wm = 0 }
+    /^Icon=/ && !seen_icon { if (replace_icon == 1) print "Icon=" icon; else print; seen_icon = 1; next }
+    /^Icon=/ { if (replace_icon == 1) next; print; next }
+    /^StartupWMClass=/ && !seen_wm { print "StartupWMClass=" wm; seen_wm = 1; next }
+    /^StartupWMClass=/ { next }
+    { print }
+    END {
+      if (!seen_icon && replace_icon == 1) print "Icon=" icon
+      if (!seen_wm) print "StartupWMClass=" wm
+    }
+  ' "$file" >"$tmp" || { rm -f "$tmp"; return 0; }
+  if cmp -s "$tmp" "$file"; then
+    rm -f "$tmp"
+    return 0
+  fi
+  chmod --reference="$file" "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$file"
+}
+
+migrate_launcher_copies() {
+  if [[ -f "$LAUNCHER_MARKER" ]] && [[ "$(cat "$LAUNCHER_MARKER" 2>/dev/null)" == "$LAUNCHER_MARKER_VERSION" ]]; then
+    return 0
+  fi
+  local data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
+  local desktop_dir=""
+  if command -v xdg-user-dir >/dev/null 2>&1; then
+    desktop_dir=$(xdg-user-dir DESKTOP 2>/dev/null || true)
+  fi
+  local -a dirs=("$PANEL_DIR" "$data_home/applications" "$HOME/Desktop" "$HOME/Bureau")
+  [[ -n "$desktop_dir" && "$desktop_dir" != "$HOME" ]] && dirs+=("$desktop_dir")
+  local dir name file
+  local -a names=(agentic-docs agentic-sheets agentic-slides)
+  local -a icons=(libreoffice-writer libreoffice-calc libreoffice-impress)
+  local -a classes=(agentic-writer agentic-calc agentic-impress)
+  local i
+  for dir in "${dirs[@]}"; do
+    [[ -d "$dir" ]] || continue
+    for i in 0 1 2; do
+      name=${names[$i]}
+      while IFS= read -r -d '' file; do
+        migrate_launcher_copy "$file" "${icons[$i]}" "${classes[$i]}" "$name"
+      done < <(find "$dir" -maxdepth 2 -type f -name "${name}.desktop" -print0 2>/dev/null)
+      while IFS= read -r -d '' file; do
+        if grep -q "^X-XFCE-Source=file:///usr/share/applications/${name}.desktop" "$file"; then
+          migrate_launcher_copy "$file" "${icons[$i]}" "${classes[$i]}" "$name"
+        fi
+      done < <(find "$dir" -maxdepth 2 -type f -name "*.desktop" -print0 2>/dev/null)
+    done
+  done
+  printf '%s\n' "$LAUNCHER_MARKER_VERSION" >"$LAUNCHER_MARKER"
+}
+
+wait_for_desktop() {
+  local i=0
+  while [[ "$i" -lt 30 ]]; do
+    if pgrep -x xfce4-panel >/dev/null 2>&1 && pgrep -x xfdesktop >/dev/null 2>&1; then
+      return 0
+    fi
+    i=$((i + 1))
+    sleep 1
+  done
+  return 0
+}
+
+wait_for_ci_capture() {
+  local i=0
+  while [[ "$i" -lt 15 ]]; do
+    if [[ -f /run/agentic-os/hold-autostart ]]; then
+      break
+    fi
+    i=$((i + 1))
+    sleep 1
+  done
+  if [[ -f /run/agentic-os/hold-autostart ]]; then
+    i=0
+    while [[ "$i" -lt 900 ]]; do
+      if [[ ! -f /run/agentic-os/hold-autostart ]]; then
+        return 0
+      fi
+      i=$((i + 1))
+      sleep 1
+    done
+  fi
+}
+
+if [[ "${1:-}" == "--force" ]]; then
+  rm -f "$LAUNCHER_MARKER"
+fi
+
+if [[ "${1:-}" == "--autostart" ]]; then
+  wait_for_ci_capture
+  wait_for_desktop
+fi
+
+seed_profile
+migrate_launcher_copies
+dock=$(dock_bin) || {
+  echo "agentic-office: agentic-dock introuvable" >&2
+  exit 1
+}
+"$dock"

@@ -1,0 +1,17 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Agentic Docs
+Name[fr]=Agentic Docs
+GenericName=Traitement de texte
+GenericName[fr]=Traitement de texte
+Comment=Documents Writer avec ruban moderne et assistant Agentic IA
+Comment[fr]=Documents Writer avec ruban moderne et assistant Agentic IA
+Exec=agentic-docs %U
+Icon=libreoffice-writer
+Terminal=false
+Categories=Office;WordProcessor;X-AgenticOS;
+Keywords=docs;writer;texte;docx;agentic;
+MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/msword;application/vnd.oasis.opendocument.text;application/rtf;text/plain;
+StartupNotify=true
+StartupWMClass=agentic-writer

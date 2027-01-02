@@ -1,0 +1,153 @@
+/* Thème Braise unifié de l'assistant d'accueil. GNU GPL v3. */
+@define-color braise_bg #141418;
+@define-color braise_panel #1C1C22;
+@define-color braise_surface #2A2A33;
+@define-color braise_fg #ECECF1;
+@define-color braise_muted #9A9AA3;
+@define-color braise_accent #FF2A35;
+@define-color braise_accent_hover #FF4550;
+@define-color braise_on_accent #141418;
+@define-color braise_border #2A2A33;
+
+window,
+.background {
+  background-color: #141418;
+  color: #ECECF1;
+}
+
+headerbar,
+.top-bar {
+  background-color: #1C1C22;
+  color: #ECECF1;
+  border-bottom: 1px solid #2A2A33;
+}
+
+.welcome-logo {
+  margin: 0;
+}
+
+.welcome-title {
+  font-size: 26px;
+  font-weight: 800;
+  color: #ECECF1;
+}
+
+.welcome-lead {
+  color: #9A9AA3;
+  font-size: 15px;
+}
+
+/* Indicateur d'étape : points neutres, étape courante en Braise */
+.step-dot {
+  min-width: 8px;
+  min-height: 8px;
+  border-radius: 4px;
+  background-color: #3A3A46;
+}
+
+.step-dot.done {
+  background-color: #6A6A73;
+}
+
+.step-dot.current {
+  min-width: 22px;
+  background-color: #ECECF1;
+}
+
+.step-indicator label.muted {
+  font-size: 12px;
+}
+
+.profile-card {
+  background-color: #1C1C22;
+  border: 1px solid #2A2A33;
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.profile-card:hover {
+  background-color: #22222A;
+  border-color: #3A3A46;
+}
+
+/* La carte recommandée garde une bordure un peu plus claire, déclarée AVANT
+   .selected pour que la sélection (#525264) l'emporte. */
+.profile-card.recommended {
+  border-color: #3A3A46;
+}
+
+/* Sélection neutre unifiée #2A2A33 (pas de fond ni de bordure rouge sur la sélection) */
+.profile-card.selected,
+.profile-card.selected:hover {
+  background-color: #2A2A33;
+  border: 2px solid #525264;
+  /* 13 + 2 = 14 et 15 + 2 = 16 : le contenu ne bouge pas à la sélection. */
+  padding: 13px 15px;
+}
+
+.card-title {
+  font-weight: 700;
+  color: #ECECF1;
+}
+
+/* Badge neutre discret, posé uniquement sur le mot « Recommandé » */
+.badge {
+  background-color: #3A3A46;
+  color: #ECECF1;
+  font-weight: 600;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.muted {
+  color: #9A9AA3;
+}
+
+.entry-point {
+  background-color: #1C1C22;
+  border: 1px solid #2A2A33;
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+/* Boutons principaux : texte sombre #141418 sur #FF2A35, survol #FF4550 */
+button.accent,
+button.suggested-action {
+  background-color: #FF2A35;
+  color: #141418;
+  font-weight: 700;
+  border: none;
+  border-radius: 8px;
+}
+
+button.accent:hover,
+button.suggested-action:hover {
+  background-color: #FF4550;
+  color: #141418;
+}
+
+entry,
+textview,
+textview text {
+  background-color: #1C1C22;
+  color: #ECECF1;
+  border: 1px solid #2A2A33;
+  border-radius: 8px;
+}
+
+.error-banner {
+  background-color: #2A1619;
+  color: #FFD6D8;
+  border: 1px solid #FF2A35;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+
+.ok-banner {
+  background-color: #1C1C22;
+  color: #C8F0C8;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #2A2A33;
+}

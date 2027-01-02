@@ -19,6 +19,17 @@ upgrade_block() {
   ' "$1"
 }
 
+# Clavier francais (AZERTY) par defaut de l'ISO : /etc/default/keyboard et
+# /etc/X11/xorg.conf.d/00-keyboard.conf. Ce dernier etait livre par
+# emperor-themes, qui l'ecrasait a chaque mise a jour ; il est desormais pose
+# ici seulement. Appelee sur le rootfs, et par build/check-clavier.sh.
+write_keyboard_fr() {
+  local root=${1%/}
+  mkdir -p "$root/etc/default" "$root/etc/X11/xorg.conf.d"
+  printf 'XKBMODEL="pc105"\nXKBLAYOUT="fr"\nXKBVARIANT=""\nXKBOPTIONS=""\n' >"$root/etc/default/keyboard"
+  install -m 0644 "$SCRIPT_DIR/00-keyboard.conf" "$root/etc/X11/xorg.conf.d/00-keyboard.conf"
+}
+
 if [[ "${1:-}" == "--self-test" ]]; then
   holds_are_clear "" || exit 1
   holds_are_clear $'\n\t' || exit 1
@@ -37,6 +48,10 @@ if [[ "${1:-}" == "--self-test" ]]; then
   fi
   if [[ "$block" == *"--self-test"* ]]; then
     echo "l'autotest lit encore son propre texte" >&2
+    exit 1
+  fi
+  if ! grep -q "emperor-themes_0.2.1_all.deb" "$0"; then
+    echo "le chroot n'installe pas emperor-themes 0.2.1" >&2
     exit 1
   fi
   echo "chroot-customize autotest ok"
@@ -58,9 +73,23 @@ if [[ ! -d "$ROOTFS/etc" || ! -d "$DEBS" ]]; then
   exit 1
 fi
 
-mapfile -t DEB_FILES < <(find "$DEBS" -maxdepth 1 -type f -name 'emperor-*_0.2.0_all.deb' | sort)
-if [[ "${#DEB_FILES[@]}" -ne 4 ]]; then
-  log "quatre paquets emperor-* attendus, ${#DEB_FILES[@]} trouvés"
+mapfile -t DEB_FILES < <(find "$DEBS" -maxdepth 1 -type f \( \
+  -name 'emperor-menu_0.2.0_all.deb' \
+  -o -name 'emperor-config_0.2.1_all.deb' \
+  -o -name 'emperor-updater_0.2.0_all.deb' \
+  -o -name 'emperor-themes_0.2.1_all.deb' \
+  -o -name 'agentic-os-identity_0.2.0_all.deb' \
+\) | sort)
+if [[ "${#DEB_FILES[@]}" -ne 5 ]]; then
+  log "quatre paquets emperor-* et agentic-os-identity attendus, ${#DEB_FILES[@]} trouvés"
+  exit 1
+fi
+if [[ ! -f "$DEBS/emperor-themes_0.2.1_all.deb" ]]; then
+  log "paquet emperor-themes 0.2.1 absent de $DEBS"
+  exit 1
+fi
+if [[ ! -f "$DEBS/agentic-os-identity_0.2.0_all.deb" ]]; then
+  log "paquet agentic-os-identity absent de $DEBS"
   exit 1
 fi
 
@@ -253,6 +282,8 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 LC_ALL=C.UTF-8
 apt-get install -y --no-install-recommends \
   xfce4-terminal \
+  papirus-icon-theme \
+  mousepad \
   docker.io \
   vlc \
   calamares \
@@ -386,6 +417,42 @@ if ! grep -q '^DEFAULT_INPUT_POLICY="DROP"' "$ROOTFS/etc/default/ufw"; then
   exit 1
 fi
 
+# Thème réellement appliqué. Le postinst d'emperor-themes n'échoue plus sur un
+# fichier de configuration illisible (XML xfconf invalide ou vide, dossier à la
+# place du fichier) : il avertit et laisse ce fichier intact. Dans le chroot de
+# construction, un tel fichier ne doit pas passer : la construction échoue ici.
+verifier_theme_applique() {
+  local root=${1%/} rc=0 f
+  local xml="$root/etc/xdg/xfce4/xfconf/xfce-perchannel-xml"
+  for f in "$xml/xfwm4.xml" "$xml/xsettings.xml" \
+           "$root/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml" \
+           "$root/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml"; do
+    if [[ ! -f "$f" ]]; then
+      log "thème : $f absent ou pas un fichier ordinaire"
+      rc=1
+    elif ! python3 -c 'import sys, xml.etree.ElementTree as ET; ET.parse(sys.argv[1])' "$f" 2>/dev/null; then
+      log "thème : $f n'est pas un XML valide"
+      rc=1
+    elif ! grep -q 'Agentic-Braise' "$f"; then
+      log "thème : Agentic-Braise n'est pas appliqué dans $f"
+      rc=1
+    fi
+  done
+  f="$root/etc/lightdm/lightdm-gtk-greeter.conf"
+  if [[ ! -f "$f" ]] || ! grep -q '^theme-name=Agentic-Braise$' "$f"; then
+    log "thème : l'écran de connexion n'utilise pas Agentic-Braise ($f)"
+    rc=1
+  fi
+  f="$root/etc/plymouth/plymouthd.conf"
+  if [[ ! -f "$f" ]] || ! grep -q '^Theme=agentic-braise$' "$f"; then
+    log "thème : Plymouth n'utilise pas agentic-braise ($f)"
+    rc=1
+  fi
+  return "$rc"
+}
+verifier_theme_applique "$ROOTFS" || exit 1
+log "thème Agentic-Braise appliqué (xfconf, skel, écran de connexion, Plymouth)"
+
 # zfs-share échoue au boot live (rien à exporter) et était avalé comme
 # exception, y compris hors réseau. On le masque s'il est dans l'image.
 if [[ -e "$ROOTFS/usr/lib/systemd/system/zfs-share.service" || -e "$ROOTFS/lib/systemd/system/zfs-share.service" ]]; then
@@ -394,7 +461,43 @@ if [[ -e "$ROOTFS/usr/lib/systemd/system/zfs-share.service" || -e "$ROOTFS/lib/s
   log "zfs-share.service masqué"
 fi
 
-for pkg in emperor-menu emperor-themes emperor-config emperor-updater \
+# Fuseau horaire par defaut : Africa/Douala (Calamares le redemande a l'installation).
+ln -sf /usr/share/zoneinfo/Africa/Douala "$ROOTFS/etc/localtime"
+printf 'Africa/Douala\n' >"$ROOTFS/etc/timezone"
+log "fuseau horaire : Africa/Douala"
+
+# Interface en francais : paquets de langue francais (base + GNOME, qui portent
+# les traductions GTK/XFCE) et LANG=fr_FR.UTF-8. Casper (14locales) reprend le
+# LANG de /etc/default/locale quand la ligne de commande ne fixe pas de langue.
+log "langue : francais"
+chroot "$ROOTFS" /bin/bash -s <<'EOS'
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 LC_ALL=C.UTF-8
+apt-get install -y --no-install-recommends language-pack-fr language-pack-gnome-fr
+locale-gen fr_FR.UTF-8
+apt-get clean
+EOS
+printf 'LANG=fr_FR.UTF-8\n' >"$ROOTFS/etc/default/locale"
+write_keyboard_fr "$ROOTFS"
+
+# Type MIME des dossiers en francais : shared-mime-info 2.4 ne fournit pas de
+# <comment xml:lang="fr"> pour inode/directory (et son catalogue .mo ne traduit que
+# « folder » en minuscules, pas « Folder »). Thunar affiche donc « Folder » meme en
+# fr_FR.UTF-8. On ajoute la traduction francaise dans la base MIME generee.
+MIME_DIR="$ROOTFS/usr/share/mime/inode/directory.xml"
+if [ -f "$MIME_DIR" ] && ! grep -q 'xml:lang="fr"' "$MIME_DIR"; then
+  python3 - "$MIME_DIR" <<'PYMIME'
+import sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8").read()
+s = s.replace("<comment>Folder</comment>", "<comment>Folder</comment>\n  <comment xml:lang=\"fr\">Dossier</comment>", 1)
+open(p, "w", encoding="utf-8").write(s)
+PYMIME
+  grep -q 'xml:lang="fr">Dossier' "$MIME_DIR" || { echo "ERREUR: traduction fr de inode/directory non ajoutee" >&2; exit 1; }
+  log "type MIME des dossiers : traduction francaise ajoutee"
+fi
+
+for pkg in emperor-menu emperor-themes emperor-config emperor-updater agentic-os-identity \
   xfce4-terminal docker.io vlc calamares ufw apparmor curl; do
   if ! chroot "$ROOTFS" dpkg-query -W -f='${Status}' "$pkg" | grep -q 'install ok installed'; then
     log "paquet absent après personnalisation : $pkg"

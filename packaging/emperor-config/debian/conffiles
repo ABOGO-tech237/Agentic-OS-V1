@@ -7,3 +7,14 @@
 /etc/calamares/modules/welcome.conf
 /etc/calamares/modules/displaymanager.conf
 /etc/calamares/modules/shellprocess_whiteouts.conf
+/etc/calamares/modules/shellprocess_installed-boot.conf
+/etc/calamares/modules/shellprocess_check-installed-boot.conf
+/etc/calamares/modules/bootloader.conf
+/etc/calamares/modules/grubcfg.conf
+/etc/calamares/modules/locale.conf
+/etc/calamares/modules/mount.conf
+/etc/calamares/modules/machineid.conf
+/etc/calamares/modules/fstab.conf
+/etc/calamares/modules/shellprocess_cleanup.conf
+/etc/xdg/autostart/agentic-os-live-screen.desktop
+/etc/xdg/autostart/agentic-os-live-install-icon.desktop

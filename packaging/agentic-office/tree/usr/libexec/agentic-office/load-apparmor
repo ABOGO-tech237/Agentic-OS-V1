@@ -1,0 +1,102 @@
+#!/bin/sh
+# Charge le profil LibreOffice dans le noyau. Le postinst du chroot ne peut
+# pas le faire : securityfs n'y est pas monté. Le profil Ubuntu reste en
+# mode complain pour la v2. Ce script ne fait jamais échouer le boot.
+root="${AGENTIC_APPARMOR_ROOT:-/etc/apparmor.d}"
+parser=""
+if [ -n "${AGENTIC_APPARMOR_PARSER:-}" ] && [ -x "$AGENTIC_APPARMOR_PARSER" ]; then
+  parser=$AGENTIC_APPARMOR_PARSER
+elif [ -x /usr/sbin/apparmor_parser ]; then
+  parser=/usr/sbin/apparmor_parser
+elif [ -x /sbin/apparmor_parser ]; then
+  parser=/sbin/apparmor_parser
+elif command -v apparmor_parser >/dev/null 2>&1; then
+  parser=$(command -v apparmor_parser)
+fi
+
+profile=""
+for name in \
+  libreoffice-soffice.bin \
+  libreoffice-soffice \
+  usr.lib.libreoffice.program.soffice.bin
+do
+  if [ -e "$root/$name" ]; then
+    profile="$root/$name"
+    break
+  fi
+done
+
+if [ -z "$profile" ]; then
+  echo "agentic-office: aucun profil AppArmor LibreOffice, chargement ignoré" >&2
+  exit 0
+fi
+
+base=$(basename "$profile")
+if [ -e "$root/disable/$base" ] || [ -L "$root/disable/$base" ]; then
+  echo "agentic-office: profil $base désactivé, chargement ignoré" >&2
+  exit 0
+fi
+
+if [ -z "$parser" ]; then
+  echo "agentic-office: apparmor_parser absent, chargement ignoré" >&2
+  exit 0
+fi
+
+# Un chemin déconnecté est refusé tant que le profil n'attache pas
+# ces chemins. Le drapeau ne peut pas vivre dans local/.
+load_profile=$profile
+tmp_profile=""
+if ! grep -q 'attach_disconnected' "$profile" 2>/dev/null; then
+  tmp_profile=$(mktemp -d)/$base
+  awk '
+    BEGIN { done = 0 }
+    done == 0 && /^profile / {
+      if ($0 ~ /flags=\(/) {
+        sub(/flags=\(/, "flags=(attach_disconnected,")
+      } else {
+        sub(/ \{/, " flags=(attach_disconnected) {")
+      }
+      done = 1
+    }
+    { print }
+  ' "$profile" >"$tmp_profile"
+  load_profile=$tmp_profile
+fi
+if ! "$parser" -Q "$load_profile" >/dev/null 2>&1; then
+  echo "agentic-office: le profil $base ne compile pas" >&2
+  [ -n "$tmp_profile" ] && rm -rf "$(dirname "$tmp_profile")"
+  exit 0
+fi
+features=""
+for candidate in /etc/apparmor.d/abi/4.0 /etc/apparmor/features /etc/apparmor.d/features /var/lib/apparmor/features; do
+  if [ -f "$candidate" ]; then
+    features=$candidate
+    break
+  fi
+done
+if [ -n "$features" ]; then
+  mkdir -p /var/cache/apparmor
+  if ! "$parser" -Q -W -M "$features" --cache-loc /var/cache/apparmor "$load_profile" >/dev/null 2>&1; then
+    echo "agentic-office: précompilation du cache AppArmor refusée" >&2
+  fi
+fi
+loaded=0
+if [ -r /sys/kernel/security/apparmor/profiles ]; then
+  if ! "$parser" -r "$load_profile" >/dev/null 2>&1; then
+    echo "agentic-office: le profil $base n'a pas pu être chargé" >&2
+    [ -n "$tmp_profile" ] && rm -rf "$(dirname "$tmp_profile")"
+    exit 0
+  fi
+  loaded=1
+fi
+[ -n "$tmp_profile" ] && rm -rf "$(dirname "$tmp_profile")"
+if [ "$loaded" -ne 1 ]; then
+  exit 0
+fi
+state=${AGENTIC_APPARMOR_STATE:-/run/agentic-office/apparmor.state}
+dir=$(dirname "$state")
+mkdir -p "$dir"
+chmod 0755 "$dir"
+printf '%s\n' 'libreoffice-soffice (loaded)' >"$state"
+chmod 0644 "$state"
+exit 0

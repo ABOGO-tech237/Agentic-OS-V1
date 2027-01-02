@@ -1,0 +1,116 @@
+#!/bin/bash
+# Session live seulement : pas d'extinction d'écran, pas d'économiseur,
+# pas de verrouillage, pas de mise en veille (secteur, batterie, couvercle).
+#
+# Lancé par /etc/xdg/autostart/agentic-os-live-screen.desktop à chaque
+# ouverture de session XFCE. Hors session live, le script sort tout de suite
+# sans rien modifier : le fichier est copié sur le système installé par
+# unpackfs, mais il y reste sans effet.
+#
+# Condition live : /cdrom/casper. casper monte le média live sur /cdrom dans
+# l'initrd (scripts/casper, mountpoint=/cdrom) puis le déplace dans la racine
+# live (casper-bottom/05mountpoints : mount -o move /cdrom /root/cdrom).
+# L'image ne contient pas de répertoire /cdrom, et le média d'installation
+# n'est pas monté sur /cdrom par un système installé.
+# GNU GPL v3.
+set -u
+
+LIVE_MARKER=/cdrom/casper
+WAIT_MAX=${AGENTIC_LIVE_SCREEN_WAIT_MAX:-30}   # secondes, attente bornée
+TAG=agentic-os-live-screen
+
+log() {
+  printf '%s\n' "$TAG: $*"
+  logger -t "$TAG" -- "$*" 2>/dev/null || true
+}
+
+if [[ "${1:-}" == "--hold" ]]; then
+  # Processus qui tient l'inhibition logind pendant toute la session.
+  shift
+  exec "$@"
+fi
+
+if [[ ! -d "$LIVE_MARKER" ]]; then
+  exit 0
+fi
+
+log "session live détectée ($LIVE_MARKER présent)"
+
+# Pose une propriété xfconf ; la crée (-n -t) si elle n'existe pas encore.
+xfset() {
+  local channel=$1 prop=$2 type=$3 value=$4
+  if xfconf-query -c "$channel" -p "$prop" -s "$value" >/dev/null 2>&1; then
+    return 0
+  fi
+  if xfconf-query -c "$channel" -p "$prop" -n -t "$type" -s "$value" >/dev/null 2>&1; then
+    return 0
+  fi
+  log "échec xfconf $channel $prop"
+  return 1
+}
+
+apply_xfconf() {
+  # xfce4-screensaver 4.20 : booléens, défaut TRUE sauf réglage Xubuntu
+  # (lock/enabled=false dans xdg-xubuntu).
+  xfset xfce4-screensaver /saver/idle-activation/enabled bool false
+  xfset xfce4-screensaver /lock/enabled bool false
+  xfset xfce4-screensaver /lock/sleep-activation bool false
+  # xfce4-power-manager 4.20.
+  xfset xfce4-power-manager /xfce4-power-manager/dpms-enabled bool false
+  xfset xfce4-power-manager /xfce4-power-manager/inactivity-on-ac uint 0
+  xfset xfce4-power-manager /xfce4-power-manager/inactivity-on-battery uint 0
+  # LID_TRIGGER_NOTHING = 4 (common/xfpm-enum-glib.h).
+  xfset xfce4-power-manager /xfce4-power-manager/lid-action-on-ac uint 4
+  xfset xfce4-power-manager /xfce4-power-manager/lid-action-on-battery uint 4
+  xfset xfce4-power-manager /xfce4-power-manager/lock-screen-suspend-hibernate bool false
+  return 0
+}
+
+has_owner() {
+  busctl --user --no-legend --acquired list 2>/dev/null | awk '{print $1}' | grep -qx "$1"
+}
+
+# 1. Réglages xfconf tout de suite : s'ils sont posés avant le démarrage de
+#    xfce4-screensaver et xfce4-power-manager, ceux-ci les lisent au départ.
+apply_xfconf
+
+# 2. Attente bornée que les deux services aient pris leur nom D-Bus et
+#    appliqué leurs réglages au serveur X (DPMS, délai d'économiseur).
+start=$SECONDS
+pm=0 ss=0
+while (( SECONDS - start < WAIT_MAX )); do
+  has_owner org.xfce.PowerManager && pm=1
+  has_owner org.xfce.ScreenSaver && ss=1
+  (( pm && ss )) && break
+  sleep 0.5
+done
+log "attente D-Bus : power-manager=$pm screensaver=$ss après $(( SECONDS - start )) s"
+
+# 3. Reposer les valeurs (au cas où un réglage aurait été rechargé), puis
+#    couper l'économiseur X et DPMS au niveau du serveur X.
+apply_xfconf
+if command -v xset >/dev/null 2>&1; then
+  xset s off -dpms 2>/dev/null || log "xset a échoué"
+fi
+# Désactive tout de suite un économiseur déjà actif ; sans effet s'il ne tourne pas.
+if command -v xfce4-screensaver-command >/dev/null 2>&1 && (( ss )); then
+  xfce4-screensaver-command --deactivate >/dev/null 2>&1 || true
+fi
+
+# 4. Inhibition logind (veille, inactivité, couvercle) tenue jusqu'à la fin de
+#    la session. Un échec (droits, logind absent) n'arrête rien.
+if command -v systemd-inhibit >/dev/null 2>&1; then
+  if systemd-inhibit --what=sleep:idle:handle-lid-switch --mode=block \
+       --who="Agentic OS live" --why="Session live : pas de veille" \
+       true >/dev/null 2>&1; then
+    systemd-inhibit --what=sleep:idle:handle-lid-switch --mode=block \
+      --who="Agentic OS live" --why="Session live : pas de veille" \
+      "$0" --hold sleep infinity >/dev/null 2>&1 &
+    log "inhibition logind demandée (pid $!)"
+  else
+    log "inhibition logind refusée ou indisponible, on continue"
+  fi
+fi
+
+log "réglages live appliqués"
+exit 0

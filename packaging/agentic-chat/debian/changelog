@@ -1,0 +1,275 @@
+agentic-chat (2.4.24) resolute; urgency=medium
+
+  * La maximisation n'est plus annulée. Le dock réserve sa zone.
+    Une taille demandée après l'ouverture reste dans la zone de travail.
+    Envoyer reste actif avec une pièce jointe seule. Renommer et
+    Supprimer agissent sur la ligne sans changer la conversation courante.
+    L'écran vide suit la barre latérale : Nouvelle conversation en entier,
+    sans recherche permanente, groupes de dates, profil en bas, logo
+    au-dessus du titre, puces avec icônes, police Inter, composeur
+    au-dessus de la mention et hors du dock.
+    Le paquet dépend d'agentic-core (>= 2.3.23) et de fonts-inter.
+
+ -- Agentic OS <agentic-os@localhost>  Sat, 02 Jan 2027 12:00:00 +0000
+
+agentic-chat (2.4.23) resolute; urgency=medium
+
+  * Le bouton de la barre latérale dit « Nouvelle discussion ».
+    Le popover + est décalé de 8 px. Le fil se recolle en bas
+    après l'allocation. L'avatar reste dans la colonne.
+    Le profil revient après un repli. Renommer et Supprimer
+    apparaissent au survol ou dans le menu de la ligne.
+    Le journal montre l'heure et l'état, dont « En attente ».
+    La taille initiale et restaurée reste dans la zone de travail,
+    hors dock. Les libellés ne rognent plus la première lettre.
+    L'écran vide garde un espacement régulier.
+    Le paquet dépend d'agentic-core (>= 2.3.22).
+
+ -- Agentic OS <agentic-os@localhost>  Fri, 01 Jan 2027 19:50:00 +0000
+
+agentic-chat (2.4.22) resolute; urgency=medium
+
+  * La disposition large commence dès que la barre, le fil et le
+    journal tiennent, y compris à 1270 px. Le fil garde une marge
+    sous le composeur. Copier et Régénérer sont des boutons plats.
+    Le logo de l'écran vide reste à 44×18. La barre latérale reste
+    à 260 px. Un clic sur la recherche ne crée pas de conversation.
+    Le premier rendu n'attend plus la construction complète.
+    Le paquet dépend d'agentic-core (>= 2.3.21).
+
+ -- Agentic OS <agentic-os@localhost>  Fri, 01 Jan 2027 19:10:00 +0000
+
+agentic-chat (2.4.21) resolute; urgency=medium
+
+  * L'arrêt se termine dès que la requête est finie quand aucun
+    modèle local n'est suivi. La barre de titre n'est plus doublée.
+    La barre latérale reste à 260 px, et 1280×800 garde la
+    disposition large. Le premier rendu n'attend plus l'historique.
+    Un message en file dans une autre conversation n'affiche plus
+    « non enregistré ». Le paquet dépend d'agentic-core (>= 2.3.20).
+
+ -- Agentic OS <agentic-os@localhost>  Fri, 01 Jan 2027 18:30:00 +0000
+
+agentic-chat (2.4.20) resolute; urgency=medium
+
+  * La fenêtre reprend la mise en page de conversation, en GTK4
+    pur et palette Braise. Le journal d’actions passe dans un
+    panneau à droite. En 1024×576, la barre latérale se replie
+    et le fil garde au moins 480 px. Le modèle affiché est celui
+    du profil actif.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 08:40:00 +0000
+
+agentic-chat (2.4.19) resolute; urgency=medium
+
+  * Un message mis en file s'affiche tout de suite avec
+    « Vous — En file d’attente ». Le journal d'actions est
+    dans un volet repliable, avec défilement, sous le fil.
+    La fenêtre tient dans 640×480. Les statuts du journal
+    sont en français. L'ouverture d'une conversation et le
+    centrage ne bloquent plus l'interface. NO_AT_BRIDGE=1
+    évite l'attente du bus d'accessibilité.
+    AGENTIC_FAULTHANDLER=1 écrit la pile si l'interface reste
+    bloquée. Après 120 s d'arrêt, le chat continue d'attendre
+    le slot et ne le déclare pas libre sur une erreur.
+    Les résultats de threads reviennent en PRIORITY_DEFAULT.
+    En rendu logiciel, les animations continues sont coupées.
+    Après un changement d'écran, la fenêtre est ramenée dans
+    la zone visible. Un message en file part dans sa
+    conversation même si une autre est affichée. La bannière
+    de file reste visible jusqu'au départ du message.
+    Le paquet dépend d'agentic-core (>= 2.3.19).
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 06:20:00 +0000
+
+agentic-chat (2.4.18) resolute; urgency=medium
+
+  * Après Arrêter, « Arrêt en cours » reste affiché jusqu'à
+    la libération du slot local. Le journal d'actions défile
+    sous le fil, sans le recouvrir. La fenêtre s'affiche
+    d'abord légère, puis le reste est construit.
+  * Un message en file s'affiche dans le fil avec l'état
+    « En file ». Si une actualisation est demandée pendant
+    une autre, elle est relancée à la fin. Les réglages
+    proposent de retrouver une clé déjà enregistrée.
+  * Les envois pendant une génération vont dans une file par
+    conversation. La fin d'une génération n'efface pas le
+    brouillon. Un envoi en file ne touche pas au champ.
+    En cas d'erreur, le texte échoué et le brouillon restent.
+    L'annonce de la file ne remplace pas le message d'arrêt.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 03:20:00 +0000
+
+agentic-chat (2.4.17) resolute; urgency=medium
+
+  * refresh_all redessine la barre latérale, le fil, le journal
+    et l'état Computer Use. Le repli sans flux et l'observation
+    d'écran ont leur propre délai, distinct des 20 s.
+    Le chargement des conversations se fait dans un fil,
+    puis l'interface est mise à jour sans double interrogation.
+    La fenêtre démarre opaque. Le CSS est mis en cache.
+    AGENTIC_CHAT_TRACE=1 horodate le démarrage jusqu'au premier
+    after-paint et à la fin du premier chargement. Après Arrêter,
+    le chat affiche que le modèle termine le bloc en cours.
+    Un nouvel envoi pendant ce temps est mis en file. Le champ
+    est vidé dès l'envoi, et Ctrl+A sélectionne tout le texte.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 03:20:00 +0000
+
+agentic-chat (2.4.16) resolute; urgency=medium
+
+  * Le journal des versions sépare chaque version dans sa
+    propre entrée. Une clé openai_compat sans liaison demande
+    de confirmer l'adresse dans Réglages > Fournisseurs.
+    Le centrage de secours n'appelle plus une fonction absente
+    de GTK4. La fenêtre s'affiche avant le chargement des
+    conversations.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 02:10:00 +0000
+
+agentic-chat (2.4.15) resolute; urgency=medium
+
+  * La fenêtre Chat redevient visible même si le centrage échoue.
+    Après Arrêter, un nouvel envoi utilise un nouvel identifiant.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 01:20:00 +0000
+
+agentic-chat (2.4.14) resolute; urgency=medium
+
+  * Un document ODT ou DOCX est refusé s'il contient trop
+    d'entrées ou si une entrée dépasse le taux de compression.
+  * Le request_id réutilisé après un échec reste lié à la
+    conversation où l'envoi a commencé.
+  * La fenêtre Chat reste invisible jusqu'à son centrage.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 00:10:00 +0000
+
+agentic-chat (2.4.13) resolute; urgency=medium
+
+  * Au premier affichage, la fenêtre Chat est centrée sur la zone
+    de travail, hors de la barre du haut.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:58:00 +0000
+
+agentic-chat (2.4.12) resolute; urgency=medium
+
+  * Arrêter pendant la création de la première conversation empêche
+    l'envoi. Si la réponse est déjà terminée, Arrêter n'affiche pas
+    « Envoi arrêté. » et n'efface pas la saisie. Les documents ODT
+    et DOCX trop volumineux une fois décompressés sont refusés.
+    Un envoi échoué ou en attente de confirmation réutilise le même
+    identifiant. Au démarrage, la fenêtre Chat est reconnue par son
+    propre identifiant.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:50:00 +0000
+
+agentic-chat (2.4.11) resolute; urgency=medium
+
+  * Arrêter coupe le socket même avant le premier jeton, sans repli
+    non-stream. Les fichiers ODT et DOCX sont lus. Un .txt n'est pas
+    pris pour une image. La capture restaure l'umask et la position
+    de la fenêtre Chat.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 22:40:00 +0000
+
+agentic-chat (2.4.10) resolute; urgency=medium
+
+  * Le message utilisateur n'est envoyé qu'une fois. Arrêter coupe le
+    flux, rend la main tout de suite et réaffiche le message enregistré.
+    Le délai d'inactivité est de 360 s. Après une capture, la fenêtre
+    reprend sa position. Une pièce jointe est contrôlée avant lecture,
+    et un repli hybride vers un service externe demande l'accord.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 21:30:00 +0000
+
+agentic-chat (2.4.9) resolute; urgency=medium
+
+  * Le message utilisateur s'affiche dès l'envoi. Une capture sur le
+    modèle local est refusée clairement. L'envoi a un délai et un bouton
+    Arrêter. La capture va dans un fichier privé, et la fenêtre se masque.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 20:00:00 +0000
+
+agentic-chat (2.4.8) resolute; urgency=medium
+
+  * Capture prend l'écran entier sans sélection, avec un délai
+    maximum et une annulation. Un échec d'envoi reste affiché.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 19:00:00 +0000
+
+agentic-chat (2.4.7) resolute; urgency=medium
+
+  * Un lanceur vide est retiré du dock, et le marqueur v2 n'est posé
+    qu'ensuite. Le séparateur n'est remis que pour la trace b4567bb
+    ou une liste tronquée.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 18:30:00 +0000
+
+agentic-chat (2.4.6) resolute; urgency=medium
+
+  * Dock : aucun numéro de greffon n'est imposé et aucun lanceur
+    utilisateur n'est réécrit. L'ordre est celui de plugin-ids.
+  * Un marqueur v2 ne masque plus un ordre faux ni un doublon Chat.
+    Un lanceur retiré n'est pas rattaché même si son dossier reste.
+    Un séparateur retiré avant la mise à jour n'est pas rattaché.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 17:00:00 +0000
+
+agentic-chat (2.4.5) resolute; urgency=medium
+
+  * Dock : un seul Chat en dernier, sans réépingler un lanceur retiré.
+    Le bouton Envoyer est désactivé pendant la génération.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 16:00:00 +0000
+
+agentic-chat (2.4.4) resolute; urgency=medium
+
+  * Dock : les greffons de panel-1 ne sont plus rattachés au dock.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 15:00:00 +0000
+
+agentic-chat (2.4.3) resolute; urgency=medium
+
+  * Dock : le lanceur Agentic Chat (∞) reste en dernier après réparation.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 14:30:00 +0000
+
+agentic-chat (2.4.2) resolute; urgency=medium
+
+  * Dock : lanceurs d'un autre panneau ignorés, réparation v2 après
+    mise à niveau, rechargement unique du panneau.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 14:00:00 +0000
+
+agentic-chat (2.4.1) resolute; urgency=medium
+
+  * Dock : marqueur relu, lanceurs avant le séparateur, historique du chat,
+    pièces jointes image et délai du client.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 12:00:00 +0000
+
+agentic-chat (2.4.0) resolute; urgency=medium
+
+  * Harmonisation Braise de la fenêtre, des réglages et des lanceurs.
+
+ -- Agentic OS <agentic-os@localhost>  Mon, 28 Dec 2026 01:20:00 +0000
+
+agentic-chat (2.3.1) resolute; urgency=medium
+
+  * Le chat ne joint agenticd que par le socket Unix.
+
+ -- Agentic OS <agentic-os@localhost>  Sun, 27 Dec 2026 23:00:00 +0000
+
+agentic-chat (2.3.0) resolute; urgency=medium
+
+  * Lot V2-3 : sélecteur d'autonomie Computer Use, journal en direct,
+    indicateur Braise et arrêt d'urgence Ctrl+Alt+Esc.
+
+ -- Agentic OS <agentic-os@localhost>  Sun, 27 Dec 2026 04:00:00 +0000
+
+agentic-chat (2.2.0) resolute; urgency=medium
+
+  * Lot V2-2 : application de bureau GTK4, intégration XFCE
+    et lanceur Super+Espace.
+
+ -- Agentic OS <agentic-os@localhost>  Sun, 27 Dec 2026 03:00:00 +0000

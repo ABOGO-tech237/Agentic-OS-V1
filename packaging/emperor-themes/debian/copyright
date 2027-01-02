@@ -12,3 +12,111 @@ License: GPL-3
  .
  On Debian systems, the complete text of the GNU General Public
  License version 3 can be found in /usr/share/common-licenses/GPL-3.
+
+Files: usr/share/backgrounds/agentic-os/braise-1920x1080.jpg
+ usr/share/agentic-os/fonds/braise-3840x2160.jpg
+ usr/share/agentic-os/fonds/braise-greeter-1920x1080.jpg
+ usr/share/agentic-os/fonds/braise.svg
+ usr/share/backgrounds/agentic-os/agentic-os-a-plat.jpg
+ usr/share/backgrounds/agentic-os/agentic-os-uni-sombre.jpg
+ usr/share/backgrounds/agentic-os/agentic-os-melange-ruban-traces.jpg
+ tools/pinto/fonds/*
+Copyright: 2026 Agentic OS contributors
+Comment: Fonds Braise, fonds à plat / uni sombre et mélange (ruban Braise et traces) dessinés pour Agentic OS.
+ Le logo ∞ est le symbole officiel d'Agentic OS, repris sans modification de tracé.
+License: GPL-3
+
+Files: usr/share/backgrounds/agentic-os/lac-de-lave-nyiragongo.jpg
+Copyright: 2018 Matti Barthel (https://imaggeo.egu.eu/user/matti/)
+License: CC-BY-3.0
+Source: https://commons.wikimedia.org/wiki/File:Lava_Lake_of_Mount_Nyiragongo_in_DR_Congo_-_2018.jpg
+ (origine : https://imaggeo.egu.eu/view/13557/)
+Comment: Titre d'origine : « Lava Lake of Mount Nyiragongo in DR Congo - 2018 »,
+ 4288x2848, prise le 2018-03-20 (Nikon D90).
+ Modifications : recadrage 16:9 (4288x2412, depuis y=436), réduction Lanczos en
+ 1920x1080, réencodage JPEG progressif. Aucun autre effet.
+
+Files: usr/share/backgrounds/agentic-os/crepuscule-yaounde.jpg
+Copyright: 2017 Shaowu Fan
+License: CC-BY-3.0
+Source: https://commons.wikimedia.org/wiki/File:Bastos_under_the_moon.jpg
+Comment: Titre d'origine : « Bastos under the moon », quartier Bastos, Yaoundé,
+ 3968x2976, prise en avril 2017 (Huawei VIE-L29).
+ Modifications : recadrage 16:9 (3968x2232, depuis y=744), réduction Lanczos en
+ 1920x1080, réencodage JPEG progressif. Aucun autre effet.
+
+Files: usr/share/backgrounds/agentic-os/pont-ada-noir-et-blanc.jpg
+Copyright: 2021 Petar Milošević
+License: CC-BY-SA-4.0
+Source: https://commons.wikimedia.org/wiki/File:Ada_Bridge_pylon_(Sava_river,_Belgrade).jpg
+Comment: Titre d'origine : « Ada Bridge pylon (Sava river, Belgrade) », 4608x3456,
+ prise le 2021-08-01 (Olympus E-M1).
+ Modifications : recadrage 16:9 (4608x2592, depuis y=600), réduction Lanczos en
+ 1920x1080, bords gauche et droit assombris pour la lisibilité des icônes,
+ réencodage JPEG progressif.
+
+Files: usr/share/backgrounds/agentic-os/eruption-de-nuit.jpg
+Copyright: 2021 incidencematrix (https://www.flickr.com/people/114641806@N08)
+License: CC-BY-2.0
+Source: https://commons.wikimedia.org/wiki/File:Eruption_at_Night_-_Flickr_-_incidencematrix.jpg
+ (origine : https://www.flickr.com/photos/incidencematrix/53370017541/)
+Comment: Titre d'origine : « Eruption at Night », éruption du Kīlauea 2021, Hawaï,
+ 6000x3515, prise le 2021-12-11 (Nikon D5500).
+ Modifications : recadrage 16:9 (6000x3375, depuis y=70), réduction Lanczos en
+ 1920x1080, réencodage JPEG progressif. Aucun autre effet.
+
+Files: usr/share/backgrounds/agentic-os/lac-de-lave-nyiragongo-logo-lave.jpg
+Copyright: 2018 Matti Barthel (https://imaggeo.egu.eu/user/matti/)
+           2026 Agentic OS contributors
+License: CC-BY-3.0
+Source: https://commons.wikimedia.org/wiki/File:Lava_Lake_of_Mount_Nyiragongo_in_DR_Congo_-_2018.jpg
+ (origine : https://imaggeo.egu.eu/view/13557/)
+Comment: Dérivé de lac-de-lave-nyiragongo.jpg (photo « Lava Lake of Mount
+ Nyiragongo in DR Congo - 2018 », recadrée 16:9 depuis y=436 et réduite en
+ 1920x1080). Modifié : logo ajouté. Le symbole ∞ officiel d'Agentic OS est
+ composé dans le ciel, rempli de la texture de lave de la photo.
+
+Files: usr/share/backgrounds/agentic-os/crepuscule-yaounde-logo-soleil.jpg
+Copyright: 2017 Shaowu Fan
+           2026 Agentic OS contributors
+License: CC-BY-3.0
+Source: https://commons.wikimedia.org/wiki/File:Bastos_under_the_moon.jpg
+Comment: Dérivé de crepuscule-yaounde.jpg (photo « Bastos under the moon »,
+ quartier Bastos, Yaoundé, recadrée 16:9 depuis y=744 et réduite en 1920x1080).
+ Modifié : logo ajouté. Le symbole ∞ officiel d'Agentic OS est composé en
+ lumière dorée au-dessus de la colline, les arbres et le palmier restant devant.
+
+Files: usr/share/backgrounds/agentic-os/eruption-de-nuit-logo-lave.jpg
+Copyright: 2021 incidencematrix (https://www.flickr.com/people/114641806@N08)
+           2026 Agentic OS contributors
+License: CC-BY-2.0
+Source: https://commons.wikimedia.org/wiki/File:Eruption_at_Night_-_Flickr_-_incidencematrix.jpg
+ (origine : https://www.flickr.com/photos/incidencematrix/53370017541/)
+Comment: Dérivé de eruption-de-nuit.jpg (photo « Eruption at Night », recadrée
+ 16:9 depuis y=70 et réduite en 1920x1080). Modifié : logo ajouté. Le symbole ∞
+ officiel d'Agentic OS est composé dans le ciel, rempli de la texture de lave
+ de la photo.
+
+License: CC-BY-2.0
+ Creative Commons Attribution 2.0 Generic.
+ .
+ Texte officiel : https://creativecommons.org/licenses/by/2.0/legalcode
+
+License: CC-BY-3.0
+ Creative Commons Attribution 3.0 Unported.
+ .
+ Texte officiel : https://creativecommons.org/licenses/by/3.0/legalcode
+
+License: CC-BY-SA-4.0
+ Creative Commons Attribution-ShareAlike 4.0 International.
+ .
+ Texte officiel : https://creativecommons.org/licenses/by-sa/4.0/legalcode
+
+Files: usr/share/icons/Agentic-Braise/scalable/panel/audio-volume-muted*.svg
+Copyright: 2016-2017 Alexey Varfolomeev <varlesh@gmail.com>
+           2016-2017 Sergei Eremenko <finalitik@gmail.com>
+           2016-2017 Papirus Development Team
+License: GPL-3
+Source: https://github.com/PapirusDevelopmentTeam/papirus-icon-theme
+Comment: Icone audio-volume-muted de Papirus-Dark 22x22/panel, dessin inchange.
+ Modification : opacite du trace portee de 0.35 a 0.6 pour le contraste sur la barre.

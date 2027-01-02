@@ -1,3 +1,105 @@
+emperor-ia (0.3.10) resolute; urgency=medium
+
+  * Le lanceur attend le marqueur AppArmor ou l'état du
+    service. Il ne lit plus
+    /sys/kernel/security/apparmor/profiles. Le test userns
+    s'ignore si le runner refuse l'espace de noms utilisateur.
+    llama-server est lancé avec --metrics, en gardant --no-slots.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 06:20:00 +0000
+
+emperor-ia (0.3.9) resolute; urgency=medium
+
+  * check-apparmor-state n'accepte un marqueur uid 0 que si
+    /proc/self/uid_map commence par « 0 0 ». awk, stat et id
+    sont appelés par chemin absolu. Un uid_map illisible
+    refuse le marqueur.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 03:20:00 +0000
+
+emperor-ia (0.3.8) resolute; urgency=medium
+
+  * check-apparmor-state accepte un marqueur root même
+    lorsqu'il tourne en root. L'overflowuid n'est accepté
+    que si /run/emperor-ia est vu avec le même uid.
+  * Limite connue : le marqueur est supprimé au début du
+    chargement, en cas d'erreur, et par ExecStop. Un marqueur
+    périmé ne reste accepté que si root décharge les profils
+    sans passer par le service.
+  * llama-server tourne avec nice 10. Le service pose
+    déjà Nice=10. Un lancement direct de start-server
+    passe à nice 10 seulement si la priorité est encore 0.
+    Les lots restent 64. Le nombre de threads n'est pas
+    réduit : aucun modèle n'était disponible ici pour
+    mesurer le coût de cœurs moins un.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 03:20:00 +0000
+
+emperor-ia (0.3.7) resolute; urgency=medium
+
+  * Le service AppArmor a 300 s, comme celui d'Office.
+    Le marqueur est contrôlé par un seul script : fichier
+    régulier, root, sans lien, non inscriptible par d'autres.
+  * Le contrôle du marqueur accepte l'overflowuid lorsque
+    uid 0 n'est pas mappé. Pour un service utilisateur,
+    systemd crée un userns, équivalent à PrivateUsers, pour
+    monter le /tmp privé : root y apparaît en 65534.
+  * llama-server utilise --batch-size 64 et --ubatch-size 64.
+    Sur le 4B, ce réglage garde le débit du prompt et libère
+    le slot en quelques secondes après une annulation.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 02:10:00 +0000
+
+emperor-ia (0.3.6) resolute; urgency=medium
+
+  * Le cache AppArmor est précompilé avec
+    /etc/apparmor.d/abi/4.0.
+  * Le service AppArmor ne retarde plus la connexion et dispose
+    de 120 s. L'état publié est retiré au chargement, en cas
+    d'erreur et à l'arrêt.
+  * llama-server utilise --batch-size 16 et --ubatch-size 16
+    pour que l'annulation d'un prompt long libère le slot.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 01:20:00 +0000
+
+emperor-ia (0.3.5) resolute; urgency=medium
+
+  * Le service système publie /run/emperor-ia/apparmor.state.
+    Le service utilisateur attend ce fichier, puis échoue et
+    redémarre. L'assistant refuse de démarrer sans confinement,
+    sauf --version.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 00:10:00 +0000
+
+emperor-ia (0.3.4) resolute; urgency=medium
+
+  * L'attente du profil AppArmor écrit LANGUAGE='' pour que
+    shellcheck accepte la locale C.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:59:00 +0000
+
+emperor-ia (0.3.3) resolute; urgency=medium
+
+  * L'attente du profil AppArmor interroge systemd en locale C.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:58:00 +0000
+
+emperor-ia (0.3.2) resolute; urgency=medium
+
+  * emperor-ia-apparmor.service précède systemd-user-sessions, pas
+    le gestionnaire de connexion. Le service utilisateur refuse de
+    lancer llama-server si le profil usr.bin.llama-server n'est pas
+    chargé. Hors chroot, une mise à jour recharge les profils.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:50:00 +0000
+
+emperor-ia (0.3.1) resolute; urgency=medium
+
+  * emperor-ia-apparmor.service ne précède plus display-manager.
+    Le profil n'est pas requis avant la connexion.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:10:00 +0000
+
 emperor-ia (0.3.0) resolute; urgency=medium
 
   * Assistant local llama-server, outils en liste blanche, modèles hors ISO.

@@ -1,0 +1,17 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Agentic Sheets
+Name[fr]=Agentic Sheets
+GenericName=Tableur
+GenericName[fr]=Tableur
+Comment=Classeurs Calc avec ruban moderne et assistant Agentic IA
+Comment[fr]=Classeurs Calc avec ruban moderne et assistant Agentic IA
+Exec=agentic-sheets %U
+Icon=libreoffice-calc
+Terminal=false
+Categories=Office;Spreadsheet;X-AgenticOS;
+Keywords=sheets;calc;tableur;xlsx;agentic;
+MimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-excel;application/vnd.oasis.opendocument.spreadsheet;text/csv;
+StartupNotify=true
+StartupWMClass=agentic-calc

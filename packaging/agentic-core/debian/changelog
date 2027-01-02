@@ -1,0 +1,287 @@
+agentic-core (2.3.23) resolute; urgency=medium
+
+  * Un libre /metrics n'est servi que s'il vient d'une sonde partie
+    après la fin de la dernière requête locale.
+
+ -- Agentic OS <agentic-os@localhost>  Sat, 02 Jan 2027 12:00:00 +0000
+
+agentic-core (2.3.22) resolute; urgency=medium
+
+  * La session live ne se déduit plus des montages. Seuls la ligne
+    de commande Casper et /run/casper-md5check.json appartenant à
+    root sont retenus. set_key et delete_key rendent 503 si le
+    trousseau ne répond pas en 8 s. Un lien à la place de la base
+    SQLite fait replier le démon en mémoire. Le dernier état
+    /metrics reste valable pendant la sonde suivante.
+
+ -- Agentic OS <agentic-os@localhost>  Fri, 01 Jan 2027 19:55:00 +0000
+
+agentic-core (2.3.21) resolute; urgency=medium
+
+  * La session live se reconnaît aussi à BOOT_IMAGE=/casper et à
+    la racine overlay. Un échec de /health laisse le slot inconnu
+    tant que le service local est actif. La base SQLite est privée
+    et une base corrompue ne fait pas tomber le démon.
+    Une seule sonde /metrics reste en cours, sans être annulée.
+
+ -- Agentic OS <agentic-os@localhost>  Fri, 01 Jan 2027 19:10:00 +0000
+
+agentic-core (2.3.20) resolute; urgency=medium
+
+  * Sans modèle local suivi, le statut du slot vaut null.
+    La déduplication conversation et request_id est gardée dans
+    SQLite. En session live, la clé peut rester dans la collection
+    session. La sonde /metrics attend la fin de l'ubatch.
+
+ -- Agentic OS <agentic-os@localhost>  Fri, 01 Jan 2027 18:30:00 +0000
+
+agentic-core (2.3.19) resolute; urgency=medium
+
+  * Le coffre résout l'alias default et refuse un chemin vide
+    ou la collection session. Il n'utilise plus aliases/default
+    ni la première collection. Une annulation hors flux après
+    la génération n'enregistre pas la réponse. agentic-secret
+    met aussi à jour la liaison de la clé. Le statut du slot
+    local lit /metrics avec la clé interne. Une erreur ou une
+    métrique absente laisse le slot occupé. Le daemon n'ouvre le
+    trousseau en lecture que si la présence de clé est celle
+    qu'il a notée, ou après une saisie ou un recover. Le paquet
+    dépend de emperor-ia (>= 0.3.10).
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 06:20:00 +0000
+
+agentic-core (2.3.18) resolute; urgency=medium
+
+  * Le coffre lit la collection par défaut, jamais la collection
+    session ni la première collection trouvée. La métadonnée de
+    clé est alignée sur le trousseau au moment de l'utiliser.
+    agentic-secret met aussi cette métadonnée à jour. Une
+    annulation traitée ne bloque plus le renvoi du même
+    request_id. Sans clé dans key-presence.json, le trousseau
+    n'est pas ouvert. Le bouton « Retrouver une clé déjà
+    enregistrée » est le seul chemin qui cherche une ancienne
+    clé, sans en lire la valeur. Une nouvelle clé sans adresse
+    reprend la liaison officielle. Le statut indique si le
+    slot du modèle local est encore occupé. Le paquet dépend de
+    emperor-ia (>= 0.3.9).
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 03:20:00 +0000
+
+agentic-core (2.3.17) resolute; urgency=medium
+
+  * Une annulation reçue avant le début du flux empêche
+    l'appel au fournisseur et l'enregistrement. Le statut
+    d'une clé se lit sans ouvrir le trousseau. Un trousseau
+    verrouillé ou absent n'est ni créé ni déverrouillé :
+    le message demande de le déverrouiller. Le paquet dépend
+    de emperor-ia (>= 0.3.7). La métadonnée « clé enregistrée »
+    est mise à jour à l'enregistrement et à la suppression.
+    Deux messages identiques avec des request_id différents
+    sont tous les deux conservés. L'application du profil
+    local est idempotente et protégée par un verrou.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 03:20:00 +0000
+
+agentic-core (2.3.16) resolute; urgency=medium
+
+  * Un fournisseur à hôte fixe reste lié à son hôte officiel.
+    La liaison n'est pas reconstruite depuis l'URL courante.
+    La sonde et le changement de fournisseur vérifient le
+    schéma, l'hôte et le port. Un renvoi du même texte après
+    Arrêter n'enregistre pas le message une seconde fois.
+    Un échec du modèle local n'arrête plus agenticd.
+    LightDM déverrouille le trousseau de session par PAM.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 02:10:00 +0000
+
+agentic-core (2.3.15) resolute; urgency=medium
+
+  * La liaison hôte, port et schéma d'une clé est conservée
+    sans la clé. Un envoi vérifie cette liaison, y compris
+    après un overlay. Après une annulation, le flux ne retombe
+    pas sur une réponse complète.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 01:20:00 +0000
+
+agentic-core (2.3.14) resolute; urgency=medium
+
+  * Si plugin-ids contient une entrée non numérique, le dock
+    n'écrit rien et sort avec le code 1.
+  * Un lanceur vide d'identifiant 17 n'est retiré que s'il est
+    enregistré dans dock-state. Le marqueur desktop-integrated-v2
+    empêche de recréer Slides.
+  * La clé enregistrée n'est envoyée à un autre hôte qu'après
+    confirmation. L'hôte lié est lu sans révéler la clé.
+  * Une fermeture normale du flux ne marque plus la requête
+    comme annulée. Le même request_id dans une autre conversation
+    enregistre le message.
+  * agentic-dock n'accepte plus --force. Après conversion de
+    l'ancien assistant, emperor-ia.desktop est rangé dans
+    launcher-17/backup.
+  * Si le serveur local est arrêté, le chat indique que le
+    modèle local n'est pas démarré.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 00:10:00 +0000
+
+agentic-core (2.3.13) resolute; urgency=medium
+
+  * Le dock lit xfconf-query en locale C et ignore les en-têtes
+    traduits. Seuls les identifiants numériques sont retenus.
+    Les outils dont la sortie est analysée (xprop, wmctrl,
+    systemctl) tournent aussi avec LC_ALL=C.
+  * Un refus de clé pendant le test de connexion répond
+    « Clé refusée par le fournisseur (401). ».
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:58:00 +0000
+
+agentic-core (2.3.12) resolute; urgency=medium
+
+  * Arrêter capture le socket du fournisseur dès la connexion et le
+    coupe par shutdown, y compris avant les en-têtes ou le premier
+    jeton. La déconnexion du client est surveillée. Un même
+    request_id n'enregistre pas deux fois le message utilisateur.
+  * En hybride, une image ne part vers un fournisseur externe
+    qu'après accord explicite, que le modèle local ait été essayé
+    ou non.
+  * Réserve avant publication : la clé n'est pas encore liée de
+    façon durable au schéma, à l'hôte et au port du fournisseur.
+  * Un lanceur personnel vide, même sans dossier, reste sur le dock.
+    Seuls les lanceurs Agentic connus sont retirés s'ils sont vides.
+    Le panneau n'est rechargé que si le dock a changé.
+  * L'ancien assistant n'est reconnu que par son nom de fichier livré,
+    par X-XFCE-Source vers ce fichier, ou par la ligne Exec livrée
+    exacte. Un lanceur personnel dont la commande cite emperor-ia
+    reste en place.
+  * Limite connue : le profil de développement 3eafe31, jamais publié,
+    n'est pas réparé. Le Chat peut rester sur le greffon 13 et un
+    lanceur personnel sur le 14, sans retour à l'ordre 14 18 19 20 13.
+  * Limite connue : un profil qui a déjà lancé une version de
+    développement v2, et qui porte donc le marqueur Office
+    desktop-integrated ou desktop-integrated-v2, ne reçoit pas
+    Docs, Sheets et Slides s'ils manquent. Ces versions n'ont
+    jamais été publiées.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:50:00 +0000
+
+agentic-core (2.3.11) resolute; urgency=medium
+
+  * Le dock n'offre un lanceur Agentic que s'il ne l'a jamais été.
+    L'ancien assistant est converti sur place, un lanceur groupé garde
+    ses autres éléments, et l'ordre existant n'est pas réécrit.
+    Un séparateur ou un lanceur de base retiré n'est pas recréé.
+  * Limites connues : les états de développement jamais publiés
+    (b497682, bdeb10f, b4567bb, 8acf226, d76ed84, 012ca45, 3f92ef2)
+    ne sont plus réparés. Sur ces images, un séparateur retiré peut
+    rester absent, Sheets retiré sans enregistrement peut revenir,
+    et un dock déjà mélangé n'est pas remis dans l'ordre publié.
+  * Après conversion, launcher-17 peut encore contenir
+    emperor-ia.desktop à côté de agentic-chat.desktop. Ce fichier
+    n'est pas supprimé.
+  * Arrêter coupe le socket capturé à la connexion. Les identifiants
+    d'annulation sont oubliés à la fin de l'envoi. Un hôte de
+    fournisseur hors boucle locale exige https, refuse les redirections,
+    et ne réutilise pas la clé si l'hôte a changé sans confirmation.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 22:40:00 +0000
+
+agentic-core (2.3.10) resolute; urgency=medium
+
+  * Le dock lit les tableaux xfconf 4.20, convertit emperor-ia.desktop
+    et, en réparation, place Docs, Sheets, Slides puis le Chat en dernier
+    sans inverser les lanceurs non Agentic. La restauration du séparateur
+    ne vise que la séquence b4567bb 18 20 21 17 19, plus un dock tronqué
+    ou contaminé.
+  * Computer Use compare les titres exactement et bloque une fenêtre
+    seulement focalisée dont le titre est sensible. focus_window active
+    la fenêtre par identifiant ou par titre exact.
+  * En hybride, un fichier joint ne part vers un fournisseur externe
+    qu'après accord. Arrêter annule la génération côté daemon et le
+    journal passe en cancelled. Le test de connexion peut utiliser une
+    clé encore en mémoire, sans attendre le trousseau.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 21:30:00 +0000
+
+agentic-core (2.3.9) resolute; urgency=medium
+
+  * Le dock est tenu par agentic-dock. Un lanceur n'est proposé que si
+    son .desktop est sur le panneau. Un dock tronqué est réparé sans
+    réajouter ce qui a été retiré.
+  * Computer Use tient compte des fenêtres seulement focalisées.
+    focus_window résout l'identifiant demandé, sinon l'action est sensible.
+  * Le modèle local refuse une image avec un message clair, et le message
+    utilisateur est enregistré dès l'envoi.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 20:00:00 +0000
+
+agentic-core (2.3.8) resolute; urgency=medium
+
+  * Computer Use préfère la fenêtre ACTIVE, traite plusieurs candidats
+    comme sensibles, et classe focus_window selon le nom, l'identifiant
+    et un titre partiel.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 18:30:00 +0000
+
+agentic-core (2.3.7) resolute; urgency=medium
+
+  * Computer Use : la fenêtre active X11 et sa classe servent au
+    contrôle ; un désaccord avec le nœud focalisé, ou un focus_window
+    vers une fenêtre sensible, demande une validation.
+  * Le bandeau de contrôle a des coins de 8 px en rendu RGBA.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 17:00:00 +0000
+
+agentic-core (2.3.6) resolute; urgency=medium
+
+  * Computer Use : AppFinder reconnu par son titre réel, Alt+F3
+    classé comme raccourci système, contexte de fenêtre inconnu sensible.
+    gir1.2-gtk-3.0 passe en dépendance du bandeau.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 16:00:00 +0000
+
+agentic-core (2.3.5) resolute; urgency=medium
+
+  * Computer Use : ctrl+c, ctrl+x et ctrl+Insert demandent une validation.
+    Un overlay dont providers n'est pas une table est journalisé et ignoré.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 15:00:00 +0000
+
+agentic-core (2.3.4) resolute; urgency=medium
+
+  * Computer Use : raccourcis système, fenêtres Exécuter et collage
+    Ctrl+Maj+Inser classés avant exécution.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 14:00:00 +0000
+
+agentic-core (2.3.3) resolute; urgency=medium
+
+  * Keysyms X pour Computer Use, overlay utilisateur invalide non bloquant,
+    boucle locale désactivée par défaut, bandeau Ctrl+Alt+Échap.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 12:00:00 +0000
+
+agentic-core (2.3.2) resolute; urgency=medium
+
+  * Fenêtre de validation Computer Use aux couleurs Braise.
+
+ -- Agentic OS <agentic-os@localhost>  Mon, 28 Dec 2026 01:20:00 +0000
+
+agentic-core (2.3.1) resolute; urgency=medium
+
+  * Clients limités au socket Unix, jeton loopback renouvelé,
+    garde-fous Computer Use et arrêt propre du daemon.
+
+ -- Agentic OS <agentic-os@localhost>  Sun, 27 Dec 2026 23:00:00 +0000
+
+agentic-core (2.3.0) resolute; urgency=medium
+
+  * Lot V2-3 : moteur Computer Use hybride AT-SPI2 + X11,
+    trois niveaux d'autonomie et arrêt d'urgence Ctrl+Alt+Esc.
+
+ -- Agentic OS <agentic-os@localhost>  Sun, 27 Dec 2026 04:00:00 +0000
+
+agentic-core (2.1.0) resolute; urgency=medium
+
+  * Lot V2-1 : daemon agenticd, routeur multi-modèles, coffre-fort
+    libsecret, tranche agentic-agents et zram zstd.
+
+ -- Agentic OS <agentic-os@localhost>  Sun, 27 Dec 2026 02:00:00 +0000

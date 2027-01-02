@@ -1,0 +1,102 @@
+#!/bin/sh
+# Attend au plus 120 s que le service AppArmor Office soit prêt. GNU GPL v3.
+# N'empêche pas le lancement si le profil n'est pas encore prêt.
+# Ne lit pas /sys/kernel/security/apparmor/profiles : ce fichier n'est
+# pas lisible sans CAP_MAC_ADMIN.
+limit=${AGENTIC_APPARMOR_WAIT_SEC:-120}
+enabled=${AGENTIC_APPARMOR_ENABLED:-/sys/module/apparmor/parameters/enabled}
+state=${AGENTIC_APPARMOR_STATE:-/run/agentic-office/apparmor.state}
+owner_lib=${AGENTIC_APPARMOR_OWNER_LIB:-/usr/libexec/agentic-office/marker-owner}
+if [ ! -r "$owner_lib" ]; then
+  owner_lib=$(dirname "$0")/marker-owner
+fi
+# Même contrôle de propriétaire, de mode 0644 et de uid_map que check-apparmor-state.
+# shellcheck source=marker-owner
+. "$owner_lib"
+
+verbose_wait() {
+  [ "${AGENTIC_DEBUG:-}" = "1" ] || [ "${CI:-}" = "true" ]
+}
+
+trace_wait() {
+  verbose_wait || return 0
+  printf '%s\n' "wait-apparmor $*" >&2
+  if command -v logger >/dev/null 2>&1; then
+    logger -t wait-apparmor -- "$*" || true
+  fi
+}
+
+final_wait() {
+  printf '%s\n' "wait-apparmor decision=$*" >&2
+  if command -v logger >/dev/null 2>&1; then
+    logger -t wait-apparmor -- "decision=$*" || true
+  fi
+}
+
+marker_ready() {
+  dir=$(dirname "$state")
+  if [ -L "$dir" ] || [ ! -d "$dir" ]; then
+    return 1
+  fi
+  if [ -L "$state" ] || [ ! -f "$state" ]; then
+    return 1
+  fi
+  dir_owner=$(/usr/bin/stat -c '%u' "$dir" 2>/dev/null || echo "")
+  owner=$(/usr/bin/stat -c '%u' "$state" 2>/dev/null || echo "")
+  mode=$(/usr/bin/stat -c '%a' "$state" 2>/dev/null || echo "")
+  marker_mode_ok "$mode" || return 1
+  marker_owner_ok "$owner" "$dir_owner"
+}
+
+if [ ! -r "$enabled" ]; then
+  trace_wait "enabled_src=$enabled enabled=illisible"
+  final_wait "skip enabled=illisible"
+  exit 0
+fi
+enabled_val=$(cat "$enabled" 2>/dev/null || true)
+trace_wait "enabled_src=$enabled enabled=${enabled_val:-vide}"
+case $enabled_val in
+  Y|y) ;;
+  *)
+    final_wait "skip enabled=${enabled_val:-vide}"
+    exit 0
+    ;;
+esac
+announced=0
+i=0
+while [ "$i" -lt "$limit" ]; do
+  active=$(LC_ALL=C LANGUAGE='' systemctl is-active agentic-office-apparmor.service 2>/dev/null || true)
+  state_present=absent
+  owner=""
+  if [ -f "$state" ] && [ ! -L "$state" ]; then
+    state_present=fichier
+    owner=$(stat -c '%u' "$state" 2>/dev/null || echo "")
+  elif [ -L "$state" ]; then
+    state_present=lien
+  fi
+  trace_wait "i=$i service_src=systemctl service=${active:-vide} state_src=$state state=$state_present owner=${owner:-vide}"
+  if [ "$active" = "active" ]; then
+    final_wait "ready service=active"
+    exit 0
+  fi
+  if marker_ready; then
+    final_wait "ready marker"
+    exit 0
+  fi
+  if [ "$announced" -eq 0 ]; then
+    echo "Préparation de la sécurité d’Office…" >&2
+    announced=1
+  fi
+  i=$((i + 1))
+  if [ -n "${AGENTIC_APPARMOR_FAKE_CLOCK:-}" ]; then
+    now=0
+    if [ -f "$AGENTIC_APPARMOR_FAKE_CLOCK" ]; then
+      now=$(cat "$AGENTIC_APPARMOR_FAKE_CLOCK")
+    fi
+    echo $((now + 1)) > "$AGENTIC_APPARMOR_FAKE_CLOCK"
+  else
+    sleep 1
+  fi
+done
+final_wait "timeout"
+exit 0

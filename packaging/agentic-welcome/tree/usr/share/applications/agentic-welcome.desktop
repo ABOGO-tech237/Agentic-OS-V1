@@ -1,0 +1,16 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Assistant de premier démarrage
+Name[fr]=Assistant de premier démarrage
+GenericName=Bienvenue Agentic OS
+GenericName[fr]=Bienvenue Agentic OS
+Comment=Choisir le profil d’exécution d’Agentic OS
+Comment[fr]=Choisir le profil d’exécution d’Agentic OS
+Exec=agentic-welcome
+Icon=preferences-desktop-user
+Terminal=false
+Categories=Settings;X-AgenticOS;
+Keywords=accueil;bienvenue;profil;agentic;
+StartupNotify=true
+StartupWMClass=org.agentic.Welcome

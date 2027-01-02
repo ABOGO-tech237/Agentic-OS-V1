@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Assistant de premier démarrage
+Name[fr]=Assistant de premier démarrage
+Comment=Ouvre l’assistant une seule fois, après la peinture du bureau XFCE
+Comment[fr]=Ouvre l’assistant une seule fois, après la peinture du bureau XFCE
+Exec=/usr/libexec/agentic-welcome/autostart
+Icon=preferences-desktop-user
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-Delay=2
+X-XFCE-Autostart-Override=true
+OnlyShowIn=XFCE;

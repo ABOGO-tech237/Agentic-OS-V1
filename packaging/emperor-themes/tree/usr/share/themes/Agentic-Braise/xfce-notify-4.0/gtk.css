@@ -1,0 +1,7 @@
+/* xfce4-notifyd — Agentic-Braise Design Systeme Dark r2 */
+#XfceNotifyWindow { background-color: rgba(22, 22, 28, 0.96); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 3px; color: #F4F4F7; padding: 10px 14px; }
+#XfceNotifyWindow:hover { background-color: #22222C; }
+#XfceNotifyWindow #summary { font-weight: 700; color: #FFFFFF; font-size: 10.5pt; }
+#XfceNotifyWindow #body { color: #D2D2E0; font-size: 9.5pt; }
+#XfceNotifyWindow button { background-color: #22222C; border: 1px solid #2C2C38; border-radius: 3px; color: #F4F4F7; }
+#XfceNotifyWindow progressbar progress { background-color: #FF2A35; }

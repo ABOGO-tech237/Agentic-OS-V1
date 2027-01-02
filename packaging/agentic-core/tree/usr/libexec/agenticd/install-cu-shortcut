@@ -1,0 +1,17 @@
+#!/bin/bash
+# Pose Ctrl+Alt+Esc vers l'arrêt d'urgence Computer Use. GNU GPL v3.
+set -euo pipefail
+
+STOP_CMD="/usr/bin/agentic-cu-stop"
+PROP="/commands/custom/<Primary><Alt>Escape"
+
+if ! command -v xfconf-query >/dev/null 2>&1; then
+  exit 0
+fi
+
+if xfconf-query -c xfce4-keyboard-shortcuts -p "$PROP" >/dev/null 2>&1; then
+  xfconf-query -c xfce4-keyboard-shortcuts -p "$PROP" -s "$STOP_CMD" || true
+else
+  xfconf-query -c xfce4-keyboard-shortcuts -p "$PROP" -n -t string -s "$STOP_CMD" || true
+fi
+exit 0

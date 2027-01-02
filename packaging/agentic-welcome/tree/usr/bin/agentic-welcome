@@ -1,0 +1,4 @@
+#!/bin/bash
+# Lance l'assistant de premier démarrage Agentic OS. GNU GPL v3.
+set -euo pipefail
+exec /usr/bin/python3 /usr/libexec/agentic-welcome/main.py "$@"

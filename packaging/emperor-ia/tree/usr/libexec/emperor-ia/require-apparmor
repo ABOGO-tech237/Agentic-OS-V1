@@ -1,0 +1,22 @@
+#!/bin/sh
+# Attend le marqueur écrit par emperor-ia-apparmor.service.
+# Ne lit pas /sys/kernel/security/apparmor/profiles : ce fichier n'est
+# pas lisible par le service utilisateur.
+state=${AGENTIC_APPARMOR_STATE:-/run/emperor-ia/apparmor.state}
+limit=${AGENTIC_APPARMOR_WAIT_SEC:-30}
+check=${AGENTIC_APPARMOR_CHECK:-/usr/libexec/emperor-ia/check-apparmor-state}
+i=0
+logged=0
+while [ "$i" -lt "$limit" ]; do
+  if [ -x "$check" ] && "$check" "$state"; then
+    exit 0
+  fi
+  if [ "$logged" -eq 0 ] && { [ -e "$state" ] || [ -L "$state" ]; }; then
+    echo "emperor-ia-server: le fichier d'état AppArmor n'est pas sûr, llama-server n'est pas lancé" >&2
+    logged=1
+  fi
+  i=$((i + 1))
+  sleep 1
+done
+echo "emperor-ia-server: les profils AppArmor ne sont pas prêts, llama-server n'est pas lancé" >&2
+exit 1

@@ -36,7 +36,7 @@ Les manifestes amont `minimal*.manifest` sont des diffs de paquets. Aucun paquet
 
 - `/etc/agentic-os-build` : version, date UTC, SHA du commit construit, couche.
 - `/usr/local/sbin/agentic-os-serial-marker` et l'unité `agentic-os-marker.service`, activée sur `multi-user.target` (`After=basic.target`, `DefaultDependencies=no`). Elle écrit sur `/dev/ttyS0` le marqueur, `uname -r`, la ligne `AGENTIC_OS_CMDLINE=` (contenu de `/proc/cmdline`), le bloc Secure Boot (`AGENTIC_OS_EFI`, la ligne brute `AGENTIC_OS_SECURE_BOOT_EFIVAR` lue par `od` sur `SecureBoot-*`, `mokutil --sb-state` si la commande existe), les unités systemd en échec si `systemctl` répond, et `free -m`. Aucun paquet n'est installé.
-- `/usr/local/sbin/agentic-os-session-marker` et l'unité `agentic-os-session.service` (`Type=simple`, `After=display-manager.service` et `After=multi-user.target`, `WantedBy=graphical.target`, `DefaultDependencies=no`). Le script attend que `systemctl is-active lightdm` (ou `display-manager`) vaille `active` et que `xfce4-panel` et `xfdesktop` tournent, attend encore 20 s, puis écrit `AGENTIC_OS_SESSION_MARKER`.
+- `/usr/local/sbin/agentic-os-session-marker` et l'unité `agentic-os-session.service` (`Type=simple`, `After=display-manager.service` et `After=multi-user.target`, `WantedBy=graphical.target`, `DefaultDependencies=no`). Le script attend que `systemctl is-active lightdm` (ou `display-manager`) vaille `active` et que `xfce4-panel` et `xfdesktop` tournent, attend encore 20 s, puis écrit `AGENTIC_OS_SESSION_MARKER`. Si la session n'apparaît pas, il écrit d'abord sur la série `journalctl -b -u lightdm`, les fichiers `.xsession-errors`, `systemctl --failed` et l'état de `agentic-office-apparmor.service`.
 
 `console=ttyS0,115200n8` est ajouté à chaque ligne `linux` des fichiers `boot/grub/*.cfg`, avant le séparateur `---`. Sur cette ISO, `iso_tools.py` modifie deux lignes de `grub.cfg` et deux lignes de `loopback.cfg`. `isolinux/` est absent : le parcours ne le cherche que s'il existe.
 
@@ -243,7 +243,7 @@ L'ISO installe `llama.cpp-tools` des archives Ubuntu 26.04, version au moins `86
 - `emperor-ia ask "…"` et `emperor-ia chat` parlent à l'API OpenAI de llama-server.
 - Outils en liste blanche, sans shell. Lecture : mémoire, disque, batterie, réseau, services, journaux, paquets, recherche dans `$HOME`. Écriture : installer un paquet ou mettre à jour via `pkexec` et `/usr/libexec/emperor-ia/privileged`, ouvrir une application `.desktop`, volume, luminosité. Chaque écriture exige `oui` et une ligne dans `~/.local/share/emperor-ia/actions.log` ainsi que syslog.
 - Entrée de menu « Assistant Emperor », catégorie `X-AgenticOS`, qui ouvre `emperor-ia chat` dans xfce4-terminal.
-- Profils AppArmor enforce : `/etc/apparmor.d/usr.bin.llama-server` et `/etc/apparmor.d/emperor-ia`. `apparmor_parser -QTK` doit les accepter pendant la construction.
+- Profils AppArmor enforce : `/etc/apparmor.d/usr.bin.llama-server` et `/etc/apparmor.d/emperor-ia`. `apparmor_parser -QTK` doit les accepter pendant la construction. Le service `emperor-ia-apparmor` a 300 s pour les charger, sans retarder la connexion. `require-apparmor` attend le marqueur, et le lanceur Office attend le profil LibreOffice au plus 120 s.
 
 Whisper et Piper ne sont pas des dépendances et ne sont pas installés.
 
@@ -314,4 +314,58 @@ Les quatre boots qui ont `agentic.ci` et pas `agentic.noci` écrivent `AGENTIC_O
 - Une réécriture en place du fichier `EMPEROR_IA_MODEL` reste possible entre le contrôle d'inode et l'ouverture par `llama-server`.
 - `flock` de `emperor-updater` ne voit pas un verrou apt pris autrement que par les fichiers sondés juste avant `apt-get`.
 - `MemoryMax=6.5G` n'est pas modifié. La RSS mesurée est d'environ 4,8 Gio et `MemAvailable` d'environ 4,2 Gio.
+
+## Lot thème — identité visuelle Braise
+
+Branche `lot-theme`. Uniquement des fichiers de thème, la doc et les contrôles qui les regardent. Aucun fichier, aucun test et aucun paquet n'est retiré. La PR #7 (`lot-b4`) n'est pas modifiée dans son contenu : ce lot ajoute sa section ici, en fin de document.
+
+La cible est un portable de 8 Go, CPU seul. L'assistant occupe environ 5,8 Go au pic, donc le thème ne lance aucun processus de plus en session normale. Les deux unités de capture du greeter ont `ConditionCredential=agentic.ci` : sans cette credential SMBIOS, systemd ne les démarre pas.
+
+Le thème GTK « Agentic » du lot B reste dans `emperor-themes` et n'est pas sélectionné. « Agentic-Braise » est le thème par défaut : GTK 3, un `gtk-4.0/gtk.css` court, xfwm4 avec un trait rouge sur la fenêtre active, fond SVG et PNG 1920×1080 et 3840×2160, schéma xfce4-terminal, greeter LightDM, Plymouth. La disposition du panneau Xubuntu n'est pas réécrite. Plymouth est branché par `update-alternatives` ; l'initrd de la session live n'est pas reconstruit, pour laisser la chaîne Secure Boot sur le noyau signé de Xubuntu.
+
+Les PNG et les pixmaps xfwm4 sont produits à la construction par `build/render-theme-assets.py` (stdlib). Le plafond statique est 4 Mio, le plafond dans le rootfs est 6 Mio. Le détail des contrastes et la liste des fichiers sont dans `docs/theme.md`.
+
+Les quatre démarrages QEMU qui ont `agentic.ci` gardent le greeter 18 s avant l'autologin, puis écrivent `AGENTIC_OS_GREETER_MARKER`. La capture du greeter rejoint les journaux (`results/greeter-*.png`), à côté de la capture du bureau déjà produite. L'ISO n'est pas un artefact.
+
+## Lot V2-1 — socle système et backend
+
+Branche `cursor/lot-v2-1-agenticd-c36d`. ADR-010. Les preuves des lots B3 et C restent exigées. Le profil par défaut est `local` : `emperor-ia-server` reste activé.
+
+Le paquet `agentic-core` 2.1.0 installe `agenticd`, `agentic-router` et `agentic-secret`. Le daemon écoute `$XDG_RUNTIME_DIR/agenticd.sock` et `127.0.0.1:8090`. Les profils `api`, `local` et `hybrid` pilotent le modèle local. Les clés API vont dans libsecret. La tranche `agentic-agents.slice` et zram zstd à 50 % de la RAM bornent les agents sur 8 Go.
+
+Le détail est dans `docs/agentic-v2-lot1.md`. Les tests `tests/agentic-core-selftest.sh` tournent dans `security-checks.yml`, sans modèle et sans trousseau.
+
+## Lot V2-2 — application de chat native
+
+Branche `cursor/lot-v2-2-agentic-chat-72f8`, empilée sur le lot V2-1 (PR #8). ADR-011.
+
+Le paquet `agentic-chat` 2.2.0 installe la fenêtre GTK4 + Libadwaita. Les conversations restent dans SQLite via `agenticd`. Le raccourci `Super+Espace` affiche ou masque la fenêtre. Les clés API restent dans libsecret.
+
+Le détail est dans `docs/agentic-v2-lot2.md`. Les tests `tests/agentic-chat-selftest.sh` tournent dans `security-checks.yml`.
+
+## Lot V2-3 — Computer Use hybride
+
+Branche `cursor/lot-v2-3-computer-use-380a`, empilée sur le lot V2-2 (PR #9) et le lot V2-1 (PR #8). ADR-012.
+
+Le moteur AT-SPI2 + captures X11 vit dans `agenticd`. `agentic-chat` expose les trois niveaux d'autonomie, le journal en direct, le cadre Braise et l'arrêt `Ctrl+Alt+Esc`.
+
+Le détail est dans `docs/agentic-v2-lot3.md`. Les tests `tests/agentic-computer-selftest.sh` tournent dans `security-checks.yml`.
+
+## Lot V2-4 — suite bureautique Agentic Office
+
+Branche `cursor/lot-v2-4-agentic-office-ee5e`, empilée sur le lot V2-3 (PR #10), le lot V2-2 (PR #9) et le lot V2-1 (PR #8). ADR-013.
+
+Le paquet `agentic-office` 2.4.0 installe Agentic Docs, Agentic Sheets et Agentic Slides sur LibreOffice : ruban moderne, formats Microsoft Office, modèles français et extension `agentic-office.oxt` reliée au rôle `office` d'`agenticd`.
+
+Le détail est dans `docs/agentic-v2-lot4.md`. Les tests `tests/agentic-office-selftest.sh` tournent dans `security-checks.yml`.
+
+## Lot V2-5 — assistant de premier démarrage et ISO v2
+
+Branche `cursor/lot-v2-5-agentic-welcome-cae4`, empilée sur le lot V2-4 (PR #11), le lot V2-3 (PR #10), le lot V2-2 (PR #9) et le lot V2-1 (PR #8). ADR-014.
+
+Le paquet `agentic-welcome` 2.5.0 ouvre l'assistant GTK4 de premier démarrage. Le profil par défaut de l'image reste `local` tant que le parcours n'est pas terminé. L'ISO v2 installe les composants V2-1 à V2-5. Le Computer Use reste fourni par `agentic-core`.
+
+Le détail est dans `docs/agentic-v2-lot5.md`. Les tests `tests/agentic-welcome-selftest.sh` et `tests/agentic-v2-selftest.sh` tournent dans `security-checks.yml`.
+
+
 

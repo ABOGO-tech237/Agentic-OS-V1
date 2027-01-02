@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<description
+  xmlns="http://openoffice.org/extensions/description/2006"
+  xmlns:xlink="http://www.w3.org/1999/xlink">
+  <identifier value="org.agentic.office"/>
+  <version value="2.5.22"/>
+  <display-name>
+    <name lang="fr">Agentic IA</name>
+    <name lang="en">Agentic IA</name>
+  </display-name>
+  <publisher>
+    <name lang="fr" xlink:href="https://github.com/ABOGO-tech237/Agentic-OS-V1">Agentic OS</name>
+  </publisher>
+  <extension-description>
+    <src lang="fr" xlink:href="pkg-description-fr.txt"/>
+  </extension-description>
+  <icon>
+    <default xlink:href="icons/agentic-office.png"/>
+  </icon>
+</description>

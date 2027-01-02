@@ -1,0 +1,180 @@
+agentic-welcome (2.6.17) resolute; urgency=medium
+
+  * L'indice Retrouver ne s'affiche que pour une liaison de clé
+    ou une trace agentic-secret. La seule présence de provider
+    dans la configuration ne suffit plus. La fenêtre se recentre
+    dans la zone de travail à chaque affichage, sans coordonnée négative.
+    Le paquet dépend d'agentic-core (>= 2.3.22).
+
+ -- Agentic OS <agentic-os@localhost>  Fri, 01 Jan 2027 19:50:00 +0000
+
+agentic-welcome (2.6.16) resolute; urgency=medium
+
+  * Si l'ancienne configuration mentionne une clé, l'accueil
+    invite à utiliser Retrouver, sans lire le trousseau.
+    Le paquet dépend d'agentic-core (>= 2.3.21).
+
+ -- Agentic OS <agentic-os@localhost>  Fri, 01 Jan 2027 19:10:00 +0000
+
+agentic-welcome (2.6.15) resolute; urgency=medium
+
+  * La fenêtre reste invisible jusqu'au centrage, avec un filet
+    de 2 s. L'étape du profil n'attend ni le trousseau ni le
+    réseau. Le paquet dépend d'agentic-core (>= 2.3.20).
+
+ -- Agentic OS <agentic-os@localhost>  Fri, 01 Jan 2027 18:30:00 +0000
+
+agentic-welcome (2.6.14) resolute; urgency=medium
+
+  * Continuer sans clé connue demande de coller la clé ou de
+    cliquer sur « Retrouver une clé déjà enregistrée », et
+    place le focus sur ce bouton. La recherche de clé et le
+    centrage se font hors de l'interface, avec un indicateur
+    d'attente. AGENTIC_FAULTHANDLER=1 écrit la pile si
+    l'interface reste bloquée. Le résultat de la sonde revient
+    en PRIORITY_DEFAULT. En rendu logiciel, le spinner ne
+    redessine plus en continu. Le paquet dépend d'agentic-core
+    (>= 2.3.19).
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 06:20:00 +0000
+
+agentic-welcome (2.6.13) resolute; urgency=medium
+
+  * À l'étape de la clé, un secret déjà enregistré affiche
+    « Clé déjà enregistrée ». Le test de connexion ne laisse
+    plus le pont d'accessibilité retenir la boucle GTK.
+  * Si aucune clé n'est notée, le bouton « Retrouver une clé
+    déjà enregistrée » cherche une ancienne clé sans en lire
+    la valeur. La confirmation d'adresse montre schéma://hôte:port.
+  * Le statut d'une clé suit uniquement la réponse du service.
+    Après 120 s, si une modale est encore ouverte, l'accueil
+    s'affiche sans prendre le focus.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 03:20:00 +0000
+
+agentic-welcome (2.6.12) resolute; urgency=medium
+
+  * Au redémarrage, une clé déjà enregistrée est reconnue
+    par le statut du service, sans ouvrir le trousseau.
+    Si le trousseau est verrouillé ou absent, l'accueil
+    demande de le déverrouiller et n'en crée pas un vide.
+    Le paquet dépend d'agentic-core (>= 2.3.17) pour le statut
+    de clé sans lecture du trousseau. Tester avec le champ vide
+    interroge le démon pour une ancienne clé. Le centrage
+    utilise le moniteur de la surface, ou le premier moniteur.
+    Continuer n'applique le profil qu'une fois. Après 120 s,
+    l'accueil s'affiche sans prendre le focus si la modale
+    est encore ouverte. AGENTIC_WELCOME_TRACE=1 horodate le
+    test de connexion jusqu'à l'affichage du résultat.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 03:20:00 +0000
+
+agentic-welcome (2.6.11) resolute; urgency=medium
+
+  * L'accueil réessaie toutes les 400 ms tant qu'une boîte
+    modale reste ouverte, pendant 120 s au plus, puis s'affiche.
+    Le contrôle de liaison compare le schéma, l'hôte et le port.
+    Un changement de fournisseur n'ouvre pas le trousseau
+    tant qu'aucune clé n'a été enregistrée.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 02:10:00 +0000
+
+agentic-welcome (2.6.10) resolute; urgency=medium
+
+  * L'accueil rouvert lit la clé déjà enregistrée. Le résultat
+    d'un 401 revient à l'interface sans attendre le chien de garde.
+    L'accueil attend la fermeture d'une modale avant de s'afficher.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 01:20:00 +0000
+
+agentic-welcome (2.6.9) resolute; urgency=medium
+
+  * Un changement d'hôte demande confirmation dès qu'une clé est
+    enregistrée, y compris si le catalogue est indisponible.
+    confirm_host_change n'est envoyé qu'après Continuer.
+  * La fenêtre d'accueil n'est centrée qu'une fois.
+  * Tester la connexion et Continuer refusent un champ vide
+    avant tout accès au trousseau. Le résultat du test revient
+    à l'interface. Un clic dans Clé API donne le focus au champ.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 00:40:00 +0000
+
+agentic-welcome (2.6.8) resolute; urgency=medium
+
+  * Tester la connexion sans clé saisie et sans clé enregistrée
+    affiche « Saisissez une clé API » sans ouvrir le trousseau.
+    Un refus 401 affiche « Clé refusée par le fournisseur (401). »
+    et réactive Retour et Continuer. Le test a un délai maximal.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:58:00 +0000
+
+agentic-welcome (2.6.7) resolute; urgency=medium
+
+  * Un service compatible OpenAI peut être configuré. Au premier
+    réglage, rien n'est demandé. Si l'hôte change ensuite, l'accueil
+    demande : « La clé sera envoyée à <hôte>. Continuer ? ».
+    Après l'attente d'une boîte modale, la fenêtre se recentre.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:55:00 +0000
+
+agentic-welcome (2.6.6) resolute; urgency=medium
+
+  * L'autostart s'arrête dès que onboarding-done existe. L'accueil
+    n'est pas présenté au-dessus d'une boîte de dialogue déjà ouverte.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 22:50:00 +0000
+
+agentic-welcome (2.6.5) resolute; urgency=medium
+
+  * Tester la connexion utilise la clé saisie, sans ouvrir le trousseau.
+    La clé n'est enregistrée qu'ensuite. Un trousseau muet rend la main
+    avec un message en français.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 22:00:00 +0000
+
+agentic-welcome (2.6.4) resolute; urgency=medium
+
+  * Les sous-processus de centrage ont un délai de 2 s, et le compteur
+    d'échecs est remis à zéro après un centrage réussi.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 20:00:00 +0000
+
+agentic-welcome (2.6.3) resolute; urgency=medium
+
+  * Le centrage de l'accueil est vérifié et retenté après l'affichage.
+    La position utilise la taille réelle de la fenêtre et sa décoration.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 18:30:00 +0000
+
+agentic-welcome (2.6.2) resolute; urgency=medium
+
+  * Un échec inattendu du test de connexion réactive les boutons.
+  * La fenêtre d'accueil se centre sur l'écran principal après
+    réalisation. « Enregistrer la clé » est désactivé pendant le test.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 17:30:00 +0000
+
+agentic-welcome (2.6.1) resolute; urgency=medium
+
+  * Le test de connexion ne bloque plus la fenêtre, qui s'ouvre centrée.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 16:00:00 +0000
+
+agentic-welcome (2.6.0) resolute; urgency=medium
+
+  * Harmonisation Braise de l'assistant et logo officiel sans tuile.
+
+ -- Agentic OS <agentic-os@localhost>  Mon, 28 Dec 2026 01:20:00 +0000
+
+agentic-welcome (2.5.1) resolute; urgency=medium
+
+  * L'accueil ne joint agenticd que par le socket Unix.
+
+ -- Agentic OS <agentic-os@localhost>  Sun, 27 Dec 2026 23:00:00 +0000
+
+agentic-welcome (2.5.0) resolute; urgency=medium
+
+  * Lot V2-5 : assistant graphique de premier démarrage, choix du
+    profil d'exécution et intégration ISO Agentic OS v2.
+
+ -- Agentic OS <agentic-os@localhost>  Sun, 27 Dec 2026 06:00:00 +0000

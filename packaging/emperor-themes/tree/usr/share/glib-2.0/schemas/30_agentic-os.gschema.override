@@ -1,0 +1,4 @@
+# Agentic OS : l'editeur de texte suit les couleurs sombres du theme GTK
+[org.xfce.mousepad.preferences.view]
+color-scheme='none'
+font-name='JetBrains Mono 11'

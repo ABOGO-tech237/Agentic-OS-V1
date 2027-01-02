@@ -198,11 +198,13 @@ def main() -> int:
     serial_path = os.path.join(args.results, f"serial-{args.firmware}.log")
     png_path = os.path.join(args.results, f"screen-{args.firmware}.png")
     ppm_path = os.path.join(args.results, f"screen-{args.firmware}.ppm")
+    greeter_png = os.path.join(args.results, f"greeter-{args.firmware}.png")
+    greeter_ppm = os.path.join(args.results, f"greeter-{args.firmware}.ppm")
     info_path = os.path.join(args.results, f"boot-{args.firmware}.txt")
     monitor = os.path.join(args.results, f"monitor-{args.firmware}.sock")
     if os.path.exists(monitor):
         os.unlink(monitor)
-    for stale in (ppm_path, png_path):
+    for stale in (ppm_path, png_path, greeter_ppm, greeter_png):
         if os.path.exists(stale):
             os.unlink(stale)
 
@@ -236,6 +238,7 @@ def main() -> int:
     marker = False
     session = False
     shot = False
+    greeter_shot = False
     session_at: float | None = None
     try:
         with open(serial_path, "wb") as serial:
@@ -251,18 +254,18 @@ def main() -> int:
                 with open(serial_path, "rb") as handle:
                     return handle.read()
 
-            def take_screenshot() -> None:
-                nonlocal shot
+            def take_screenshot(src_ppm: str, dest_png: str) -> bool:
                 try:
-                    monitor_exchange(monitor, f"screendump {ppm_path}", ppm_path)
-                    if os.path.isfile(ppm_path):
-                        png_bytes = ppm_to_png(open(ppm_path, "rb").read())
-                        with open(png_path, "wb") as png:
+                    monitor_exchange(monitor, f"screendump {src_ppm}", src_ppm)
+                    if os.path.isfile(src_ppm):
+                        png_bytes = ppm_to_png(open(src_ppm, "rb").read())
+                        with open(dest_png, "wb") as png:
                             png.write(png_bytes)
-                        shot = True
+                        return True
                 except Exception as exc:  # noqa: BLE001 — journaliser et continuer
                     serial.write(f"\n# AGENTIC_OS_HARNESS screendump_error={exc}\n".encode())
                     serial.flush()
+                return False
 
             while time.time() < deadline:
                 if proc.poll() is not None and marker and shot:
@@ -275,6 +278,11 @@ def main() -> int:
                     serial.write(chunk)
                     serial.flush()
                 text = serial_text()
+                if (
+                    not greeter_shot
+                    and b"AGENTIC_OS_GREETER_MARKER" in text
+                ):
+                    greeter_shot = take_screenshot(greeter_ppm, greeter_png)
                 if session_at is None and b"AGENTIC_OS_SESSION_MARKER" in text:
                     session = True
                     session_at = time.time()
@@ -287,11 +295,11 @@ def main() -> int:
                     and not shot
                     and time.time() - session_at >= 20
                 ):
-                    take_screenshot()
+                    shot = take_screenshot(ppm_path, png_path)
                 if b"AGENTIC_OS_SMOKE_DONE" in text:
                     marker = True
                 if b"AGENTIC_OS_SESSION_ABSENT" in text and session_at is None and not shot:
-                    take_screenshot()
+                    shot = take_screenshot(ppm_path, png_path)
                 if marker and (shot or b"AGENTIC_OS_SESSION_ABSENT" in text):
                     try:
                         monitor_exchange(monitor, "system_powerdown", None)
@@ -324,6 +332,7 @@ def main() -> int:
         info.write(f"marker_seen={int(marker)}\n")
         info.write(f"session_marker={int(session)}\n")
         info.write(f"screenshot={int(shot)}\n")
+        info.write(f"greeter_screenshot={int(greeter_shot)}\n")
         info.write(f"qemu_exit={rc}\n")
     if not session:
         print("marqueur de session graphique absent", file=sys.stderr)

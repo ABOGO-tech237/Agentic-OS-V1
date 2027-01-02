@@ -40,7 +40,7 @@ done
 [[ -n "$SOURCE_ISO" && -n "$OUTPUT" && -n "$WORK" && -n "$SUMS" && -n "$SUMS_SIG" && -n "$EMPEROR_ZIP" && -n "$MODELS_DIR" ]] || usage
 
 require_root
-require_cmd xorriso unsquashfs mksquashfs python3 sha256sum awk findmnt mount umount dpkg-deb dpkg-query
+require_cmd zstd cpio xorriso unsquashfs mksquashfs python3 sha256sum awk findmnt mount umount dpkg-deb dpkg-query
 
 mkdir -p "$WORK" "$(dirname "$OUTPUT")"
 WORK=$(cd "$WORK" && pwd)
@@ -60,8 +60,16 @@ if [[ "$EMPEROR_ACTUAL" != "$EMPEROR_PIN" ]]; then
 fi
 printf '%s\n' "$EMPEROR_ACTUAL" >"$WORK/emperor-sha256.txt"
 log "source Emperor conforme : $EMPEROR_ACTUAL"
+# Version de l'ISO : source unique, reprise par package-emperor.sh pour
+# la version affichée par Calamares (branding.desc) et par le marqueur.
+AGENTIC_VERSION="${AGENTIC_VERSION:-0.3.0-lotC}"
+export AGENTIC_VERSION
 bash "$SCRIPT_DIR/package-emperor.sh" "$WORK/debs"
 bash "$SCRIPT_DIR/package-emperor-ia.sh" "$WORK/debs-ia"
+bash "$SCRIPT_DIR/package-agentic-core.sh" "$WORK/debs-v21"
+bash "$SCRIPT_DIR/package-agentic-chat.sh" "$WORK/debs-v22"
+bash "$SCRIPT_DIR/package-agentic-office.sh" "$WORK/debs-v24"
+bash "$SCRIPT_DIR/package-agentic-welcome.sh" "$WORK/debs-v25"
 
 EXTRACT="$WORK/extract"
 UPPER="$WORK/upper"
@@ -117,7 +125,6 @@ else
   log "impossible de déterminer le SHA git : définir AGENTIC_GIT_SHA"
   exit 1
 fi
-AGENTIC_VERSION="${AGENTIC_VERSION:-0.3.0-lotC}"
 AGENTIC_BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 log "marqueur version=$AGENTIC_VERSION date=$AGENTIC_BUILD_DATE sha=$AGENTIC_GIT_SHA"
 
@@ -247,7 +254,7 @@ chmod 755 "$ROOTFS/usr/sbin/policy-rc.d"
 cat >"$ROOTFS/etc/agentic-os-build" <<EOF
 AGENTIC_OS_NAME=Agentic OS
 AGENTIC_OS_VERSION=$AGENTIC_VERSION
-AGENTIC_OS_LOT=C
+AGENTIC_OS_LOT=V2-5
 AGENTIC_OS_DATE=$AGENTIC_BUILD_DATE
 AGENTIC_OS_GIT_SHA=$AGENTIC_GIT_SHA
 AGENTIC_OS_LAYER=$TOP
@@ -258,6 +265,7 @@ install -D -m 0755 "$SCRIPT_DIR/session-marker" "$ROOTFS/usr/local/sbin/agentic-
 install -D -m 0755 "$SCRIPT_DIR/autostart-journal" "$ROOTFS/usr/local/sbin/agentic-os-autostart-journal"
 install -D -m 0755 "$SCRIPT_DIR/lotb-probe" "$ROOTFS/usr/local/sbin/agentic-os-lotb-probe"
 install -D -m 0755 "$SCRIPT_DIR/lotc-probe" "$ROOTFS/usr/local/sbin/agentic-os-lotc-probe"
+install -D -m 0755 "$SCRIPT_DIR/lotv2-probe" "$ROOTFS/usr/local/sbin/agentic-os-lotv2-probe"
 install -D -m 0644 "$SCRIPT_DIR/agentic-os-marker.service" "$ROOTFS/etc/systemd/system/agentic-os-marker.service"
 install -D -m 0644 "$SCRIPT_DIR/agentic-os-session.service" "$ROOTFS/etc/systemd/system/agentic-os-session.service"
 install -D -m 0644 "$SCRIPT_DIR/agentic-os-autostart-journal.service" \
@@ -273,7 +281,11 @@ ln -sfn /etc/systemd/system/agentic-os-autostart-journal.service \
 
 log "couche Emperor, paquets et durcissement"
 bash "$SCRIPT_DIR/chroot-customize.sh" "$ROOTFS" "$WORK/debs"
-bash "$SCRIPT_DIR/install-lotc.sh" "$ROOTFS" "$WORK/debs-ia/emperor-ia_0.3.0_all.deb"
+bash "$SCRIPT_DIR/install-lotc.sh" "$ROOTFS" "$WORK/debs-ia/emperor-ia_0.3.10_all.deb"
+bash "$SCRIPT_DIR/install-v21.sh" "$ROOTFS" "$WORK/debs-v21/agentic-core_2.3.23_all.deb"
+bash "$SCRIPT_DIR/install-v22.sh" "$ROOTFS" "$WORK/debs-v22/agentic-chat_2.4.24_all.deb"
+bash "$SCRIPT_DIR/install-v24.sh" "$ROOTFS" "$WORK/debs-v24/agentic-office_2.5.22_all.deb"
+bash "$SCRIPT_DIR/install-v25.sh" "$ROOTFS" "$WORK/debs-v25/agentic-welcome_2.6.17_all.deb"
 if [[ "$RELEASE_MODELS" == "1" ]]; then
   export AGENTIC_RELEASE_MODEL_CACHE=1
 fi
@@ -396,6 +408,7 @@ test -x "$UPPER/usr/local/sbin/agentic-os-session-marker"
 test -x "$UPPER/usr/local/sbin/agentic-os-autostart-journal"
 test -x "$UPPER/usr/local/sbin/agentic-os-lotb-probe"
 test -x "$UPPER/usr/local/sbin/agentic-os-lotc-probe"
+test -x "$UPPER/usr/local/sbin/agentic-os-lotv2-probe"
 test -s "$UPPER/usr/share/agentic-os/live-whiteouts.txt"
 test -L "$UPPER/etc/systemd/system/multi-user.target.wants/agentic-os-marker.service"
 test -L "$UPPER/etc/systemd/system/graphical.target.wants/agentic-os-session.service"
@@ -454,6 +467,7 @@ verify_pkg emperor-menu
 verify_pkg emperor-themes
 verify_pkg emperor-config
 verify_pkg emperor-updater
+verify_pkg agentic-os-identity
 verify_pkg xfce4-terminal
 verify_pkg docker.io
 verify_pkg vlc
@@ -461,6 +475,22 @@ verify_pkg calamares
 verify_pkg ufw
 verify_pkg emperor-ia
 verify_pkg llama.cpp-tools
+verify_pkg agentic-core
+verify_pkg systemd-zram-generator
+verify_pkg agentic-chat
+verify_pkg gir1.2-gtk-4.0
+verify_pkg gir1.2-adw-1
+verify_pkg agentic-office
+verify_pkg agentic-welcome
+verify_pkg libreoffice-writer
+verify_pkg libreoffice-calc
+verify_pkg libreoffice-impress
+verify_pkg libreoffice-l10n-fr
+verify_pkg python3-uno
+verify_pkg fonts-crosextra-carlito
+verify_pkg fonts-crosextra-caladea
+verify_pkg fonts-liberation
+verify_pkg fonts-inter
 snap_status=$(dpkg-query --admindir="$VROOT/merged/var/lib/dpkg" -W -f='${Status}' snapd 2>/dev/null || true)
 if [[ "$snap_status" == "install ok installed" || -e "$VROOT/merged/usr/bin/snap" || -d "$VROOT/merged/snap" ]]; then
   log "vérification : snapd encore visible (${snap_status:-fichier})"
@@ -488,6 +518,114 @@ test -L "$VROOT/merged/usr/lib/systemd/user/default.target.wants/emperor-ia-serv
 test -f "$VROOT/merged/usr/share/applications/emperor-ia.desktop"
 test -f "$VROOT/merged/etc/apparmor.d/usr.bin.llama-server"
 test -f "$VROOT/merged/etc/apparmor.d/emperor-ia"
+theme_files=(
+  usr/share/themes/Agentic/gtk-3.0/gtk.css
+  usr/share/themes/Agentic-Braise/index.theme
+  usr/share/themes/Agentic-Braise/gtk-3.0/gtk.css
+  usr/share/themes/Agentic-Braise/gtk-4.0/gtk.css
+  usr/share/themes/Agentic-Braise/xfwm4/themerc
+  usr/share/themes/Agentic-Braise/xfwm4/close-active.xpm
+  usr/share/themes/Agentic-Braise/xfwm4/top-left-active.xpm
+  usr/share/agentic-os/logo-symbol.svg
+  usr/share/agentic-os/logo-symbol.png
+  usr/share/agentic-os/logo-lockup.svg
+  usr/share/agentic-os/fonds/braise.svg
+  usr/share/backgrounds/agentic-os/braise-1920x1080.jpg
+  usr/share/agentic-os/fonds/braise-3840x2160.jpg
+  usr/share/plymouth/themes/agentic-braise/agentic-braise.plymouth
+  usr/share/plymouth/themes/agentic-braise/agentic-braise.script
+  usr/share/plymouth/themes/agentic-braise/logo.png
+  usr/share/xfce4/terminal/colorschemes/agentic-braise.theme
+  usr/share/calamares/branding/agentic/branding.desc
+  usr/share/calamares/branding/agentic/logo.png
+  etc/lightdm/lightdm-gtk-greeter.conf
+)
+for rel in "${theme_files[@]}"; do
+  if [[ ! -f "$VROOT/merged/$rel" ]]; then
+    log "thème : fichier absent dans le rootfs : $rel"
+    exit 1
+  fi
+done
+if ! grep -R -q 'Agentic-Braise' "$VROOT/merged/etc/xdg" "$VROOT/merged/etc/skel"; then
+  log "thème : Agentic-Braise n'est pas activé dans xfconf"
+  exit 1
+fi
+if ! grep -q '^theme-name=Agentic-Braise$' "$VROOT/merged/etc/lightdm/lightdm-gtk-greeter.conf"; then
+  log "thème : le greeter n'utilise pas Agentic-Braise"
+  exit 1
+fi
+if ! grep -Eq 'braise(-centre|-greeter)?-1920x1080[.](png|jpg)' "$VROOT/merged/etc/lightdm/lightdm-gtk-greeter.conf"; then
+  log "thème : le fond du greeter n'est pas posé"
+  exit 1
+fi
+python3 - "$VROOT/merged" <<'PY'
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+dirs = [
+    root / "usr/share/agentic-os",
+    root / "usr/share/backgrounds/agentic-os",
+    root / "usr/share/themes/Agentic-Braise",
+    root / "usr/share/plymouth/themes/agentic-braise",
+]
+total = 0
+for folder in dirs:
+    for path in folder.rglob("*"):
+        if path.is_file():
+            total += path.stat().st_size
+limit = 6 * 1024 * 1024
+print(f"thème : {total} octets d'assets dans le rootfs")
+if total > limit:
+    raise SystemExit(f"thème : assets {total} > {limit}")
+PY
+# Calamares : clés du branding, images (générées au paquet), .conf des modules
+# et version affichée. Tourne sur la pile squashfs remontée, donc après la
+# génération des images du branding par package-emperor.sh.
+python3 "$SCRIPT_DIR/check-calamares.py" "$VROOT/merged" "$AGENTIC_VERSION"
+log "vérification Calamares réussie"
+# Identité : nom affiché Agentic OS, ID et nom de code Ubuntu conservés,
+# diversions dpkg-divert de base-files présentes.
+bash "$SCRIPT_DIR/check-identity.sh" "$VROOT/merged"
+# Session live : écran toujours allumé (autostart sans effet hors live,
+# rien dans /etc/skel ni dans les réglages xfconf système).
+bash "$SCRIPT_DIR/check-live-screen.sh" "$VROOT/merged"
+bash "$SCRIPT_DIR/check-plymouth-arret.sh" "$VROOT/merged"
+# Clavier : /etc/default/keyboard et /etc/X11/xorg.conf.d/00-keyboard.conf en fr.
+bash "$SCRIPT_DIR/check-clavier.sh" "$VROOT/merged"
+test -x "$VROOT/merged/usr/bin/agenticd"
+test -f "$VROOT/merged/usr/lib/systemd/user/agenticd.service"
+test -L "$VROOT/merged/usr/lib/systemd/user/default.target.wants/agenticd.service"
+test -f "$VROOT/merged/usr/lib/systemd/user/agentic-agents.slice"
+test -f "$VROOT/merged/etc/systemd/zram-generator.conf"
+grep -q 'compression-algorithm = zstd' "$VROOT/merged/etc/systemd/zram-generator.conf"
+grep -q 'zram-size = ram / 2' "$VROOT/merged/etc/systemd/zram-generator.conf"
+test -x "$VROOT/merged/usr/bin/agentic-cu-stop"
+test -x "$VROOT/merged/usr/bin/xdotool"
+test -x "$VROOT/merged/usr/bin/agentic-chat"
+test -f "$VROOT/merged/usr/share/applications/agentic-chat.desktop"
+grep -qx 'Icon=agentic-os' "$VROOT/merged/usr/share/applications/agentic-chat.desktop"
+test -x "$VROOT/merged/usr/libexec/agentic-chat/integrate-desktop"
+test -x "$VROOT/merged/usr/bin/agentic-docs"
+test -x "$VROOT/merged/usr/bin/agentic-sheets"
+test -x "$VROOT/merged/usr/bin/agentic-slides"
+test -f "$VROOT/merged/usr/share/applications/agentic-docs.desktop"
+test -f "$VROOT/merged/usr/share/applications/agentic-sheets.desktop"
+test -f "$VROOT/merged/usr/share/applications/agentic-slides.desktop"
+test -f "$VROOT/merged/usr/share/agentic-office/agentic-office.oxt"
+test -f "$VROOT/merged/etc/skel/.config/libreoffice/4/user/registrymodifications.xcu"
+test -f "$VROOT/merged/etc/fonts/conf.d/56-agentic-office-metric.conf"
+test -f "$VROOT/merged/usr/lib/libreoffice/share/template/common/agentic/rapport-structure.ott"
+test -x "$VROOT/merged/usr/bin/agentic-welcome"
+test -f "$VROOT/merged/usr/share/applications/agentic-welcome.desktop"
+test -f "$VROOT/merged/etc/xdg/autostart/agentic-welcome.desktop"
+grep -qx 'Icon=preferences-desktop-user' "$VROOT/merged/usr/share/applications/agentic-welcome.desktop"
+grep -q '/usr/libexec/agentic-welcome/autostart' "$VROOT/merged/etc/xdg/autostart/agentic-welcome.desktop"
+test -x "$VROOT/merged/usr/libexec/agentic-welcome/autostart"
+grep -q 'hold-autostart' "$VROOT/merged/usr/libexec/agentic-welcome/autostart"
+test -x "$VROOT/merged/usr/libexec/agentic-office/migrate-lo-profile"
+test -f "$VROOT/merged/usr/share/agentic-office/registrymodifications.xcu"
+test -f "$VROOT/merged/usr/lib/libreoffice/share/registry/data/zz-agentic-office.xcu"
+test ! -e "$VROOT/merged/etc/libreoffice/registry/zz-agentic-office.xcd"
 model_report=$(bash "$SCRIPT_DIR/verify-installed-models.sh" "$VROOT/merged")
 log "vérification de la pile réussie"
 {
@@ -499,8 +637,8 @@ log "vérification de la pile réussie"
   echo "whiteouts=$WHITEOUT_COUNT"
 } >"$WORK/lotb-verify.txt"
 {
-  echo "lot=C"
-  dpkg-query --admindir="$VROOT/merged/var/lib/dpkg" -W emperor-ia llama.cpp-tools
+  echo "lot=V2-5"
+  dpkg-query --admindir="$VROOT/merged/var/lib/dpkg" -W emperor-ia llama.cpp-tools agentic-core systemd-zram-generator agentic-chat agentic-office agentic-welcome libreoffice-writer
   printf '%s\n' "$model_report"
 } >"$WORK/lotc-verify.txt"
 umount "$VROOT/merged"
@@ -517,6 +655,109 @@ bash "$SCRIPT_DIR/prune-proprietary-pool.sh" \
 
 log "ajout de console=ttyS0,115200n8"
 python3 "$SCRIPT_DIR/iso_tools.py" patch-tree "$EXTRACT"
+
+log "menu GRUB : Agentic OS a la place de Xubuntu"
+for cfg in "$EXTRACT"/boot/grub/*.cfg "$EXTRACT"/isolinux/*.cfg; do
+  [[ -f "$cfg" ]] || continue
+  chmod u+w "$cfg"
+  sed -i -e 's/Try or Install Xubuntu/Essayer ou installer Agentic OS/g' \
+         -e 's/Try or Install Agentic OS/Essayer ou installer Agentic OS/g' \
+         -e 's/Xubuntu (safe graphics)/Agentic OS (mode graphique sans échec)/g' \
+         -e 's/Agentic OS (safe graphics)/Agentic OS (mode graphique sans échec)/g' \
+         -e 's/Boot from next volume/Démarrer sur le volume suivant/g' \
+         -e 's/UEFI Firmware Settings/Paramètres du microprogramme UEFI/g' \
+         -e 's/\(menuentry[[:space:]]*[\"'"'"'][^\"'"'"']*\)Xubuntu/\1Agentic OS/g' "$cfg"
+done
+if grep -Rqs 'Xubuntu' "$EXTRACT/boot/grub"/*.cfg; then
+  log "menu GRUB : Xubuntu encore present"
+  grep -Rns 'Xubuntu' "$EXTRACT/boot/grub"/*.cfg >&2 || true
+  exit 1
+fi
+grep -qs 'Essayer ou installer Agentic OS' "$EXTRACT/boot/grub/grub.cfg" || {
+  log "menu GRUB : entree Essayer ou installer Agentic OS absente"
+  exit 1
+}
+
+# console=tty0 en dernier : /dev/console redevient l'ecran. Plymouth force le
+# plugin texte « details » des qu'une console serie est active (plymouth-debug.log :
+# « serial consoles detected, managing them with details forced ») :
+# plymouth.ignore-serial-consoles garde le theme graphique sur l'ecran.
+# username=agentic : identifiant live (infobulle de connexion), au lieu de « xubuntu ».
+# userfullname=Agentic : nom affiche de l'utilisateur live. hostname=agentic : nom de la
+# machine live (casper), au lieu de « xubuntu ».
+log "cmdline live : console=tty0 hostname=agentic"
+for cfg in "$EXTRACT"/boot/grub/*.cfg "$EXTRACT"/isolinux/*.cfg; do
+  [[ -f "$cfg" ]] || continue
+  grep -q 'console=ttyS0,115200n8' "$cfg" || continue
+  grep -q 'hostname=agentic' "$cfg" && continue
+  chmod u+w "$cfg"
+  sed -i 's|console=ttyS0,115200n8|console=ttyS0,115200n8 console=tty0 hostname=agentic username=agentic userfullname=Agentic keyboard-configuration/layoutcode=fr plymouth.ignore-serial-consoles|g' "$cfg"
+done
+grep -qs 'console=tty0 hostname=agentic' "$EXTRACT/boot/grub/grub.cfg" || {
+  log "cmdline live : console=tty0 hostname=agentic absent de grub.cfg"
+  exit 1
+}
+
+# Plymouth de la session live : le theme est lu dans la couche haute $UPPER,
+# car l'overlay est deja demonte a ce stade. L'initrd casper n'est pas signe.
+if [[ -f "$UPPER/usr/share/plymouth/themes/agentic-braise/agentic-braise.plymouth" ]]; then
+  log "initrd live : theme Plymouth agentic-braise"
+  chmod u+w "$EXTRACT/casper/initrd"
+  python3 "$SCRIPT_DIR/plymouth-initrd.py" "$EXTRACT/casper/initrd" \
+    "$UPPER/usr/share/plymouth/themes/agentic-braise"
+else
+  log "initrd live : theme agentic-braise absent de $UPPER"
+  exit 1
+fi
+# L'initrd live (casper/initrd) n'est pas régénéré par le build : il garde une
+# copie de /etc/os-release faite par Ubuntu. On y met celle du rootfs, après
+# l'installation d'agentic-os-identity.
+if [[ -f "$UPPER/usr/lib/os-release" ]]; then
+  chmod u+w "$EXTRACT/casper/initrd"
+  python3 "$SCRIPT_DIR/initrd-os-release.py" "$EXTRACT/casper/initrd" "$UPPER/usr/lib/os-release"
+else
+  log "initrd live : $UPPER/usr/lib/os-release absent"
+  exit 1
+fi
+# Theme GRUB graphique Braise (design Pinto) : fichiers dans /boot/grub/themes/agentic-braise
+# de l'ISO, charges par grub.cfg et loopback.cfg avant l'affichage du menu.
+GRUB_THEME_SRC="$REPO_ROOT/packaging/emperor-themes/tree/boot/grub/themes/agentic-braise"
+if [[ -d "$EXTRACT/boot/grub" && -f "$GRUB_THEME_SRC/theme.txt" ]]; then
+  log "theme GRUB graphique agentic-braise"
+  mkdir -p "$EXTRACT/boot/grub/themes"
+  rm -rf "$EXTRACT/boot/grub/themes/agentic-braise"
+  cp -a "$GRUB_THEME_SRC" "$EXTRACT/boot/grub/themes/agentic-braise"
+  chmod -R u+w "$EXTRACT/boot/grub/themes/agentic-braise" "$EXTRACT"/boot/grub/*.cfg
+  python3 - "$EXTRACT/boot/grub" <<'PYGRUB'
+import sys
+from pathlib import Path
+block = """insmod all_video
+insmod gfxmenu
+insmod png
+insmod jpeg
+set gfxmode=1920x1080,auto
+set gfxpayload=keep
+loadfont /boot/grub/themes/agentic-braise/montserrat-22.pf2
+loadfont /boot/grub/themes/agentic-braise/montserrat-16.pf2
+insmod gfxterm
+terminal_output gfxterm
+set theme=/boot/grub/themes/agentic-braise/theme.txt
+export theme
+"""
+for name in ("grub.cfg", "loopback.cfg"):
+    cfg = Path(sys.argv[1]) / name
+    if not cfg.is_file():
+        continue
+    text = cfg.read_text(encoding="utf-8")
+    if "agentic-braise/theme.txt" in text:
+        continue
+    if "loadfont unicode\n" in text:
+        text = text.replace("loadfont unicode\n", "loadfont unicode\n" + block, 1)
+    else:
+        text = block + text
+    cfg.write_text(text, encoding="utf-8")
+PYGRUB
+fi
 log_df "après modification GRUB/isolinux"
 cmdline_dirs=()
 if [[ -d "$EXTRACT/boot/grub" ]]; then
@@ -553,7 +794,11 @@ log_df "avant md5sum"
 MD5_TMP="$WORK/md5sum.txt"
 (
   cd "$EXTRACT"
-  find . -type f -print0 | LC_ALL=C sort -z | xargs -0 md5sum
+  # ./boot/grub/i386-pc/eltorito.img est exclu : xorriso le réécrit ensuite
+  # (-boot-info-table --grub2-boot-info), et le md5sum.txt de l'ISO source
+  # Xubuntu ne le liste pas non plus. Seul ce chemin exact est exclu.
+  find . -type f ! -path './boot/grub/i386-pc/eltorito.img' -print0 \
+    | LC_ALL=C sort -z | xargs -0 md5sum
 ) >"$MD5_TMP"
 mv "$MD5_TMP" "$EXTRACT/md5sum.txt"
 log_df "après md5sum"
@@ -594,6 +839,11 @@ done < <(find "$EXTRACT" -type f -printf '%s %p\n')
 log "niveau ISO 9660 lu sur l'image : $iso_level"
 xorriso -indev "$OUTPUT" -report_el_torito plain >"$OUT_DIR/xorriso-report.txt"
 log "rapport xorriso : $OUT_DIR/xorriso-report.txt"
+
+# Contrôle de md5sum.txt sur l'ISO finale, après la dernière écriture par xorriso.
+log "contrôle de md5sum.txt dans l'ISO finale"
+python3 "$SCRIPT_DIR/check-iso-md5.py" "$OUTPUT"
+log "md5sum.txt conforme au contenu de l'ISO finale"
 
 sha256sum "$OUTPUT" | tee "$OUT_DIR/SHA256SUMS"
 stat -c '%s' "$OUTPUT" | tee "$OUT_DIR/iso-size.txt"

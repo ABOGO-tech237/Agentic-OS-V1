@@ -50,10 +50,16 @@ fi
 mkdir -p "$STATUS_DIR"
 STATUS_FILE="$STATUS_DIR/emperor.status"
 
-cached=0
 if verify "$DEST"; then
-  cached=1
-  log "cache Emperor déjà conforme : $PIN"
+  printf 'hit\n' >"$STATUS_FILE"
+  log "cache Emperor conforme, SHA256 revérifié : $PIN"
+  sha256sum "$DEST" | tee "$STATUS_DIR/emperor-sha256.txt"
+  log "source Emperor prête : $DEST"
+  exit 0
+fi
+if [[ -f "$DEST" ]]; then
+  log "cache Emperor inutilisable, nouveau téléchargement"
+  rm -f "$DEST"
 fi
 
 tmp="${DEST}.partial"
@@ -69,13 +75,8 @@ log_df "après téléchargement Emperor"
 
 if [[ "$curl_status" -eq 0 ]] && verify "$tmp"; then
   mv "$tmp" "$DEST"
-  if [[ "$cached" -eq 1 ]]; then
-    printf 'hit\n' >"$STATUS_FILE"
-    log "source Emperor revérifiée (téléchargement conforme)"
-  else
-    printf 'miss\n' >"$STATUS_FILE"
-    log "source Emperor téléchargée"
-  fi
+  printf 'miss\n' >"$STATUS_FILE"
+  log "source Emperor téléchargée"
 elif [[ "$curl_status" -eq 0 ]]; then
   got=$(sha256sum "$tmp" | awk '{print $1}')
   rm -f "$tmp"
@@ -86,17 +87,12 @@ elif [[ "$curl_status" -eq 0 ]]; then
 else
   rm -f "$tmp"
   log "téléchargement Emperor échoué (curl=$curl_status)"
-  if [[ "$cached" -eq 1 ]]; then
-    printf 'cache-fallback\n' >"$STATUS_FILE"
-    log "secours : cache local conforme ($PIN)"
-  else
-    log "ni le téléchargement ni un cache conforme ne sont disponibles"
-    log "alternative : déposer l'archive officielle dans $DEST"
-    log "SHA256 attendu : $PIN"
-    log "URL : $URL"
-    printf 'fail\n' >"$STATUS_FILE"
-    exit 1
-  fi
+  log "ni le téléchargement ni un cache conforme ne sont disponibles"
+  log "alternative : déposer l'archive officielle dans $DEST"
+  log "SHA256 attendu : $PIN"
+  log "URL : $URL"
+  printf 'fail\n' >"$STATUS_FILE"
+  exit 1
 fi
 
 sha256sum "$DEST" | tee "$STATUS_DIR/emperor-sha256.txt"

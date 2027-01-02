@@ -1,0 +1,9 @@
+#!/bin/sh
+# Lance Agentic Docs (Writer). GNU GPL v3.
+set -e
+export LANG="${AGENTIC_OFFICE_LANG:-fr_FR.UTF-8}"
+export LC_ALL="${LC_ALL:-$LANG}"
+if [ -x /usr/libexec/agentic-office/wait-apparmor ]; then
+  /usr/libexec/agentic-office/wait-apparmor || true
+fi
+exec /usr/bin/soffice --writer "$@"

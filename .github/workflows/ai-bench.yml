@@ -49,7 +49,7 @@ jobs:
       - name: Installer emperor-ia
         run: |
           set -euo pipefail
-          sudo apt-get install -y --no-install-recommends "$PWD/out/debs-ia/emperor-ia_0.3.0_all.deb"
+          sudo apt-get install -y --no-install-recommends "$PWD/out/debs-ia/emperor-ia_0.3.10_all.deb"
           emperor-ia --version
           test -L /usr/lib/systemd/user/default.target.wants/emperor-ia-server.service
 

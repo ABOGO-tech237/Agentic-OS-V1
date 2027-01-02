@@ -1,0 +1,61 @@
+#!/bin/sh
+# Met à jour icônes, lanceurs, polices, profil LibreOffice et l'extension système.
+set -e
+
+if [ "$1" = "configure" ]; then
+  if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -f /usr/share/icons/hicolor >/dev/null 2>&1 || true
+  fi
+  if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+  fi
+  if command -v fc-cache >/dev/null 2>&1; then
+    fc-cache -f >/dev/null 2>&1 || true
+  fi
+  if [ -x /usr/libexec/agentic-office/merge-lo-profile ] \
+    && [ -f /usr/share/agentic-office/registrymodifications.xcu ]; then
+    /usr/libexec/agentic-office/merge-lo-profile \
+      /usr/share/agentic-office/registrymodifications.xcu \
+      /etc/skel/.config/libreoffice/4/user/registrymodifications.xcu
+  fi
+  if command -v unopkg >/dev/null 2>&1 && [ -f /usr/share/agentic-office/agentic-office.oxt ]; then
+    unopkg add --shared --force /usr/share/agentic-office/agentic-office.oxt >/dev/null 2>&1 || true
+  fi
+  rm -f /etc/libreoffice/registry/agentic-office.xcd \
+    /etc/libreoffice/registry/zz-agentic-office.xcd
+  if [ -f /usr/share/agentic-office/apparmor-local-soffice ] \
+    && [ -d /etc/apparmor.d/local ]; then
+    # Ubuntu 26.04 : le profil libreoffice-soffice inclut local/libreoffice-soffice.
+    # L'ancien nom reste en place pour les images qui l'auraient déjà reçu.
+    install -m 644 /usr/share/agentic-office/apparmor-local-soffice \
+      /etc/apparmor.d/local/libreoffice-soffice
+    profile=""
+    for name in \
+      libreoffice-soffice.bin \
+      libreoffice-soffice \
+      usr.lib.libreoffice.program.soffice.bin
+    do
+      if [ -e "/etc/apparmor.d/$name" ]; then
+        profile="/etc/apparmor.d/$name"
+        break
+      fi
+    done
+    if [ -z "$profile" ]; then
+      echo "agentic-office: aucun profil AppArmor LibreOffice, chargement ignoré" >&2
+    elif [ -e "/etc/apparmor.d/disable/$(basename "$profile")" ] \
+      || [ -L "/etc/apparmor.d/disable/$(basename "$profile")" ]; then
+      echo "agentic-office: profil $(basename "$profile") désactivé, chargement ignoré" >&2
+    elif [ -x /usr/libexec/agentic-office/load-apparmor ]; then
+      # Une seule source de profil, avec attach_disconnected, pour le cache
+      # et pour le chargement. Le service rejoue le même script au boot.
+      /usr/libexec/agentic-office/load-apparmor || true
+    fi
+  fi
+  if [ -d /etc/systemd/system/multi-user.target.wants ] \
+    && [ -f /usr/lib/systemd/system/agentic-office-apparmor.service ]; then
+    ln -sfn /usr/lib/systemd/system/agentic-office-apparmor.service \
+      /etc/systemd/system/multi-user.target.wants/agentic-office-apparmor.service
+  fi
+fi
+
+exit 0

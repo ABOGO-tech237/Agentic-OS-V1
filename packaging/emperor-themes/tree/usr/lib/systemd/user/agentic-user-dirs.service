@@ -1,0 +1,11 @@
+[Unit]
+Description=Agentic OS : dossiers utilisateur francais (Bureau, Modèles...)
+Before=xdg-user-dirs.service graphical-session-pre.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/agentic-os/ensure-user-dirs
+RemainAfterExit=yes
+
+[Install]
+WantedBy=graphical-session-pre.target

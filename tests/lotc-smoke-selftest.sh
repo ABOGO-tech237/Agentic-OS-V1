@@ -53,7 +53,7 @@ AGENTIC_OS_HOLDS=none
 --- LOTC_BEGIN ---
 AGENTIC_OS_LLAMA_SERVER=present
 AGENTIC_OS_EMPEROR_IA=installed
-AGENTIC_OS_EMPEROR_IA_VERSION=0.3.0
+AGENTIC_OS_EMPEROR_IA_VERSION=0.3.10
 AGENTIC_OS_EMPEROR_IA_UNIT=installed
 AGENTIC_OS_EMPEROR_IA_ENABLED=yes
 AGENTIC_OS_EMPEROR_IA_ACTIVE=active
@@ -75,6 +75,32 @@ AGENTIC_OS_EMPEROR_IA_BIND=loopback
 AGENTIC_OS_WHISPER=absent
 AGENTIC_OS_PIPER=absent
 --- LOTC_END ---
+--- LOTV2_BEGIN ---
+AGENTIC_OS_AGENTIC_CORE=installed
+AGENTIC_OS_AGENTIC_CHAT=installed
+AGENTIC_OS_AGENTIC_OFFICE=installed
+AGENTIC_OS_AGENTIC_WELCOME=installed
+AGENTIC_OS_ZRAM_PKG=installed
+AGENTIC_OS_AGENTICD=present
+AGENTIC_OS_AGENTIC_CHAT_BIN=present
+AGENTIC_OS_AGENTIC_WELCOME_BIN=present
+AGENTIC_OS_AGENTIC_DOCS=present
+AGENTIC_OS_CU_STOP=present
+AGENTIC_OS_AGENTICD_UNIT=present
+AGENTIC_OS_AGENTS_SLICE=present
+AGENTIC_OS_ZRAM_CONF=present
+AGENTIC_OS_CHAT_DESKTOP=present
+AGENTIC_OS_OFFICE_DESKTOP=present
+AGENTIC_OS_WELCOME_DESKTOP=present
+AGENTIC_OS_WELCOME_AUTOSTART=present
+AGENTIC_OS_ZRAM_ZSTD=yes
+AGENTIC_OS_ZRAM_HALF=yes
+AGENTIC_OS_SHORTCUT_CHAT=yes
+AGENTIC_OS_SHORTCUT_CU=yes
+AGENTIC_OS_AGENTICD_ENABLED=enabled
+AGENTIC_OS_LO_APPARMOR=loaded
+AGENTIC_OS_LO_APPARMOR_UNIT=active/exited
+--- LOTV2_END ---
 AGENTIC_OS_JOURNAL_UNIT=inactive
 AGENTIC_OS_EMPEROR_IA_RESTARTED=active
 AGENTIC_OS_SESSION_MARKER
@@ -292,9 +318,9 @@ printf '%s\n' '[Unit]' 'Description=test' '[Service]' 'ExecStart=/bin/true' \
 ln -s /usr/lib/systemd/user/emperor-ia-server.service \
   "$root/etc/systemd/user/default.target.wants/emperor-ia-server.service"
 report=$(bash "$ROOT/build/verify-installed-models.sh" "$root")
-printf '%s\n' "$report" | grep -qx 'modele=present'
-printf '%s\n' "$report" | grep -qx 'sha=ok'
-printf '%s\n' "$report" | grep -qx 'service=enabled'
+grep -qx 'modele=present' <<<"$report"
+grep -qx 'sha=ok' <<<"$report"
+grep -qx 'service=enabled' <<<"$report"
 
 rm -f "$root/usr/share/emperor-ia/models/b.gguf"
 set +e

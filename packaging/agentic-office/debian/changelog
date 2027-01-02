@@ -1,0 +1,204 @@
+agentic-office (2.5.22) resolute; urgency=medium
+
+  * wait-apparmor ne journalise que la décision finale, sauf en
+    mode debug ou en CI. L'extension porte la même version que
+    le paquet.
+
+ -- Agentic OS <agentic-os@localhost>  Fri, 01 Jan 2027 19:10:00 +0000
+
+agentic-office (2.5.21) resolute; urgency=medium
+
+  * wait-apparmor écrit une ligne par décision dans le journal.
+
+ -- Agentic OS <agentic-os@localhost>  Fri, 01 Jan 2027 18:30:00 +0000
+
+agentic-office (2.5.20) resolute; urgency=medium
+
+  * Le postinst charge le même profil que le service, avec
+    attach_disconnected. La règle du socket est limitée au
+    propriétaire. wait-apparmor n'accepte le marqueur que
+    s'il est root, en mode 0644, et si uid_map commence par
+    « 0 0 ». Avant enforce, attach_disconnected devra être
+    limité au socket, et wait-apparmor devra déléguer le
+    marqueur à check-apparmor-state.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 06:20:00 +0000
+
+agentic-office (2.5.19) resolute; urgency=medium
+
+  * Le lanceur lit /sys/module/apparmor/parameters/enabled et
+    n'attend plus /sys/kernel/security/apparmor/profiles.
+    Il attend que agentic-office-apparmor.service soit actif,
+    ou un marqueur root écrit par load-apparmor.
+    En CI, chaque tour d'attente écrit la source et la valeur lues.
+    Le profil LibreOffice rattache les chemins déconnectés et
+    n'autorise que le socket agenticd. Si ce socket est refusé,
+    Office passe par la boucle locale.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 03:20:00 +0000
+
+agentic-office (2.5.18) resolute; urgency=medium
+
+  * Si aa-enabled est absent, le lanceur lit
+    /sys/module/apparmor/parameters/enabled et n'attend pas
+    le profil quand AppArmor est inactif.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 03:20:00 +0000
+
+agentic-office (2.5.17) resolute; urgency=medium
+
+  * Le lanceur Office n'attend pas le profil quand AppArmor
+    est désactivé. Les deux services AppArmor ont 300 s, et
+    l'attente du lanceur reste de 120 s.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 02:10:00 +0000
+
+agentic-office (2.5.16) resolute; urgency=medium
+
+  * Le cache AppArmor LibreOffice est précompilé avec
+    /etc/apparmor.d/abi/4.0, le fichier de fonctionnalités
+    livré par Ubuntu 26.04.
+  * Le service AppArmor Office ne retarde plus la connexion.
+    Son délai de démarrage est de 300 s. Le lanceur attend
+    le profil jusqu'à 120 s.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 01:20:00 +0000
+
+agentic-office (2.5.15) resolute; urgency=medium
+
+  * Le service AppArmor LibreOffice a un délai de démarrage de 30 s.
+
+ -- Agentic OS <agentic-os@localhost>  Wed, 30 Dec 2026 00:10:00 +0000
+
+agentic-office (2.5.14) resolute; urgency=medium
+
+  * L'attente du profil AppArmor écrit LANGUAGE='' pour que
+    shellcheck accepte la locale C.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:59:00 +0000
+
+agentic-office (2.5.13) resolute; urgency=medium
+
+  * L'attente du profil AppArmor interroge systemd en locale C.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:58:00 +0000
+
+agentic-office (2.5.12) resolute; urgency=medium
+
+  * La précompilation AppArmor utilise le fichier de fonctionnalités
+    du noyau cible, ou signale un avertissement sans faire échouer
+    la construction. Les lanceurs attendent au plus 20 s le profil.
+    Le service précède systemd-user-sessions, pas le gestionnaire
+    de connexion. Hors chroot, une mise à jour recharge le profil.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:50:00 +0000
+
+agentic-office (2.5.11) resolute; urgency=medium
+
+  * La précompilation AppArmor écrit le cache dans /var/cache/apparmor
+    sans charger le noyau. L'absence de cache est signalée.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 23:20:00 +0000
+
+agentic-office (2.5.10) resolute; urgency=medium
+
+  * Si notify-send échoue, le panneau est rétabli dès que le fil
+    principal peut reprendre la main.
+  * agentic-office-apparmor.service ne précède plus display-manager.
+    Il tourne en parallèle, après apparmor.service.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 22:40:00 +0000
+
+agentic-office (2.5.9) resolute; urgency=medium
+
+  * Après un double échec AsyncCallback, l'alerte part par notify-send
+    et les contrôles ne sont rétablis que sur le fil principal.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 21:30:00 +0000
+
+agentic-office (2.5.8) resolute; urgency=medium
+
+  * Le service AppArmor dispose de 120 s. Après un double échec
+    AsyncCallback, le panneau revient à son état normal et le message
+    s'affiche. La plage Writer compare getText().
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 20:00:00 +0000
+
+agentic-office (2.5.7) resolute; urgency=medium
+
+  * Au premier passage v2, les lanceurs Office déjà proposés sont
+    marqués vus sans être réépinglés. La plage Writer est comparée
+    exactement, y compris quand le même texte apparaît deux fois.
+  * La construction échoue si le profil AppArmor LibreOffice est absent.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 18:30:00 +0000
+
+agentic-office (2.5.6) resolute; urgency=medium
+
+  * AppArmor : le profil Ubuntu libreoffice-soffice.bin est chargé,
+    avec repli sur les autres noms connus. Un profil absent ou
+    désactivé n'échoue pas. Le mode complain est conservé pour la v2.
+    La construction compile ce fichier source ; elle échoue s'il
+    existe et ne compile pas.
+  * Le verrou du panneau IA est libéré par jeton d'action.
+  * Dock : les lanceurs utilisateur restent en place ; Docs, Sheets et
+    Slides ne sont réépinglés que s'ils n'ont pas été retirés.
+  * Un marqueur v2 ne masque plus un ordre faux. Un Slides retiré
+    n'est pas rattaché tant que son dossier orphelin reste.
+    Un séparateur retiré avant la mise à jour n'est pas rattaché.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 17:00:00 +0000
+
+agentic-office (2.5.5) resolute; urgency=medium
+
+  * Dock aligné sur l'installation neuve après mise à jour.
+    Le profil AppArmor libreoffice-soffice est compilé et chargé au boot.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 16:00:00 +0000
+
+agentic-office (2.5.4) resolute; urgency=medium
+
+  * Dock : les greffons de panel-1 ne sont plus rattachés au dock.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 15:00:00 +0000
+
+agentic-office (2.5.3) resolute; urgency=medium
+
+  * Dock : réparation v2, lanceurs Office avant le séparateur, ∞ en dernier.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 14:30:00 +0000
+
+agentic-office (2.5.2) resolute; urgency=medium
+
+  * Contrôle XML du profil skel, panneau IA sans verrou bloqué,
+    résultat appliqué seulement si le document n'a pas changé, dock v2.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 14:00:00 +0000
+
+agentic-office (2.5.1) resolute; urgency=medium
+
+  * Profil LibreOffice XML valide, migration des chemins canonisés,
+    règle AppArmor locale, panneau IA hors du fil principal, dock.
+
+ -- Agentic OS <agentic-os@localhost>  Tue, 29 Dec 2026 12:00:00 +0000
+
+agentic-office (2.5.0) resolute; urgency=medium
+
+  * Refonte de l'interface Braise : libreoffice-gtk3, icônes colibre_dark,
+    titres Agentic Docs, Sheets et Slides, panneau Agentic IA intégré,
+    migration unique des profils et des lanceurs.
+
+ -- Agentic OS <agentic-os@localhost>  Mon, 28 Dec 2026 00:30:00 +0000
+
+agentic-office (2.4.1) resolute; urgency=medium
+
+  * Barre latérale, ruban, profil LibreOffice et pont agenticd.
+
+ -- Agentic OS <agentic-os@localhost>  Sun, 27 Dec 2026 23:00:00 +0000
+
+agentic-office (2.4.0) resolute; urgency=medium
+
+  * Lot V2-4 : suite Agentic Office sur LibreOffice, profil Braise,
+    compatibilité Microsoft Office et extension Agentic IA.
+
+ -- Agentic OS <agentic-os@localhost>  Sun, 27 Dec 2026 05:00:00 +0000

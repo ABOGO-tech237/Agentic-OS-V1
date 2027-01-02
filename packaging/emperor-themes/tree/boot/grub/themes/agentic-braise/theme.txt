@@ -1,0 +1,57 @@
+# Agentic OS - theme GRUB Braise (Design Systeme Dark r4)
+# Liste simple sans cadre ni carte, posee dans la zone sombre sous le grand infini.
+desktop-image: "background.jpg"
+desktop-image-scale-method: "fitwidth"
+desktop-image-v-align: "top"
+desktop-image-h-align: "center"
+desktop-color: "#07060B"
+title-text: ""
+terminal-font: "Montserrat Medium 16 Regular 16"
+terminal-box: "terminal_*.png"
+
++ image {
+  left = 50%-160
+  top = 18%
+  width = 320
+  height = 64
+  file = "logo.png"
+}
+
++ boot_menu {
+  left = 50%-460
+  top = 100%-382
+  width = 920
+  height = 330
+  item_font = "Montserrat SemiBold 22 Regular 22"
+  item_color = "#D0D0DE"
+  selected_item_color = "#FFFFFF"
+  selected_item_pixmap_style = "select_*.png"
+  item_height = 36
+  item_padding = 8
+  item_icon_space = 11
+  item_spacing = 10
+  icon_width = 0
+  icon_height = 0
+  scrollbar = false
+}
+
++ label {
+  id = "__timeout__"
+  left = 0
+  top = 100%-82
+  width = 100%
+  align = "center"
+  color = "#E8E8F2"
+  font = "Montserrat Medium 16 Regular 16"
+  text = "Démarrage automatique dans %d s"
+}
+
++ label {
+  left = 0
+  top = 100%-46
+  width = 100%
+  align = "center"
+  color = "#C8C8D4"
+  font = "Montserrat Medium 16 Regular 16"
+  text = "Flèches : choisir  ·  Entrée : démarrer  ·  e : modifier  ·  c : ligne de commande"
+}

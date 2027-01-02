@@ -1,0 +1,40 @@
+#!/bin/sh
+# ensure-user-dirs : garantit les dossiers utilisateur francais avant
+# xdg-user-dirs-update et xdg-xubuntu-templates.
+# Constate en live v6b : les dossiers accentues de /etc/skel arrivent dans le
+# dossier personnel avec un nom double-encode UTF-8, donc ~/Modèles,
+# ~/Téléchargements et ~/Vidéos manquent, xdg-user-dirs-update les remet sur
+# $HOME/ et les 3 modeles Xubuntu sont copies dans ~.
+set -u
+H=${HOME:-}
+[ -n "$H" ] && [ -d "$H" ] || exit 0
+DIRS="$H/.config/user-dirs.dirs"
+mkdir -p "$H/.config"
+
+# 1. Supprime les copies double-encodees (vides) issues de /etc/skel.
+for d in "$H"/*; do
+  [ -d "$d" ] || continue
+  n=${d##*/}
+  fixed=$(printf '%s' "$n" | iconv -f UTF-8 -t LATIN1 2>/dev/null | iconv -f UTF-8 -t UTF-8 2>/dev/null) || continue
+  [ -n "$fixed" ] && [ "$fixed" != "$n" ] || continue
+  case "$fixed" in Modèles|Téléchargements|Vidéos) rmdir "$d" 2>/dev/null || true ;; esac
+done
+
+# 2. Cree les dossiers francais avec leur nom UTF-8 correct.
+for n in Bureau Modèles Documents Téléchargements Images Musique Vidéos Public; do
+  [ -d "$H/$n" ] || mkdir -p "$H/$n"
+done
+
+# 3. Si xdg-user-dirs-update a deja remis des dossiers sur $HOME/, restaure les chemins.
+if [ -f "$DIRS" ] && grep -q '^XDG_[A-Z]*_DIR="\$HOME/"$' "$DIRS"; then
+  cp -f /etc/skel/.config/user-dirs.dirs "$DIRS"
+fi
+printf 'fr_FR\n' > "$H/.config/user-dirs.locale"
+
+# 4. Range les modeles Xubuntu deja copies dans ~ vers ~/Modèles.
+for f in "Plain Text.txt" "OpenDocument Text.odt" "OpenDocument Spreadsheet.ods"; do
+  if [ -f "$H/$f" ] && [ ! -e "$H/Modèles/$f" ]; then
+    mv -f "$H/$f" "$H/Modèles/$f"
+  fi
+done
+exit 0

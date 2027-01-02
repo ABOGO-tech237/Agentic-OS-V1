@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import statistics
 import subprocess
 import sys
 import threading
@@ -15,6 +17,34 @@ import urllib.request
 from pathlib import Path
 
 LIMIT_KIB = 7 * 1024 * 1024
+# llama-server b8681, lignes réelles :
+# srv stop: cancel task, id_task = 0
+# slot release: id  0 | task 0 | stop processing: ...
+CANCEL_TASK_RE = re.compile(r"\bcancel task,\s*id_task\s*=\s*(\d+)")
+SLOT_RELEASE_RE = re.compile(r"\bslot\s+release:\s+id\s+(\d+)\s+\|\s+task\s+(\d+)\b")
+NEW_PROMPT_RE = re.compile(
+    r"\bslot\s+update_slots:\s+id\s+(\d+)\s+\|\s+task\s+(\d+)\s+\|\s+new prompt\b"
+)
+
+
+def cancelled_slot_released(text: str) -> tuple[str, str] | None:
+    """Le slot libéré doit être celui de la tâche annulée, après ce cancel."""
+    cancel = CANCEL_TASK_RE.search(text)
+    if not cancel:
+        return None
+    task = cancel.group(1)
+    cancel_at = cancel.start()
+    slot = ""
+    for match in NEW_PROMPT_RE.finditer(text):
+        if match.group(2) == task and match.start() < cancel_at:
+            slot = match.group(1)
+            break
+    if not slot:
+        return None
+    for match in SLOT_RELEASE_RE.finditer(text):
+        if match.start() > cancel_at and match.group(1) == slot and match.group(2) == task:
+            return slot, task
+    return None
 PROMPT = (
     "Décris en une phrase un assistant local qui reste sur la machine "
     "et qui confirme chaque action d'écriture avant de l'exécuter. "
@@ -149,6 +179,176 @@ def check_api_key(port: int) -> list[str]:
     return lines
 
 
+def check_cancel_releases_slot(port: int, key: str, log_path: Path) -> float:
+    """Annule un prompt long encore en cours et exige slot release en moins de 8 s."""
+    import socket
+
+    prompt = ("mot " * 1800).strip()
+    payload = json.dumps(
+        {
+            "model": "emperor-ia",
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0,
+            "max_tokens": 8,
+            "stream": True,
+        }
+    ).encode("utf-8")
+    before = log_path.read_text(encoding="utf-8", errors="replace")
+    sock = socket.create_connection(("127.0.0.1", port), timeout=10)
+    sock.sendall(
+        (
+            "POST /v1/chat/completions HTTP/1.1\r\n"
+            "Host: 127.0.0.1\r\n"
+            f"Authorization: Bearer {key}\r\n"
+            "Content-Type: application/json\r\n"
+            f"Content-Length: {len(payload)}\r\n"
+            "Connection: close\r\n\r\n"
+        ).encode("utf-8")
+        + payload
+    )
+    deadline = time.monotonic() + 30
+    started_prompt = False
+    while time.monotonic() < deadline:
+        text = log_path.read_text(encoding="utf-8", errors="replace")
+        if "new prompt" in text[len(before) :]:
+            started_prompt = True
+            break
+        time.sleep(0.05)
+    if not started_prompt:
+        sock.close()
+        raise SystemExit("le prompt long n'a pas démarré avant l'annulation")
+    time.sleep(0.4)
+    sock.shutdown(socket.SHUT_RDWR)
+    sock.close()
+    started = time.perf_counter()
+    while time.perf_counter() - started < 8:
+        text = log_path.read_text(encoding="utf-8", errors="replace")[len(before) :]
+        # Format réel de llama-server :
+        # slot update_slots: id  0 | task 0 | new prompt, ...
+        # srv stop: cancel task, id_task = 0
+        # slot release: id  0 | task 0 | stop processing: ...
+        released = cancelled_slot_released(text)
+        if released:
+            slot, task = released
+            elapsed = time.perf_counter() - started
+            print(f"cancel_release slot={slot} task={task} batch=64 delay={elapsed:.3f}s")
+            return elapsed
+        time.sleep(0.05)
+    excerpt = [
+        line
+        for line in log_path.read_text(encoding="utf-8", errors="replace")[len(before) :].splitlines()
+        if "cancel" in line or "release" in line or "new prompt" in line
+    ]
+    waited = time.perf_counter() - started
+    task = ""
+    cancel = CANCEL_TASK_RE.search("\n".join(excerpt))
+    if cancel:
+        task = cancel.group(1)
+    raise SystemExit(
+        "slot non libéré moins de 8 s après l'annulation"
+        f" task={task or '?'} batch=64 delay={waited:.3f}s\n"
+        + "\n".join(excerpt[-12:])
+    )
+
+
+LONG_PROMPT = ("mot " * 2000).strip()
+
+
+def llama_threads() -> int:
+    pairs: set[str] = set()
+    physical = ""
+    try:
+        cpuinfo = Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        cpuinfo = ""
+    for line in cpuinfo.splitlines():
+        if line.startswith("physical id"):
+            physical = line.split(":", 1)[1].strip() or "0"
+        elif line.startswith("core id"):
+            core = line.split(":", 1)[1].strip()
+            if core:
+                pairs.add(f"{physical or '0'}:{core}")
+    count = len(pairs) or 1
+    try:
+        limit = os.cpu_count() or count
+    except Exception:  # noqa: BLE001
+        limit = count
+    return max(1, min(count, limit))
+
+
+def measure_prompt_tps(port: int, key: str) -> tuple[float, int]:
+    payload = {
+        "model": "emperor-ia",
+        "messages": [{"role": "user", "content": LONG_PROMPT}],
+        "temperature": 0,
+        "max_tokens": 1,
+        "stream": False,
+        "cache_prompt": False,
+    }
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}/v1/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + key,
+        },
+    )
+    with urllib.request.urlopen(request, timeout=600) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    timings = data.get("timings") if isinstance(data.get("timings"), dict) else {}
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    tps = float(timings.get("prompt_per_second") or 0)
+    tokens = int(usage.get("prompt_tokens") or 0)
+    if tps <= 0:
+        raise SystemExit("débit du prompt long non mesuré")
+    return tps, tokens
+
+
+def measure_b512(spec: dict[str, str], port: int, results: Path) -> float:
+    """Mesure le débit du prompt avec les lots par défaut b512, dans le même job."""
+    keyfile = Path.home() / ".local/share/emperor-ia/api-key"
+    if not keyfile.is_file():
+        keyfile.parent.mkdir(parents=True, exist_ok=True)
+        keyfile.write_text("bench-baseline-key\n", encoding="utf-8")
+        keyfile.chmod(0o600)
+    log_path = results / f"llama-{spec['id']}-b512.log"
+    log_handle = log_path.open("w", encoding="utf-8", buffering=1)
+    proc = subprocess.Popen(
+        [
+            "stdbuf", "-oL", "-eL", "llama-server",
+            "--host", "127.0.0.1",
+            "--port", str(port),
+            "-m", spec["path"],
+            "--api-key-file", str(keyfile),
+            "--no-webui",
+            "--no-slots",
+            "-t", str(llama_threads()),
+            "--threads-batch", str(llama_threads()),
+            "-c", "4096",
+            "-ngl", "0",
+            "--parallel", "1",
+            "--batch-size", "512",
+            "--ubatch-size", "512",
+            "--fit", "off",
+            "--reasoning", "off",
+            "--jinja",
+            "--no-warmup",
+        ],
+        stdout=log_handle,
+        stderr=subprocess.STDOUT,
+    )
+    try:
+        wait_health(port, proc, log_path)
+        samples = [measure_prompt_tps(port, api_key())[0] for _ in range(3)]
+        tps = float(statistics.median(samples))
+        print(f"{spec['id']} b512 pp_median={tps:.2f} samples={samples}")
+        return tps
+    finally:
+        stop_proc(proc)
+        log_handle.close()
+        time.sleep(1)
+
+
 def stream_bench(port: int, key: str) -> dict[str, float]:
     payload = {
         "model": "emperor-ia",
@@ -231,9 +431,9 @@ def run_model(
     log_path = results / f"llama-{spec['id']}.log"
     env = os.environ.copy()
     env["EMPEROR_IA_MODEL"] = spec["path"]
-    log_handle = log_path.open("w", encoding="utf-8")
+    log_handle = log_path.open("w", encoding="utf-8", buffering=1)
     proc = subprocess.Popen(
-        ["/usr/libexec/emperor-ia/start-server"],
+        ["stdbuf", "-oL", "-eL", "/usr/libexec/emperor-ia/start-server"],
         env=env,
         stdout=log_handle,
         stderr=subprocess.STDOUT,
@@ -244,9 +444,35 @@ def run_model(
     sampler.start()
     try:
         wait_health(port, proc, log_path)
+        cmdline = Path(f"/proc/{proc.pid}/cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+        if "--batch-size 64" not in cmdline:
+            for entry in Path("/proc").iterdir():
+                if not entry.name.isdigit():
+                    continue
+                try:
+                    stat = (entry / "stat").read_text(encoding="utf-8", errors="replace")
+                    ppid = int(stat.split()[3])
+                except (OSError, IndexError, ValueError):
+                    continue
+                if ppid != proc.pid:
+                    continue
+                cmdline = (entry / "cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+                if "--batch-size 64" in cmdline:
+                    break
+        if "--batch-size 64" not in cmdline or "--ubatch-size 64" not in cmdline:
+            raise SystemExit(f"le serveur d'annulation n'est pas en b64 : {cmdline}")
+        print(f"{spec['id']} cancel_server batch=64")
         check_slots_disabled(port)
         check_api_key(port)
         metrics = stream_bench(port, api_key())
+        metrics["cancel_release"] = check_cancel_releases_slot(port, api_key(), log_path)
+        samples = []
+        tokens = 0
+        for _ in range(3):
+            pp, tokens = measure_prompt_tps(port, api_key())
+            samples.append(pp)
+        metrics["pp_long"] = float(statistics.median(samples))
+        metrics["pp_tokens"] = float(tokens)
         current = max(peak[0], status_kb(proc.pid, "VmRSS:"), status_kb(proc.pid, "VmHWM:"))
         peak[0] = current
         metrics["rss_kib"] = float(current)
@@ -299,7 +525,16 @@ def main() -> int:
             print(f"modèle absent : {spec['path']}", file=sys.stderr)
             return 1
         keep = index == len(specs) - 1
+        baseline = measure_b512(spec, port, results)
         metrics, peak, proc = run_model(spec, port, results, keep)
+        measured = float(metrics.get("pp_long") or 0)
+        metrics["pp_b512"] = baseline
+        if baseline <= 0 or measured < 0.75 * baseline:
+            failed = True
+            print(
+                f"{spec['id']} pp={measured:.2f} sous 75 % de b512 ({baseline:.2f})",
+                file=sys.stderr,
+            )
         rss_kib = int(metrics["rss_kib"])  # type: ignore[arg-type]
         over = rss_kib > LIMIT_KIB
         if over:

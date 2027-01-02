@@ -1,0 +1,17 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Agentic Slides
+Name[fr]=Agentic Slides
+GenericName=Présentation
+GenericName[fr]=Présentation
+Comment=Présentations Impress avec ruban moderne et assistant Agentic IA
+Comment[fr]=Présentations Impress avec ruban moderne et assistant Agentic IA
+Exec=agentic-slides %U
+Icon=libreoffice-impress
+Terminal=false
+Categories=Office;Presentation;X-AgenticOS;
+Keywords=slides;impress;presentation;pptx;agentic;
+MimeType=application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.ms-powerpoint;application/vnd.oasis.opendocument.presentation;
+StartupNotify=true
+StartupWMClass=agentic-impress

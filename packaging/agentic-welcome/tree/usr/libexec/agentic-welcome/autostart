@@ -1,0 +1,85 @@
+#!/bin/bash
+# Autostart du premier démarrage : laisse le bureau XFCE se peindre. GNU GPL v3.
+# La capture QEMU a lieu environ 20 s après xfce4-panel et xfdesktop.
+# Une fenêtre ouverte trop tôt masquerait le bureau live.
+# Hors CI, l'assistant s'ouvre dès que le bureau est visible.
+set -euo pipefail
+
+wait_for_desktop() {
+  local i=0
+  while [[ "$i" -lt 30 ]]; do
+    if pgrep -x xfce4-panel >/dev/null 2>&1 && pgrep -x xfdesktop >/dev/null 2>&1; then
+      return 0
+    fi
+    i=$((i + 1))
+    sleep 1
+  done
+  return 0
+}
+
+wait_for_ci_capture() {
+  local i=0
+  # La sonde CI pose ce fichier avant l'inférence lot C. Le boot noci
+  # le pose aussi, via autostart-journal, jusqu'après la capture.
+  while [[ "$i" -lt 15 ]]; do
+    if [[ -f /run/agentic-os/hold-autostart ]]; then
+      break
+    fi
+    i=$((i + 1))
+    sleep 1
+  done
+  if [[ -f /run/agentic-os/hold-autostart ]]; then
+    i=0
+    while [[ "$i" -lt 900 ]]; do
+      if [[ ! -f /run/agentic-os/hold-autostart ]]; then
+        return 0
+      fi
+      i=$((i + 1))
+      sleep 1
+    done
+    return 0
+  fi
+}
+
+marker_done() {
+  local base="${XDG_CONFIG_HOME:-$HOME/.config}"
+  [[ -f "$base/agentic-os/onboarding-done" ]]
+}
+
+modal_open() {
+  command -v xprop >/dev/null 2>&1 || return 1
+  local list wid info
+  list=$(xprop -root _NET_CLIENT_LIST 2>/dev/null || true)
+  [[ "$list" == *"#"* ]] || return 1
+  list=${list#*#}
+  IFS=',' read -r -a ids <<<"$list"
+  for wid in "${ids[@]}"; do
+    wid=${wid// /}
+    [[ -n "$wid" ]] || continue
+    info=$(xprop -id "$wid" _NET_WM_WINDOW_TYPE _NET_WM_STATE 2>/dev/null || true)
+    if [[ "$info" == *"_NET_WM_WINDOW_TYPE_DIALOG"* || "$info" == *"_NET_WM_STATE_MODAL"* ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Déjà terminé : ne rien ouvrir, même en session suivante.
+if marker_done; then
+  exit 0
+fi
+
+wait_for_ci_capture
+wait_for_desktop
+
+# Ne pas passer au-dessus d'une confirmation XFCE déjà ouverte.
+i=0
+while modal_open && [[ "$i" -lt 120 ]]; do
+  i=$((i + 1))
+  sleep 1
+done
+
+if marker_done; then
+  exit 0
+fi
+exec /usr/bin/agentic-welcome --autostart

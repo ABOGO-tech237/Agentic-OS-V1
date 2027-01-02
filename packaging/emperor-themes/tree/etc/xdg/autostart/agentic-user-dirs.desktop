@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Agentic OS user dirs
+Exec=/usr/libexec/agentic-os/ensure-user-dirs
+NoDisplay=true
+X-GNOME-Autostart-Phase=Initialization

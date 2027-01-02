@@ -1,0 +1,13 @@
+[Unit]
+Description=Marqueur série du greeter Agentic OS (CI seulement)
+DefaultDependencies=no
+After=lightdm.service display-manager.service
+ConditionCredential=agentic.ci
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/agentic-os/greeter-marker
+ImportCredential=agentic.ci
+
+[Install]
+WantedBy=graphical.target

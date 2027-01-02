@@ -1,14 +1,67 @@
 #!/bin/sh
-# Charge les profils dans le noyau. Le postinst du chroot ne peut pas
-# le faire : securityfs n'y est pas monté.
+# Charge les profils dans le noyau, puis publie l'état lu par le service
+# utilisateur. Le postinst du chroot ne peut pas charger les profils :
+# securityfs n'y est pas monté.
 set -e
-parser=""
-if [ -x /usr/sbin/apparmor_parser ]; then
-  parser=/usr/sbin/apparmor_parser
-elif [ -x /sbin/apparmor_parser ]; then
-  parser=/sbin/apparmor_parser
-else
-  echo "apparmor_parser absent" >&2
+state=${AGENTIC_APPARMOR_STATE:-/run/emperor-ia/apparmor.state}
+rm -f "$state"
+trap 'rm -f "$state"' EXIT
+if [ "${AGENTIC_APPARMOR_SKIP_PARSER:-}" != 1 ]; then
+  parser=""
+  if [ -x /usr/sbin/apparmor_parser ]; then
+    parser=/usr/sbin/apparmor_parser
+  elif [ -x /sbin/apparmor_parser ]; then
+    parser=/sbin/apparmor_parser
+  else
+    echo "apparmor_parser absent" >&2
+    exit 1
+  fi
+  "$parser" -r /etc/apparmor.d/usr.bin.llama-server /etc/apparmor.d/emperor-ia
+fi
+
+profiles=${AGENTIC_APPARMOR_PROFILES:-/sys/kernel/security/apparmor/profiles}
+if [ ! -r "$profiles" ]; then
+  echo "emperor-ia: profils AppArmor illisibles après chargement" >&2
   exit 1
 fi
-exec "$parser" -r /etc/apparmor.d/usr.bin.llama-server /etc/apparmor.d/emperor-ia
+llama=""
+assistant=""
+while IFS= read -r line; do
+  if [ "$line" = "/usr/bin/llama-server (enforce)" ]; then
+    llama=$line
+  elif [ "$line" = "emperor-ia (enforce)" ]; then
+    assistant=$line
+  fi
+done < "$profiles"
+if [ "$llama" != "/usr/bin/llama-server (enforce)" ] || [ "$assistant" != "emperor-ia (enforce)" ]; then
+  echo "emperor-ia: profils AppArmor absents ou hors mode enforce" >&2
+  exit 1
+fi
+dir=$(dirname "$state")
+if [ -L "$dir" ]; then
+  echo "emperor-ia: le dossier d'état AppArmor est un lien" >&2
+  exit 1
+fi
+if [ ! -d "$dir" ]; then
+  install -d -m 0755 "$dir"
+fi
+case "$dir" in
+  /|/tmp|/var/tmp) ;;
+  *) chmod 0755 "$dir" ;;
+esac
+if [ -L "$dir" ] || [ ! -d "$dir" ]; then
+  echo "emperor-ia: le dossier d'état AppArmor est inutilisable" >&2
+  exit 1
+fi
+tmp=$(mktemp "$dir/apparmor.state.XXXXXX")
+trap 'rm -f "$tmp" "$state"' EXIT
+printf '%s\n%s\n' "$llama" "$assistant" > "$tmp"
+chmod 0644 "$tmp"
+if ! chown 0:0 "$tmp"; then
+  rm -f "$tmp"
+  echo "emperor-ia: le marqueur AppArmor n'a pas pu être attribué à root" >&2
+  exit 1
+fi
+mv -f "$tmp" "$state"
+chmod 0644 "$state"
+trap - EXIT

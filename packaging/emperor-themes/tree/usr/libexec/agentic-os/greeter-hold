@@ -1,0 +1,23 @@
+#!/bin/sh
+# Donne le temps de voir le greeter avant l'autologin de la session live.
+# L'unité ne démarre qu'avec la credential agentic.ci (mode CI seulement).
+set -eu
+dir=/etc/lightdm/lightdm.conf.d
+mkdir -p "$dir"
+cat > "$dir/zz-agentic-greeter-ci.conf" <<'EOF'
+[Seat:*]
+autologin-user-timeout=18
+
+[SeatDefaults]
+autologin-user-timeout=18
+EOF
+# casper écrit autologin-user-timeout=0 dans /etc/lightdm/lightdm.conf, qui est lu
+# APRÈS lightdm.conf.d et l'emporte sur le drop-in : on corrige aussi ce fichier.
+main=/etc/lightdm/lightdm.conf
+if [ -f "$main" ]; then
+  if grep -q '^autologin-user-timeout=' "$main"; then
+    sed -i 's/^autologin-user-timeout=.*/autologin-user-timeout=18/' "$main"
+  else
+    printf '\n[Seat:*]\nautologin-user-timeout=18\n' >> "$main"
+  fi
+fi

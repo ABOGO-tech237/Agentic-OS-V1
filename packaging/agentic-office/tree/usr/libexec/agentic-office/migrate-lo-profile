@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+# Migration unique du profil LibreOffice vers la couche système Agentic Braise. GNU GPL v3.
+"""Retire une seule fois les clés en conflit du profil utilisateur afin que
+/usr/lib/libreoffice/share/registry/data/zz-agentic-office.xcu reprenne la main.
+Ne modifie rien si LibreOffice tourne déjà. Préserve xmlns:xs et écrit de façon atomique.
+Répare un profil déjà cassé par un xmlns dupliqué, et compare les chemins canonisés.
+"""
+
+from __future__ import annotations
+
+import os
+import pathlib
+import re
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+
+OOR_NS = "http://openoffice.org/2001/registry"
+XS_NS = "http://www.w3.org/2001/XMLSchema"
+XSI_NS = "http://www.w3.org/2001/XMLSchema-instance"
+
+MARKER_VERSION = "braise-v2.5.1"
+
+SYSTEM_LAYER = pathlib.Path(
+    os.environ.get(
+        "AGENTIC_OFFICE_LAYER",
+        "/usr/lib/libreoffice/share/registry/data/zz-agentic-office.xcu",
+    )
+)
+
+# Choix personnels que la migration laisse en place
+PRESERVED = {"ooLocale", "ooSetupSystemLocale", "ooSetupFactoryDefaultFilter", "WarnAlienFormat"}
+
+_ROOT_TAG = re.compile(r"<oor:items\b[^>]*>")
+_XMLNS_ATTR = re.compile(r'\sxmlns:([A-Za-z0-9]+)="[^"]*"')
+_CANON_SEG = re.compile(r"[^/:]+:[^/\[]+\['([^']+)'\]")
+
+
+def repair_duplicate_xmlns(text: str) -> str:
+    def _dedupe(match: re.Match[str]) -> str:
+        seen: set[str] = set()
+
+        def _keep(attr: re.Match[str]) -> str:
+            prefix = attr.group(1)
+            if prefix in seen:
+                return ""
+            seen.add(prefix)
+            return attr.group(0)
+
+        return _XMLNS_ATTR.sub(_keep, match.group(0))
+
+    return _ROOT_TAG.sub(_dedupe, text, count=1)
+
+
+def canonicalize_path(path: str) -> str:
+    """Ramène Type['Nom'] / ns:Type['Nom'] à Nom, comme LibreOffice les réécrit parfois."""
+    if not path:
+        return ""
+    parts = []
+    for segment in path.split("/"):
+        if not segment:
+            continue
+        parts.append(_CANON_SEG.sub(r"\1", segment))
+    return "/" + "/".join(parts)
+
+
+def _prop_name(item: ET.Element) -> str:
+    for child in item:
+        if child.tag.endswith("prop"):
+            return child.attrib.get(f"{{{OOR_NS}}}name", "") or child.attrib.get("oor:name", "")
+    return ""
+
+
+def _key(item: ET.Element) -> tuple[str, str]:
+    path = item.attrib.get(f"{{{OOR_NS}}}path", "") or item.attrib.get("oor:path", "")
+    return canonicalize_path(path), _prop_name(item)
+
+
+def _conflicting_keys() -> set[tuple[str, str]]:
+    keys = {_key(item) for item in ET.parse(SYSTEM_LAYER).getroot()}
+    return {key for key in keys if key[1] and key[1] not in PRESERVED}
+
+
+def _libreoffice_running(profile_root: pathlib.Path) -> bool:
+    return (profile_root / ".lock").exists()
+
+
+def _parse_profile(reg_file: pathlib.Path) -> ET.Element:
+    raw = reg_file.read_text(encoding="utf-8")
+    try:
+        return ET.fromstring(raw)
+    except ET.ParseError:
+        repaired = repair_duplicate_xmlns(raw)
+        return ET.fromstring(repaired)
+
+
+def _migrate_file(reg_file: pathlib.Path, conflicts: set[tuple[str, str]]) -> bool:
+    ET.register_namespace("oor", OOR_NS)
+    ET.register_namespace("xs", XS_NS)
+    ET.register_namespace("xsi", XSI_NS)
+
+    original = reg_file.read_text(encoding="utf-8")
+    try:
+        ET.fromstring(original)
+        repaired_invalid = False
+    except ET.ParseError:
+        repaired_invalid = True
+
+    root = _parse_profile(reg_file)
+
+    changed = repaired_invalid
+    for item in list(root):
+        if _key(item) in conflicts:
+            root.remove(item)
+            changed = True
+
+    xml = ET.tostring(root, encoding="unicode")
+    xml = repair_duplicate_xmlns(xml)
+    opening = xml.split(">", 1)[0]
+    for prefix, uri in (("xs", XS_NS), ("xsi", XSI_NS)):
+        if f"xmlns:{prefix}=" not in opening:
+            xml = xml.replace("<oor:items", f'<oor:items xmlns:{prefix}="{uri}"', 1)
+            opening = xml.split(">", 1)[0]
+            changed = True
+    xml = repair_duplicate_xmlns(xml)
+
+    if not changed:
+        return False
+
+    xml_bytes = ('<?xml version="1.0" encoding="UTF-8"?>\n' + xml + "\n").encode("utf-8")
+    fd, tmp_path = tempfile.mkstemp(dir=str(reg_file.parent), prefix=".regmod-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(xml_bytes)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp_path, reg_file.stat().st_mode & 0o777)
+        os.replace(tmp_path, reg_file)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+    return True
+
+
+def main() -> int:
+    config_home = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", pathlib.Path.home() / ".config"))
+    marker_dir = config_home / "agentic-office"
+    marker = marker_dir / "profile-migrated"
+
+    if marker.exists() and marker.read_text(encoding="utf-8").strip() == MARKER_VERSION:
+        return 0
+
+    profile_root = config_home / "libreoffice" / "4"
+    reg_file = profile_root / "user" / "registrymodifications.xcu"
+
+    if _libreoffice_running(profile_root):
+        # Ne jamais toucher un profil ouvert : on réessaiera au prochain démarrage
+        return 0
+
+    if not SYSTEM_LAYER.exists():
+        return 0
+
+    if reg_file.exists():
+        _migrate_file(reg_file, _conflicting_keys())
+
+    marker_dir.mkdir(parents=True, exist_ok=True)
+    marker.write_text(f"{MARKER_VERSION}\n", encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        print(f"migrate-lo-profile: {type(exc).__name__}: {exc}", file=sys.stderr)
+        raise SystemExit(1)

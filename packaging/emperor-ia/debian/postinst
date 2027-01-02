@@ -17,9 +17,37 @@ if [ "$1" = "configure" ]; then
         # La syntaxe est exigée. Le chargement dans le noyau échoue
         # dans un chroot sans securityfs : le service de boot le refait.
         "$parser" -QTK "$profile"
-        "$parser" -r -W "$profile" || true
+        features=""
+        for candidate in /etc/apparmor.d/abi/4.0 /etc/apparmor/features /etc/apparmor.d/features /var/lib/apparmor/features; do
+          if [ -f "$candidate" ]; then
+            features=$candidate
+            break
+          fi
+        done
+        if [ -z "$features" ]; then
+          echo "emperor-ia: fichier de fonctionnalités AppArmor du noyau cible absent, cache non précompilé" >&2
+        else
+          mkdir -p /var/cache/apparmor
+          if ! "$parser" -Q -W -M "$features" --cache-loc /var/cache/apparmor "$profile"; then
+            echo "emperor-ia: précompilation du cache AppArmor refusée" >&2
+          elif ! find /var/cache/apparmor -type f -print -quit | grep -q .; then
+            echo "emperor-ia: le cache AppArmor n'a pas été écrit" >&2
+          fi
+        fi
+        # Hors chroot, securityfs est monté : recharger le profil tout de suite.
+        if [ -r /sys/kernel/security/apparmor/profiles ]; then
+          if ! "$parser" -r "$profile"; then
+            echo "emperor-ia: le profil $(basename "$profile") n'a pas pu être rechargé" >&2
+          fi
+        fi
       fi
     done
+    if [ -r /sys/kernel/security/apparmor/profiles ] \
+      && [ -x /usr/libexec/emperor-ia/load-apparmor ]; then
+      if ! /usr/libexec/emperor-ia/load-apparmor; then
+        echo "emperor-ia: l'état AppArmor n'a pas été publié" >&2
+      fi
+    fi
   fi
   mkdir -p /etc/systemd/system /etc/systemd/user/default.target.wants
   ln -sfn /dev/null /etc/systemd/system/llama-server.service

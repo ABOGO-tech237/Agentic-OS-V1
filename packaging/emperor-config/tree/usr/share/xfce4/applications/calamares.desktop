@@ -1,0 +1,14 @@
+# Masque « Installer le système » (paquet calamares), en double avec « Installer Agentic OS »
+# (agentic-install.desktop). Xsession place /usr/share/xfce4 avant /usr/share dans XDG_DATA_DIRS :
+# cette entrée l'emporte sans modifier le fichier du paquet.
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Install System
+Name[fr]=Installer le système
+TryExec=calamares
+Exec=sh -c "sudo -E calamares -D6"
+Icon=calamares
+Terminal=false
+Categories=Qt;System;
+NoDisplay=true

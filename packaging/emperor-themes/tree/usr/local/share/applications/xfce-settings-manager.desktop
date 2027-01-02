@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Name=Settings
+Name[fr]=Gestionnaire de paramètres
+Comment=Graphical Settings Manager for Xfce
+Comment[fr]=Régler le système
+Exec=xfce4-settings-manager
+Icon=org.xfce.settings.manager
+Terminal=false
+Type=Application
+Categories=XFCE;GTK;Settings;DesktopSettings;
+StartupNotify=true

@@ -38,8 +38,15 @@ server_present() {
   return 1
 }
 
+ufw_normalize() {
+  # ufw français sépare le libellé et « : » par une espace insécable.
+  printf '%s' "$1" | python3 -c 'import sys; sys.stdout.write(sys.stdin.read().replace("\u00a0", " ").replace("\u202f", " "))'
+}
+
 ufw_incoming_from_status() {
-  if printf '%s\n' "$1" | grep -q 'Default: deny (incoming)'; then
+  # La session live v1 est en français : ufw répond « Par défaut ».
+  normalized=$(ufw_normalize "$1")
+  if printf '%s\n' "$normalized" | grep -Eq 'Default: deny \(incoming\)|Par défaut[[:space:]]*:[[:space:]]*deny \(incoming\)'; then
     printf '%s\n' deny
   else
     printf '%s\n' other
@@ -59,6 +66,23 @@ Default: deny (incoming)")
     echo "Default: deny (incoming) n'a pas été reconnu" >&2
     exit 1
   fi
+  got=$(ufw_incoming_from_status "État : actif
+Par défaut : deny (incoming), allow (outgoing), deny (routed)")
+  if [ "$got" != deny ]; then
+    echo "Par défaut : deny (incoming) n'a pas été reconnu" >&2
+    exit 1
+  fi
+  got=$(ufw_incoming_from_status "État : actif
+Par défaut : allow (incoming), allow (outgoing), deny (routed)")
+  if [ "$got" != other ]; then
+    echo "un statut français sans deny a été lu comme deny" >&2
+    exit 1
+  fi
+  got=$(ufw_incoming_from_status "$(printf 'État\302\240: actif\nPar défaut\302\240: deny (incoming), allow (outgoing), deny (routed)')")
+  if [ "$got" != deny ]; then
+    echo "le statut ufw avec espace insécable n'a pas été reconnu" >&2
+    exit 1
+  fi
   echo "lotb-probe autotest ok"
   exit 0
 fi
@@ -71,7 +95,7 @@ status_text=""
 ufw_try=0
 while [ "$ufw_try" -lt 6 ]; do
   status_text=$(timeout 20 ufw status verbose 2>/dev/null || true)
-  if printf '%s\n' "$status_text" | grep -q 'Default:'; then
+  if printf '%s\n' "$(ufw_normalize "$status_text")" | grep -Eq 'Default:|Par défaut'; then
     break
   fi
   ufw_try=$((ufw_try + 1))
@@ -194,7 +218,9 @@ else
   echo "AGENTIC_OS_XFDESKTOP=absent"
 fi
 
-if [ -e /etc/agentic-os/fixed-password ] || grep -q '^agentic:' /etc/passwd 2>/dev/null; then
+# La session live v1 s'appelle agentic : ce compte n'est pas un mot de passe fixe.
+# Seul le fichier marqueur signale un mot de passe écrit dans l'image.
+if [ -e /etc/agentic-os/fixed-password ]; then
   echo "AGENTIC_OS_FIXED_PASSWORD=present"
 else
   echo "AGENTIC_OS_FIXED_PASSWORD=absent"

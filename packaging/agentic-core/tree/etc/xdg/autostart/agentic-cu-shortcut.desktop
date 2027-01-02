@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Arrêt d'urgence Computer Use
+Name[fr]=Arrêt d'urgence Computer Use
+Comment=Raccourci Ctrl+Alt+Échap pour couper l'agent
+Comment[fr]=Raccourci Ctrl+Alt+Échap pour couper l'agent
+Exec=/usr/libexec/agenticd/install-cu-shortcut
+Icon=agentic-os
+Terminal=false
+NoDisplay=true
+X-XFCE-Autostart-Override=true
+OnlyShowIn=XFCE;

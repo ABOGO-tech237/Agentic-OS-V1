@@ -1,0 +1,16 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Agentic Chat
+Name[fr]=Agentic Chat
+GenericName=Assistant Agentic OS
+GenericName[fr]=Assistant Agentic OS
+Comment=Discussion native avec l’assistant Agentic OS
+Comment[fr]=Discussion native avec l’assistant Agentic OS
+Exec=agentic-chat
+Icon=agentic-os
+Terminal=false
+Categories=Utility;X-AgenticOS;
+Keywords=ia;chat;assistant;agentic;
+StartupNotify=true
+StartupWMClass=org.agentic.Chat

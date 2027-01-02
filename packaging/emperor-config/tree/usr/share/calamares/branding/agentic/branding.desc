@@ -1,9 +1,9 @@
 ---
 componentName: agentic
-welcomeStyleCalamares: true
-welcomeExpandingLogo: true
+welcomeStyleCalamares: false
+welcomeExpandingLogo: false
 windowExpanding: normal
-windowSize: 800px,520px
+windowSize: 800px,532px
 windowPlacement: center
 sidebar: widget
 navigation: widget
@@ -27,7 +27,13 @@ images:
   productWelcome: "welcome.png"
 
 style:
-  sidebarBackground: "#1c2430"
-  sidebarText: "#e8e6e3"
-  sidebarTextSelect: "#ffffff"
-  sidebarTextHighlight: "#3d6b8c"
+  SidebarBackground: "#141418"
+  SidebarText: "#B0B0B7"
+  SidebarTextCurrent: "#F5F4F3"
+  SidebarBackgroundCurrent: "#2C2C38"
+
+# Diaporama de la page d'installation : liste d'images (pas de QML).
+# Sans la clé slideshow, Calamares 3.3.14 s'arrête au lancement
+# (« FATAL ... key not found: slideshow »).
+slideshow: [ "welcome.png" ]
+slideshowAPI: 2

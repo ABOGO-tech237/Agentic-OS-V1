@@ -2,9 +2,11 @@
 Description=Serveur Emperor IA (llama-server, boucle locale)
 Documentation=file:///usr/share/doc/emperor-ia/copyright
 ConditionPathExists=/usr/share/emperor-ia/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
+ExecStartPre=/usr/libexec/emperor-ia/require-apparmor
 ExecStart=/usr/libexec/emperor-ia/start-server
 Restart=on-failure
 RestartSec=5

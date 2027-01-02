@@ -1,0 +1,146 @@
+#!/bin/bash
+# Retire de la cible Calamares les paquets qui ne servent qu'au live.
+# Lancé par shellprocess@cleanup dans le chroot de la cible, après
+# shellprocess@whiteouts et avant users et initramfs.
+# Codes de sortie :
+#   0 : nettoyage fait, rien à faire, ou simulation refusée (avertissement,
+#       l'installation continue car rien n'a été modifié) ;
+#   1 : apt a échoué pendant le retrait réel : l'installation s'arrête.
+# GNU GPL v3.
+set -uo pipefail
+
+ALLOWED=(casper calamares calamares-data libcalamares3.3 libcalamaresui3.3 xubuntu-live-settings)
+ROOT=${AGENTIC_CLEANUP_ROOT:-}
+STATUS="$ROOT/var/lib/dpkg/status"
+
+warn() { echo "agentic-os: nettoyage du live : $*" >&2; }
+
+# --- garde-fous : ne jamais agir sur le live ni sur un système déjà installé ---
+if [[ "${1:-}" != "--calamares-target" ]]; then
+  warn "argument --calamares-target absent, rien n'est fait"
+  exit 0
+fi
+if [[ ! -f "$STATUS" ]]; then
+  warn "base dpkg de la cible absente ($STATUS), rien n'est fait"
+  exit 0
+fi
+# La session live tourne sur une racine overlay ; la cible est une partition.
+rootfs_type=$(findmnt -n -o FSTYPE / 2>/dev/null || true)
+if [[ "$rootfs_type" == "overlay" ]]; then
+  warn "racine overlay (session live) : rien n'est fait"
+  exit 0
+fi
+# Le média live est monté sur /cdrom dans la session live, pas dans la cible.
+if [[ -e "$ROOT/cdrom/casper" ]]; then
+  warn "/cdrom/casper présent (session live) : rien n'est fait"
+  exit 0
+fi
+# La cible vient d'être extraite : aucun compte humain (UID >= 1000) n'y existe
+# encore, car users passe après ce module. Un système déjà installé en a un.
+if awk -F: '$3 >= 1000 && $3 < 65534 { found = 1 } END { exit !found }' "$ROOT/etc/passwd" 2>/dev/null; then
+  warn "un compte humain existe déjà (système installé) : rien n'est fait"
+  exit 0
+fi
+
+status_of() {
+  dpkg-query ${ROOT:+--admindir="$ROOT/var/lib/dpkg"} -W -f='${Status}' "$1" 2>/dev/null || true
+}
+
+present=()
+for p in "${ALLOWED[@]}"; do
+  s=$(status_of "$p")
+  [[ -n "$s" && "$s" != *"not-installed"* ]] && present+=("$p")
+done
+if [[ ${#present[@]} -eq 0 ]]; then
+  echo "agentic-os: nettoyage du live : aucun paquet live présent, rien à faire"
+  exit 0
+fi
+
+APT=(apt-get -o Debug::NoLocking=0)
+if [[ -n "$ROOT" ]]; then
+  APT+=(-o "Dir=$ROOT")
+fi
+export DEBIAN_FRONTEND=noninteractive
+
+# --- simulation et comparaison à la liste autorisée ---
+sim=$("${APT[@]}" -s --purge --no-auto-remove remove "${present[@]}" 2>&1)
+sim_rc=$?
+printf '%s\n' "$sim"
+if [[ $sim_rc -ne 0 ]]; then
+  warn "la simulation apt a échoué (code $sim_rc), aucun paquet retiré, installation poursuivie"
+  exit 0
+fi
+if printf '%s\n' "$sim" | grep -qE '^(Inst|Conf) '; then
+  warn "la simulation prévoit une installation, aucun paquet retiré, installation poursuivie"
+  exit 0
+fi
+# Lecture ligne à ligne, sans substitution de processus <(...) qui passe par /dev/fd.
+removed=()
+while IFS= read -r pkg; do
+  [[ -n "$pkg" ]] && removed+=("$pkg")
+done <<<"$(printf '%s\n' "$sim" | awk '/^(Remv|Purg) / { sub(/:.*/, "", $2); print $2 }' | LC_ALL=C sort -u)"
+unexpected=()
+for p in "${removed[@]}"; do
+  ok=0
+  for a in "${ALLOWED[@]}"; do [[ "$p" == "$a" ]] && ok=1; done
+  [[ $ok -eq 1 ]] || unexpected+=("$p")
+done
+if [[ ${#removed[@]} -eq 0 ]]; then
+  warn "la simulation ne retire aucun paquet, installation poursuivie"
+  exit 0
+fi
+if [[ ${#unexpected[@]} -gt 0 ]]; then
+  warn "la simulation retirerait des paquets hors liste : ${unexpected[*]} ; aucun paquet retiré, installation poursuivie"
+  exit 0
+fi
+echo "agentic-os: nettoyage du live : simulation conforme : ${removed[*]}"
+
+if [[ "${AGENTIC_CLEANUP_SIMULATE_ONLY:-0}" == "1" ]]; then
+  exit 0
+fi
+
+# /etc/skel/.config/xfce4/panel/whiskermenu-1.rc appartient à
+# xubuntu-live-settings mais contient les favoris Agentic OS : il est
+# conservé sur la cible pour les comptes créés ensuite par users.
+skel_menu="$ROOT/etc/skel/.config/xfce4/panel/whiskermenu-1.rc"
+saved=""
+if [[ -f "$skel_menu" ]]; then
+  saved=$(mktemp)
+  cp -p "$skel_menu" "$saved"
+fi
+
+"${APT[@]}" --purge -y --no-auto-remove remove "${present[@]}"
+apt_rc=$?
+
+if [[ -n "$saved" && ! -e "$skel_menu" ]]; then
+  mkdir -p "$(dirname "$skel_menu")"
+  cp -p "$saved" "$skel_menu"
+  echo "agentic-os: nettoyage du live : $skel_menu conservé"
+fi
+[[ -n "$saved" ]] && rm -f "$saved"
+
+if [[ $apt_rc -ne 0 ]]; then
+  warn "apt-get --purge remove a échoué (code $apt_rc), arrêt de l'installation"
+  exit 1
+fi
+
+left=()
+for p in "${ALLOWED[@]}"; do
+  s=$(status_of "$p")
+  [[ -n "$s" && "$s" != *"not-installed"* && "$s" != *"config-files"* ]] && left+=("$p")
+done
+if [[ ${#left[@]} -gt 0 ]]; then
+  warn "paquets live encore installés après le retrait : ${left[*]}"
+  exit 1
+fi
+
+# Service de marqueur de test sans propriétaire dpkg, sans condition :
+# masqué sur la cible seulement, conservé dans l'ISO.
+if [[ -f "$ROOT/etc/systemd/system/agentic-os-marker.service" ]]; then
+  mkdir -p "$ROOT/etc/systemd/system"
+  ln -sfn /dev/null "$ROOT/etc/systemd/system/agentic-os-marker.service" 2>/dev/null || \
+    warn "agentic-os-marker.service non masqué"
+fi
+
+echo "agentic-os: nettoyage du live : terminé"
+exit 0

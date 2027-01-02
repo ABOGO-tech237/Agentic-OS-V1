@@ -1,0 +1,39 @@
+#!/bin/bash
+# dock-position : garde le dock (panel-2) centré en bas de l'écran principal, à toute résolution.
+# La position livrée vaut pour 1920x1080. Écran de moins de 1000 px de haut : dock au bord,
+# effacé quand une fenêtre le touche. Un dock déplacé par l'utilisateur n'est jamais touché.
+P=/panels/panel-2
+MEMO=${XDG_CONFIG_HOME:-$HOME/.config}/agentic-os/dock-position
+xfp() { xfconf-query -c xfce4-panel -p "$P/$1" "${@:2}" 2>/dev/null; }
+
+placer() {
+  local pos memo w h x y ech cache=0
+  pos=$(xfp position) || return 0
+  memo=$(cat "$MEMO" 2>/dev/null)
+  # p=10 = « bas centré » du panneau, quelles que soient les coordonnées
+  [[ $pos == p=10\;* ]] && pos='p=10;x=0;y=0'
+  [[ $pos == "${memo:-p=0;x=960;y=1012}" ]] || return 0
+  IFS='x+' read -r w h x y < <(xrandr --current | awk '/ connected/ && match($0, /[0-9]+x[0-9]+\+[0-9]+\+[0-9]+/) {
+    g = substr($0, RSTART, RLENGTH); if (/ primary /) p = g; if (!f) f = g } END { print p ? p : f }')
+  [[ -n $y ]] || return 0
+  ech=$(xfconf-query -c xsettings -p /Gdk/WindowScalingFactor 2>/dev/null)
+  [[ $ech =~ ^[2-9]$ ]] || ech=1
+  w=$((w / ech)) h=$((h / ech)) x=$((x / ech)) y=$((y / ech))
+  if ((h < 1000)); then
+    memo='p=10;x=0;y=0' cache=1
+  else
+    memo="p=0;x=$((x + w / 2));y=$((y + h - 68))"
+  fi
+  [[ $pos != "$memo" ]] || return 0
+  mkdir -p "${MEMO%/*}" && printf '%s\n' "$memo" > "$MEMO"
+  xfp position -n -t string -s "$memo"
+  xfp autohide-behavior -n -t uint -s $cache
+}
+
+placer
+# Changement de résolution ou d'écran en cours de session
+xev -root -event randr 2>/dev/null | while read -r l; do
+  [[ $l == RRScreenChangeNotify* ]] || continue
+  while read -r -t 1 _; do :; done
+  placer
+done

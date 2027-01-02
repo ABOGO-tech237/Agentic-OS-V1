@@ -17,7 +17,7 @@ require_cmd dpkg-deb find md5sum awk
 src="$REPO_ROOT/packaging/emperor-ia"
 name=emperor-ia
 version=$(awk -F': ' '/^Version: / {print $2; exit}' "$src/debian/control")
-if [[ "$version" != "0.3.0" ]]; then
+if [[ "$version" != "0.3.10" ]]; then
   log "version inattendue pour emperor-ia : $version"
   exit 1
 fi
@@ -49,7 +49,9 @@ chmod 755 \
   "$pkgroot/usr/libexec/emperor-ia/start-server" \
   "$pkgroot/usr/libexec/emperor-ia/privileged" \
   "$pkgroot/usr/libexec/emperor-ia/assistant.py" \
-  "$pkgroot/usr/libexec/emperor-ia/load-apparmor"
+  "$pkgroot/usr/libexec/emperor-ia/load-apparmor" \
+  "$pkgroot/usr/libexec/emperor-ia/require-apparmor" \
+  "$pkgroot/usr/libexec/emperor-ia/check-apparmor-state"
 mkdir -p "$pkgroot/usr/lib/systemd/user/default.target.wants" \
   "$pkgroot/usr/lib/systemd/system/multi-user.target.wants"
 ln -sfn ../emperor-ia-server.service \
@@ -68,11 +70,15 @@ chmod 644 "$pkgroot/DEBIAN/md5sums"
 deb="$DEST/${name}_${version}_all.deb"
 dpkg-deb --root-owner-group --build "$pkgroot" "$deb" >/dev/null
 dpkg-deb --info "$deb" >/dev/null
-if ! dpkg-deb -c "$deb" | grep -q 'usr/lib/systemd/user/emperor-ia-server.service$'; then
+# Liste lue entièrement avant grep : avec pipefail, grep -q fermait le tube
+# et dpkg-deb mourait de SIGPIPE (faux négatif).
+deb_list=$(dpkg-deb -c "$deb")
+if ! grep -q 'usr/lib/systemd/user/emperor-ia-server.service$' <<<"$deb_list"; then
   log "l'unité utilisateur est absente du paquet"
   exit 1
 fi
-if ! dpkg-deb -c "$deb" | grep -q 'default.target.wants/emperor-ia-server.service'; then
+if ! grep -q 'default.target.wants/emperor-ia-server.service' <<<"$deb_list"; then
+
   log "le service utilisateur n'est pas activé dans le paquet"
   exit 1
 fi
