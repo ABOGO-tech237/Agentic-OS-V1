@@ -1,3 +1,17 @@
+agentic-chat (2.4.24) resolute; urgency=medium
+
+  * La maximisation n'est plus annulée. Le dock réserve sa zone.
+    Une taille demandée après l'ouverture reste dans la zone de travail.
+    Envoyer reste actif avec une pièce jointe seule. Renommer et
+    Supprimer agissent sur la ligne sans changer la conversation courante.
+    L'écran vide suit la barre latérale : Nouvelle conversation en entier,
+    sans recherche permanente, groupes de dates, profil en bas, logo
+    au-dessus du titre, puces avec icônes, police Inter, composeur
+    au-dessus de la mention et hors du dock.
+    Le paquet dépend d'agentic-core (>= 2.3.23) et de fonts-inter.
+
+ -- Agentic OS <agentic-os@localhost>  Sat, 02 Jan 2027 12:00:00 +0000
+
 agentic-chat (2.4.23) resolute; urgency=medium
 
   * Le bouton de la barre latérale dit « Nouvelle discussion ».

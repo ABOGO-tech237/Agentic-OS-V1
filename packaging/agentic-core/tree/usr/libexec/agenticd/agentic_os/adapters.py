@@ -353,8 +353,22 @@ _METRICS_RESULT: bool | None = None
 _METRICS_DONE = False
 _METRICS_KNOWN = False
 _METRICS_AT = 0.0
+# Génération de la dernière transition de requête locale, et génération
+# au départ de la sonde qui a produit le résultat en cache.
+_METRICS_GEN = 0
+_METRICS_PROBE_GEN = 0
 # Le Chat relit toutes les 2 s. Le cache reste valable plus longtemps.
 _METRICS_TTL = 6.0
+
+
+def note_local_slot_change() -> None:
+    """Une requête locale commence ou se termine : un libre antérieur ne vaut plus."""
+    global _METRICS_GEN, _METRICS_KNOWN, _METRICS_RESULT
+    with _METRICS_LOCK:
+        _METRICS_GEN += 1
+        if _METRICS_RESULT is False:
+            _METRICS_KNOWN = False
+            _METRICS_RESULT = None
 
 
 def local_slot_busy(base_url: str = "http://127.0.0.1:8088/v1") -> bool | None:
@@ -384,19 +398,29 @@ def local_slot_busy(base_url: str = "http://127.0.0.1:8088/v1") -> bool | None:
     headers["Authorization"] = f"Bearer {key}"
     request = urllib.request.Request(url, headers=headers)
     global _METRICS_INFLIGHT, _METRICS_RESULT, _METRICS_DONE, _METRICS_KNOWN, _METRICS_AT
+    global _METRICS_PROBE_GEN
     with _METRICS_LOCK:
+        fresh_free = _METRICS_KNOWN and _METRICS_RESULT is False and _METRICS_PROBE_GEN == _METRICS_GEN
         if _METRICS_INFLIGHT:
             # Une sonde est déjà en cours. On ne la relance pas et on ne l'annule pas.
-            # Le dernier résultat connu reste valable pendant cette sonde.
+            # Un libre n'est servi que s'il vient d'une sonde de la génération courante.
+            if _METRICS_RESULT is False and not fresh_free:
+                return None
             return _METRICS_RESULT if _METRICS_KNOWN else None
         if _METRICS_KNOWN and (time.monotonic() - _METRICS_AT) < _METRICS_TTL:
+            if _METRICS_RESULT is False and not fresh_free:
+                return None
             return _METRICS_RESULT
         _METRICS_INFLIGHT = True
         _METRICS_DONE = False
-        known = _METRICS_RESULT if _METRICS_KNOWN else None
+        probe_gen = _METRICS_GEN
+        known = None if _METRICS_RESULT is False and not fresh_free else (
+            _METRICS_RESULT if _METRICS_KNOWN else None
+        )
 
     def probe() -> None:
         global _METRICS_INFLIGHT, _METRICS_RESULT, _METRICS_DONE, _METRICS_KNOWN, _METRICS_AT
+        global _METRICS_PROBE_GEN
         parsed_busy: bool | None = None
         try:
             # /metrics attend la fin de l'ubatch. Le délai est long pour ne pas
@@ -407,11 +431,17 @@ def local_slot_busy(base_url: str = "http://127.0.0.1:8088/v1") -> bool | None:
         except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ValueError):
             parsed_busy = None
         with _METRICS_LOCK:
-            _METRICS_RESULT = parsed_busy
-            _METRICS_DONE = True
-            _METRICS_KNOWN = True
             _METRICS_INFLIGHT = False
+            _METRICS_DONE = True
             _METRICS_AT = time.monotonic()
+            # Une sonde partie avant la fin de la dernière requête ne certifie pas un libre.
+            if parsed_busy is False and probe_gen != _METRICS_GEN:
+                _METRICS_RESULT = None
+                _METRICS_KNOWN = False
+                return
+            _METRICS_RESULT = parsed_busy
+            _METRICS_KNOWN = True
+            _METRICS_PROBE_GEN = probe_gen
 
     threading.Thread(target=probe, name="agenticd-metrics", daemon=True).start()
     return known

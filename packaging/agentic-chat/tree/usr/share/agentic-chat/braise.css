@@ -13,6 +13,13 @@
 
 window,
 .background,
+.chat-window,
+.chat-window * {
+  font-family: "Inter", "Montserrat", "Liberation Sans", sans-serif;
+}
+
+window,
+.background,
 .chat-window {
   background-color: #141418;
   color: #ECECF1;
@@ -75,21 +82,32 @@ button.icon-btn:active {
   box-shadow: none;
 }
 
-button.new-chat-btn {
+button.new-chat-btn,
+button.new-chat-btn:hover,
+button.new-chat-btn:active,
+button.sidebar-plain-btn,
+button.sidebar-plain-btn:hover,
+button.sidebar-plain-btn:active {
   background-color: transparent;
+  background-image: none;
   color: #ECECF1;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  padding: 8px 10px;
-  min-height: 36px;
-  font-size: 13px;
-  font-weight: 600;
+  border: none;
+  border-radius: 0;
   box-shadow: none;
 }
 
-button.new-chat-btn:hover {
-  background-color: #2A2A33;
-  border-color: #9A9AA3;
+button.new-chat-btn {
+  padding: 8px 0;
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+button.sidebar-plain-btn {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 4px;
+  color: #9A9AA3;
 }
 
 .sidebar-group-label {
@@ -128,11 +146,11 @@ button.new-chat-btn:hover {
 
 .conv-actions button,
 button.conv-action-btn {
-  background-color: #1C1C22;
+  background-color: transparent;
   background-image: none;
-  border: 1px solid #2A2A33;
+  border: none;
   box-shadow: none;
-  padding: 4px 8px;
+  padding: 4px;
 }
 
 .conv-actions button:hover,
@@ -232,7 +250,7 @@ button.code-copy-btn:hover, button.msg-action-btn:hover {
 .msg-actions { margin-top: 4px; }
 .streaming-indicator { color: #9A9AA3; font-size: 12px; }
 
-.empty-state { padding: 32px 24px; }
+.empty-state { padding: 16px 24px; }
 .empty-title { color: #ECECF1; font-size: 24px; font-weight: 600; margin: 0; }
 .empty-subtitle { color: #9A9AA3; font-size: 14px; margin: 0; }
 
@@ -250,7 +268,7 @@ button.suggestion-chip {
 button.suggestion-chip:hover { background-color: #2A2A33; background-image: none; }
 .suggestion-title { color: #ECECF1; font-size: 13px; font-weight: 600; }
 
-.composer-outer { padding: 0 24px 12px 24px; background-color: #141418; }
+.composer-outer { padding: 0 24px 16px 24px; background-color: #141418; }
 
 .composer-card {
   background-color: #1C1C22;

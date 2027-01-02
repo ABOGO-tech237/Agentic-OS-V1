@@ -58,7 +58,7 @@ if ! chroot "$ROOTFS" test -x /usr/bin/agenticd; then
 fi
 ver_out=$(chroot "$ROOTFS" /usr/bin/agenticd --version)
 printf '%s\n' "$ver_out"
-if [[ "$ver_out" != "agenticd 2.3.22" ]]; then
+if [[ "$ver_out" != "agenticd 2.3.23" ]]; then
   log "version agenticd inattendue : $ver_out"
   exit 1
 fi

@@ -1,3 +1,10 @@
+agentic-core (2.3.23) resolute; urgency=medium
+
+  * Un libre /metrics n'est servi que s'il vient d'une sonde partie
+    après la fin de la dernière requête locale.
+
+ -- Agentic OS <agentic-os@localhost>  Sat, 02 Jan 2027 12:00:00 +0000
+
 agentic-core (2.3.22) resolute; urgency=medium
 
   * La session live ne se déduit plus des montages. Seuls la ligne

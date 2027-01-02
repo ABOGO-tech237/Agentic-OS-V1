@@ -179,12 +179,21 @@ class App:
             return False
         with self._local_lock:
             self._local_inflight += 1
+        from .adapters import note_local_slot_change
+
+        note_local_slot_change()
         return True
 
     def _local_end(self) -> None:
+        ended = False
         with self._local_lock:
             if self._local_inflight > 0:
                 self._local_inflight -= 1
+                ended = True
+        if ended:
+            from .adapters import note_local_slot_change
+
+            note_local_slot_change()
 
     def _local_service_active(self) -> bool:
         checker = getattr(self.profiles, "local_active", None)

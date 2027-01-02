@@ -83,12 +83,15 @@ class FakeClient:
         items = list(self.conversations.values())
         if query:
             items = [c for c in items if query.lower() in c["title"].lower()]
-        return [{"id": c["id"], "title": c["title"]} for c in items]
+        return [
+            {"id": c["id"], "title": c["title"], "created": c.get("created"), "updated": c.get("updated")}
+            for c in items
+        ]
 
     def create_conversation(self, title: str = "Conversation") -> dict:
         self.n += 1
         cid = f"c{self.n}"
-        conv = {"id": cid, "title": title, "messages": []}
+        conv = {"id": cid, "title": title, "messages": [], "created": time.time(), "updated": time.time()}
         self.conversations[cid] = conv
         return {"id": cid, "title": title}
 
@@ -1303,7 +1306,6 @@ class CaptureAndSendTests(unittest.TestCase):
         second = win.conversations.create("Autre")
         win._render_sidebar()
         before = len(win.conversations.conversations)
-        win._on_search_pressed(None)
         self.assertEqual(len(win.conversations.conversations), before)
         row = Gtk.ListBoxRow()
         row.conversation_id = first["id"]  # type: ignore[attr-defined]
@@ -1312,6 +1314,28 @@ class CaptureAndSendTests(unittest.TestCase):
         win._on_select(None, row)
         self._pump(win, lambda: win.conversations.current_id == first["id"])
         self.assertEqual(win.conversations.current_id, first["id"])
+        win.destroy()
+
+    def test_attachment_enables_send_and_row_actions_keep_current(self) -> None:
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            from gi.repository import Gtk
+        except (ImportError, ValueError):
+            self.skipTest("GTK4 indisponible")
+        if not Gtk.init_check():
+            self.skipTest("affichage GTK indisponible")
+        win = self._chat_window("org.agentic.Chat.Series12")
+        self.assertFalse(win.send_btn.get_sensitive())
+        win.conversations.attachments = [{"name": "note.txt"}]
+        win._sync_composer_actions()
+        self.assertTrue(win.send_btn.get_sensitive())
+        first = win.conversations.create("Cible")
+        second = win.conversations.create("Courante")
+        win.conversations.current_id = second["id"]
+        win._on_rename_id(None, first["id"])
+        self.assertEqual(win.conversations.current_id, second["id"])
         win.destroy()
 
     def test_sidebar_label_journal_and_profile_survive_collapse(self) -> None:
@@ -1351,7 +1375,64 @@ class CaptureAndSendTests(unittest.TestCase):
         win._user_collapsed = False
         win._compact = None
         win._apply_breakpoint(False)
-        self.assertNotEqual(win.profile_name.get_text(), "Profil")
+        self.assertTrue(win.profile_name.get_text())
+        self.assertTrue(win.profile_meta.get_text().startswith("Profil · "))
+        win.destroy()
+
+    def test_empty_screen_matches_sidebar_and_chips(self) -> None:
+        try:
+            import gi
+
+            gi.require_version("Gtk", "4.0")
+            from gi.repository import Gtk
+        except (ImportError, ValueError):
+            self.skipTest("GTK4 indisponible")
+        if not Gtk.init_check():
+            self.skipTest("affichage GTK indisponible")
+        win = self._chat_window("org.agentic.Chat.EmptyScreen")
+        win.conversations.create("Note")
+        win._render_sidebar()
+        texts = []
+        icons = []
+        stack = [win]
+        while stack:
+            widget = stack.pop()
+            if isinstance(widget, Gtk.Label):
+                texts.append(widget.get_text())
+            if isinstance(widget, Gtk.SearchEntry) and widget.get_visible() and widget.get_mapped():
+                self.fail("le champ Rechercher ne doit pas être permanent")
+            if isinstance(widget, Gtk.Image):
+                icons.append(widget.get_icon_name() or "")
+            child = widget.get_first_child()
+            while child is not None:
+                stack.append(child)
+                child = child.get_next_sibling()
+        self.assertIn("Nouvelle conversation", texts)
+        self.assertNotIn("Nouvelle discussion", texts)
+        self.assertIn("Aujourd’hui", texts)
+        self.assertIn("x-office-document", icons)
+        self.assertIn("x-office-spreadsheet", icons)
+        self.assertIn("video-display", icons)
+        hover_visible = []
+        stack = [win.sidebar_groups]
+        while stack:
+            widget = stack.pop()
+            if isinstance(widget, Gtk.Box) and widget.has_css_class("conv-actions"):
+                hover_visible.append(widget.get_visible())
+            child = widget.get_first_child()
+            while child is not None:
+                stack.append(child)
+                child = child.get_next_sibling()
+        self.assertTrue(hover_visible)
+        self.assertFalse(any(hover_visible))
+        settings = Gtk.Settings.get_default()
+        if settings is not None:
+            self.assertTrue(str(settings.get_property("gtk-font-name")).startswith("Inter"))
+        composer = win.composer_card.get_parent()
+        self.assertIsNotNone(composer)
+        disc = composer.get_last_child()
+        self.assertIsInstance(disc, Gtk.Label)
+        self.assertIn("peut se tromper", disc.get_text())
         win.destroy()
 
 

@@ -42,6 +42,7 @@ from .layout import (
 )
 from .markdown import split_blocks
 from .settings import SettingsWindow
+from .theme import apply_braise
 
 
 def _label(text: str, css: str | None = None, wrap: bool = True) -> Gtk.Label:
@@ -88,6 +89,7 @@ class ChatWindow(Gtk.ApplicationWindow):
         settings: SettingsController,
     ) -> None:
         super().__init__(application=app, title="Agentic Chat")
+        apply_braise()
         self.add_css_class("chat-window")
         self.set_default_size(1280, 800)
         self._pending_fit = True
@@ -107,7 +109,6 @@ class ChatWindow(Gtk.ApplicationWindow):
         self.connect("close-request", self._on_close)
         self.connect("map", self._on_map)
         self.connect("realize", self._on_realize)
-        self.connect("notify::maximized", self._on_maximized)
         self._painted = False
         self._loaded = False
         self._centered = False
@@ -200,6 +201,7 @@ class ChatWindow(Gtk.ApplicationWindow):
         self._apply_breakpoint(self._is_compact(width))
         self._sync_journal_layout(width)
         self._lock_sidebar_width()
+        self._sync_composer_actions()
         from .trace import trace
 
         trace("construction différée terminée")
@@ -285,30 +287,20 @@ class ChatWindow(Gtk.ApplicationWindow):
         top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         new_btn = Gtk.Button()
         new_btn.add_css_class("new-chat-btn")
-        new_btn.set_hexpand(False)
-        new_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        new_row.append(icon_image("document-edit", 16))
-        new_label = Gtk.Label(label="Nouvelle discussion", xalign=0)
-        new_label.set_ellipsize(3)
-        new_label.set_hexpand(False)
-        new_row.append(new_label)
-        new_btn.set_child(new_row)
+        new_btn.set_hexpand(True)
+        new_btn.set_halign(Gtk.Align.FILL)
+        new_label = Gtk.Label(label="Nouvelle conversation", xalign=0)
+        new_label.set_ellipsize(0)
+        new_label.set_wrap(False)
+        new_btn.set_child(new_label)
         new_btn.connect("clicked", self._on_new)
-        new_btn.set_tooltip_text("Nouvelle discussion (Ctrl+N)")
+        new_btn.set_tooltip_text("Nouvelle conversation (Ctrl+N)")
         top.append(new_btn)
         collapse = icon_button("sidebar-collapse-left", "Replier la barre latérale (Ctrl+Maj+S)")
+        collapse.add_css_class("sidebar-plain-btn")
         collapse.connect("clicked", self._toggle_sidebar)
         top.append(collapse)
         box.append(top)
-        self.search = Gtk.SearchEntry()
-        self.search.set_placeholder_text("Rechercher")
-        self.search.set_hexpand(True)
-        self.search.set_width_chars(16)
-        self.search.connect("search-changed", self._on_search)
-        search_click = Gtk.GestureClick()
-        search_click.connect("pressed", self._on_search_pressed)
-        self.search.add_controller(search_click)
-        box.append(self.search)
         scroll = Gtk.ScrolledWindow()
         scroll.add_css_class("sidebar-scroll")
         scroll.set_vexpand(True)
@@ -326,9 +318,9 @@ class ChatWindow(Gtk.ApplicationWindow):
         profile_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         profile_row.append(icon_image("user-identity", 18))
         texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.profile_name = Gtk.Label(label="Profil", xalign=0)
+        self.profile_name = Gtk.Label(label=self._account_name(), xalign=0)
         self.profile_name.add_css_class("profile-name")
-        self.profile_meta = Gtk.Label(label="", xalign=0)
+        self.profile_meta = Gtk.Label(label="Profil · local", xalign=0)
         self.profile_meta.add_css_class("profile-meta")
         texts.append(self.profile_name)
         texts.append(self.profile_meta)
@@ -336,6 +328,7 @@ class ChatWindow(Gtk.ApplicationWindow):
         profile_btn.set_child(profile_row)
         footer.append(profile_btn)
         settings_btn = icon_button("configure", "Réglages")
+        settings_btn.add_css_class("sidebar-plain-btn")
         settings_btn.connect("clicked", self._on_settings)
         footer.append(settings_btn)
         box.append(footer)
@@ -358,10 +351,9 @@ class ChatWindow(Gtk.ApplicationWindow):
         profile.connect("clicked", self._on_settings)
         rail.append(profile)
         settings_btn = icon_button("configure", "Réglages")
+        settings_btn.add_css_class("sidebar-plain-btn")
         settings_btn.connect("clicked", self._on_settings)
         rail.append(settings_btn)
-        self.search = Gtk.SearchEntry()
-        self.search.set_visible(False)
         self.sidebar_groups = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         return rail
 
@@ -428,7 +420,7 @@ class ChatWindow(Gtk.ApplicationWindow):
         logo.set_valign(Gtk.Align.CENTER)
         logo.set_hexpand(False)
         logo.set_vexpand(False)
-        logo.set_margin_bottom(12)
+        logo.set_margin_bottom(4)
         box.append(logo)
         title = Gtk.Label(label="Agentic Chat")
         title.add_css_class("empty-title")
@@ -436,21 +428,22 @@ class ChatWindow(Gtk.ApplicationWindow):
         box.append(title)
         sub = Gtk.Label(label="Questions, documents Docs et Sheets, actions sur l’écran.")
         sub.add_css_class("empty-subtitle")
-        sub.set_margin_bottom(20)
+        sub.set_margin_bottom(12)
         box.append(sub)
         chips = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         chips.set_halign(Gtk.Align.CENTER)
-        for label, handler in (
-            ("Résumer un document Docs", self._suggest_docs),
-            ("Vérifier un tableau Sheets", self._suggest_sheets),
-            ("Agir sur l’écran", self._on_computer_start),
+        for icon, label, handler in (
+            ("x-office-document", "Résumer un document Docs", self._suggest_docs),
+            ("x-office-spreadsheet", "Vérifier un tableau Sheets", self._suggest_sheets),
+            ("video-display", "Agir sur l’écran", self._on_computer_start),
         ):
-            btn = Gtk.Button(label=label)
+            btn = Gtk.Button()
             btn.add_css_class("suggestion-chip")
-            child = btn.get_child()
-            if isinstance(child, Gtk.Label):
-                child.set_margin_start(2)
-                child.set_margin_end(2)
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            row.append(icon_image(icon, 16))
+            text = Gtk.Label(label=label, xalign=0)
+            row.append(text)
+            btn.set_child(row)
             btn.connect("clicked", handler)
             chips.append(btn)
         box.append(chips)
@@ -676,7 +669,8 @@ class ChatWindow(Gtk.ApplicationWindow):
             empty = True
             if hasattr(self, "input"):
                 empty = self.input.get_buffer().get_char_count() == 0
-            self.send_btn.set_sensitive(not empty)
+            attached = bool(getattr(self.conversations, "attachments", None))
+            self.send_btn.set_sensitive((not empty) or attached)
 
     def _on_input_changed(self, buf: Gtk.TextBuffer) -> None:
         self.input_hint.set_visible(buf.get_char_count() == 0)
@@ -767,21 +761,23 @@ class ChatWindow(Gtk.ApplicationWindow):
             return
         label = active_model_label(self.settings.catalog, self.settings.profile)
         self.model_label.set_text(label)
-        profile = PROFILE_LABELS.get(self.settings.profile, self.settings.profile)
+        mode = {"api": "API", "local": "local", "hybrid": "hybride"}.get(
+            self.settings.profile, self.settings.profile
+        )
         if hasattr(self, "profile_name") and self.profile_name.get_parent() is not None:
             self.profile_name.set_ellipsize(3)
             self.profile_name.set_hexpand(False)
-            self.profile_name.set_text(profile)
+            self.profile_name.set_text(self._account_name())
         if hasattr(self, "profile_meta") and self.profile_meta.get_parent() is not None:
             self.profile_meta.set_ellipsize(3)
             self.profile_meta.set_hexpand(False)
-            self.profile_meta.set_text(label)
+            self.profile_meta.set_text(f"Profil · {mode}")
 
     def _date_group(self, stamp: object) -> str:
         try:
             value = float(stamp)
         except (TypeError, ValueError):
-            return "Conversations"
+            return "Aujourd’hui"
         moment = datetime.fromtimestamp(value)
         today = datetime.now().date()
         day = moment.date()
@@ -1210,18 +1206,19 @@ class ChatWindow(Gtk.ApplicationWindow):
             self.show_error(exc.message)
         self._render_journal()
 
-    def _on_search_pressed(self, gesture: Gtk.GestureClick, *_args: object) -> None:
-        # Un clic dans la recherche ne doit pas atteindre « Nouvelle conversation ».
-        if gesture is not None:
-            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
-
-    def _on_search(self, entry: Gtk.SearchEntry) -> None:
+    def _account_name(self) -> str:
         try:
-            self.conversations.search(entry.get_text())
-            self.show_error("")
-        except ChatError as exc:
-            self.show_error(exc.message)
-        self._render_sidebar()
+            import pwd
+
+            info = pwd.getpwuid(os.getuid())
+            gecos = (info.pw_gecos or "").split(",")[0].strip()
+            if gecos:
+                return gecos
+            if info.pw_name:
+                return info.pw_name
+        except Exception:
+            pass
+        return os.environ.get("USER") or "Compte"
 
     def _on_select(self, _list: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         if row is None or self._rendering_sidebar:
@@ -1288,7 +1285,6 @@ class ChatWindow(Gtk.ApplicationWindow):
         hover.set_visible(False)
 
     def _on_row_menu(self, _gesture: Gtk.GestureClick, _n: int, _x: float, _y: float, cid: str) -> None:
-        self.conversations.current_id = cid
         menu = Gtk.Popover()
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         rename = Gtk.Button(label="Renommer")
@@ -1302,15 +1298,14 @@ class ChatWindow(Gtk.ApplicationWindow):
         menu.popup()
 
     def _on_rename_id(self, _btn: object, cid: str) -> None:
-        self.conversations.current_id = cid
-        self._on_rename()
+        self._on_rename(cid)
 
     def _on_delete_id(self, _btn: object, cid: str) -> None:
-        self.conversations.current_id = cid
-        self._on_delete()
+        self._on_delete(cid)
 
-    def _on_rename(self, *_args: object) -> None:
-        cid = self.conversations.current_id
+    def _on_rename(self, cid: object = None) -> None:
+        if not isinstance(cid, str) or not cid:
+            cid = self.conversations.current_id
         if not cid:
             self.show_error("Sélectionnez une conversation à renommer.")
             return
@@ -1327,8 +1322,9 @@ class ChatWindow(Gtk.ApplicationWindow):
             self.refresh_all()
         self._prompt_text("Renommer la conversation", current, apply)
 
-    def _on_delete(self, *_args: object) -> None:
-        cid = self.conversations.current_id
+    def _on_delete(self, cid: object = None) -> None:
+        if not isinstance(cid, str) or not cid:
+            cid = self.conversations.current_id
         if not cid:
             self.show_error("Sélectionnez une conversation à supprimer.")
             return
@@ -1740,15 +1736,6 @@ class ChatWindow(Gtk.ApplicationWindow):
             monitor.connect("notify::geometry", self._on_monitor_changed)
             monitor.connect("notify::scale-factor", self._on_monitor_changed)
 
-    def _on_maximized(self, *_args: object) -> None:
-        if not self.is_maximized():
-            return
-        # La maximisation suit le moniteur, pas le dock. On revient à la zone de travail.
-        self.unmaximize()
-        self._fit_to_workarea()
-        self._centered = False
-        ui_invoke(self._center_on_workarea)
-
     def _on_monitor_changed(self, *_args: object) -> None:
         self._centered = False
         self._center_tries = 0
@@ -1776,8 +1763,6 @@ class ChatWindow(Gtk.ApplicationWindow):
                 env=self._c_env(),
             )
             mode = (behavior.stdout or "").strip()
-            if mode not in {"1", "2"}:
-                return 0
             size = subprocess.run(
                 ["xfconf-query", "-c", "xfce4-panel", "-p", "/panels/panel-2/size"],
                 check=False,
@@ -1788,7 +1773,14 @@ class ChatWindow(Gtk.ApplicationWindow):
             )
             raw = (size.stdout or "").strip()
             dock = int(raw) if raw.isdigit() else 48
-            return max(dock, 36)
+            if mode in {"1", "2"}:
+                return max(dock, 36)
+            # Si la zone de travail a encore la hauteur de l'écran, le dock recouvre le composeur.
+            work = self._work_area()
+            screen = self._screen_area()
+            if work is not None and screen is not None and work[3] >= screen[3] - 2:
+                return max(dock, 36)
+            return 0
         except Exception:  # noqa: BLE001
             return 0
 
@@ -1801,6 +1793,14 @@ class ChatWindow(Gtk.ApplicationWindow):
         if margin and height > margin + 240:
             height -= margin
         return x, y, width, height
+
+    def _request_size(self, width: int, height: int) -> None:
+        """Une taille demandée après l'ouverture reste dans la zone de travail."""
+        area = self._usable_area()
+        if area is not None:
+            width = min(width, max(320, area[2]))
+            height = min(height, max(240, area[3]))
+        self.set_default_size(width, height)
 
     def _fit_to_workarea(self) -> None:
         area = self._usable_area()
@@ -1816,7 +1816,7 @@ class ChatWindow(Gtk.ApplicationWindow):
         max_w = max(320, width)
         max_h = max(240, height)
         if cur_w <= max_w and cur_h <= max_h and not self.is_maximized():
-            self.set_default_size(min(cur_w, max_w), min(cur_h, max_h))
+            self._request_size(min(cur_w, max_w), min(cur_h, max_h))
             return
         self.set_size_request(min(640, max_w), min(480, max_h))
         cur_w = self.get_width() or 1100
@@ -1826,7 +1826,7 @@ class ChatWindow(Gtk.ApplicationWindow):
         if cur_h < 120:
             target_h = min(720, max_h)
         if target_w != cur_w or target_h != cur_h or cur_w > max_w or cur_h > max_h:
-            self.set_default_size(target_w, target_h)
+            self._request_size(target_w, target_h)
 
     def _work_area(self) -> tuple[int, int, int, int] | None:
         try:
@@ -2021,7 +2021,7 @@ class ChatWindow(Gtk.ApplicationWindow):
             width = min(width, area[2])
             height = min(height, area[3])
         if width > 0 and height > 0:
-            self.set_default_size(width, height)
+            self._request_size(width, height)
         if x == 0 and y == 0:
             return
 
@@ -2091,6 +2091,7 @@ class ChatWindow(Gtk.ApplicationWindow):
         else:
             self.show_error("")
         self._render_journal()
+        self._sync_composer_actions()
         return False
 
     def _on_screenshot(self, *_args: object) -> None:

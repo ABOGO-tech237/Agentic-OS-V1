@@ -1574,6 +1574,10 @@ class ProviderHostGuardTests(unittest.TestCase):
                     self.send_response(404)
                     self.end_headers()
                     return
+                if state.get("block"):
+                    state["entered"] = True
+                    while state.get("block"):
+                        time.sleep(0.05)
                 if state["code"] != 200:
                     self.send_response(int(state["code"]))
                     self.end_headers()
@@ -1636,6 +1640,10 @@ class ProviderHostGuardTests(unittest.TestCase):
                 self.assertIsNotNone(again)
                 self.assertFalse(again)
 
+            # Libre connu, puis une requête, puis Stop, /metrics bloqué :
+            # jamais « libre ».
+            self.assertFalse(local_slot_busy(base))
+
             tmp = tempfile.TemporaryDirectory()
             root = Path(tmp.name)
             db = Store(root / "db.sqlite")
@@ -1678,6 +1686,21 @@ class ProviderHostGuardTests(unittest.TestCase):
                 status = app.status()
             self.assertFalse(status["local_slot_busy"])
             self.assertFalse(status["local_slot_unknown"])
+            # Libre connu, requête, Stop, /metrics bloqué : jamais libre.
+            self.assertTrue(app._local_begin())
+            during = app.status()
+            self.assertTrue(during["local_slot_busy"])
+            app._local_end()
+            state["block"] = True
+            state["entered"] = False
+            stopped = app.status()
+            self.assertIsNot(stopped["local_slot_busy"], False)
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline and not state.get("entered"):
+                time.sleep(0.02)
+            again = app.status()
+            self.assertIsNot(again["local_slot_busy"], False)
+            state["block"] = False
             db.close()
             tmp.cleanup()
         finally:

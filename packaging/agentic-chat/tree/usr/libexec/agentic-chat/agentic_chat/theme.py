@@ -40,6 +40,7 @@ def apply_braise(display=None) -> None:
     settings = Gtk.Settings.get_default()
     if settings is not None:
         settings.set_property("gtk-application-prefer-dark-theme", True)
+        settings.set_property("gtk-font-name", "Inter 10")
     path = css_path()
     if path is None:
         return
